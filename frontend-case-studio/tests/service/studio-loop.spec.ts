@@ -51,11 +51,11 @@ async function editStep(studio:Page,s:Setup,stepId:string,title:string,character
   await dialog.getByLabel("Case title",{exact:true}).fill(title);
   if (characterName) {
     const character=dialog.getByRole("radio",{name:new RegExp(characterName)});
-    await dialog.locator("label").filter({has:character}).click();
+    await character.locator("..").click();
   }
   if (difficulty) {
     const level=dialog.getByRole("radio",{name:difficulty,exact:true});
-    await dialog.locator("label").filter({has:level}).click();
+    await level.locator("..").click();
   }
   const [reply]=await Promise.all([
     studio.waitForResponse(r=>new URL(r.url()).pathname===s.path+"/draft" && r.request().method()==="PUT"),
@@ -107,6 +107,7 @@ test("Mara · publish, connect, republish and inspect original evidence",async({
       const active=learnerDetailSchema.parse(await request(learner,s.learner,"/v2/attempts/"+initial.attempt.id));
       check(active.attempt.phase==="active","call_active");
       await editStep(studio,s,mara.id,"Routine after reassignment","Leyla Demir");
+      gate("confirm_republication");
       const updated=await publish(studio,s.path);
       latest=await learn(learner,s.learner,s.pathId);
       check(latest.publication_id===updated.publication_id && latest.publication_id!==first.publication_id &&
