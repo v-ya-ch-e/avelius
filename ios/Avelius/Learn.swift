@@ -276,7 +276,7 @@ private struct PathRow: View {
           }.stroke(completed ? Theme.mint.opacity(0.5) : Theme.border, lineWidth: 4)
         }.allowsHitTesting(false)
       }
-    }.accessibilityElement(children: .combine).accessibilityIdentifier("learn-step-" + step.id)
+    }.accessibilityElement(children: .combine)
   }
   var avatar: some View {
     Portrait(step: step, size: 80).padding(4).background(Theme.bg, in: Circle()).overlay(

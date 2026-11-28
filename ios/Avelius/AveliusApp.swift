@@ -46,6 +46,20 @@ struct Root: View {
       }
     }
     .foregroundStyle(Theme.text).tint(Theme.mint)
+#if DEBUG
+    .task {
+      guard ProcessInfo.processInfo.arguments.contains("--import-learner-credential") else { return }
+      let file = FileManager.default.temporaryDirectory.appendingPathComponent("learner.jwt")
+      guard FileManager.default.fileExists(atPath: file.path) else { return }
+      do {
+        let token = try String(contentsOf: file, encoding: .utf8)
+        try FileManager.default.removeItem(at: file)
+        try await session.connectLearner(token: token, pathID: "")
+      } catch {
+        session.notice = "Could not connect the learner account. " + error.localizedDescription
+      }
+    }
+#endif
     .task(id: phase == .active && session.shouldRefreshPath) {
       guard phase == .active, session.shouldRefreshPath else { return }
       await pollVisible(
