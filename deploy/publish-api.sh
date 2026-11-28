@@ -15,6 +15,15 @@ cleanup() {
 trap cleanup EXIT
 # Optional environment secrets override only the named entries in the protected transfer.
 printf '%s\n' "$PRODUCTION_ENV_FILE" > "$work/runtime.env"
+if [[ ${AVELIUS_PRODUCTION_LIVE:-0} == 1 ]]; then
+  : "${OPENAI_REALTIME_API_KEY:?Production live requires the voice environment secret}"
+  : "${OPENAI_REVIEW_API_KEY:?Production live requires the review environment secret}"
+  while IFS='=' read -r name value; do
+    [[ $name =~ ^[A-Z][A-Z0-9_]+$ && -n $value ]]
+    sed -i "/^${name}=/d" "$work/runtime.env"
+    printf '%s=%s\n' "$name" "$value" >> "$work/runtime.env"
+  done < deploy/production-live.env
+fi
 for name in OPENAI_REALTIME_API_KEY OPENAI_REVIEW_API_KEY RELEASE_SMOKE_LEARNER_BEARER; do
   value=${!name:-}
   if [[ -n $value ]]; then

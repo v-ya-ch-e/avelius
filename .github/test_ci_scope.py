@@ -18,6 +18,7 @@ class ComponentSelection(unittest.TestCase):
             (["frontend/src/main.tsx", "ios/README.md"], {"studio"}),
             (["frontend-case-studio/src/app/page.tsx"], release),
             (["deploy/Caddyfile"], release),
+            (["deploy/production-live.env"], release),
             (["deploy/studio-candidate-smoke.sh"], candidate),
             (["frontend-case-studio/tests/service/lesson.spec.ts"], candidate),
             (["frontend-case-studio/tests/e2e/navigation.spec.ts"], {"studio"}),
