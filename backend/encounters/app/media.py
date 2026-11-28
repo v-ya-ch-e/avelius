@@ -11,6 +11,8 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from . import attempts_v2, realtime
 from .media_protocol import ADMISSION_TIMEOUT, IDLE_TIMEOUT, PROTOCOL, SEND_TIMEOUT, MediaFault, parse_frame
 from .media_stream import Stream
+from .live import LivePeer
+from .live_stream import LiveStream
 
 router = APIRouter()
 _calls = {}
@@ -47,7 +49,8 @@ class Call:
         self.detached_until = None
         self.deadline = time.monotonic() + realtime.duration_budget()
         self.lock = asyncio.Lock()
-        self.stream = Stream(self.id, peer, self.emit, self.observe)
+        stream_type = LiveStream if isinstance(peer, LivePeer) else Stream
+        self.stream = stream_type(self.id, peer, self.emit, self.observe)
         self.evidence = asyncio.Queue(maxsize=128)
         self.tasks = []
         self.supervisor = None
@@ -118,6 +121,9 @@ class Call:
                 if self.socket:
                     await self.socket.close(code=1000 if reason == "ended" else 1011)
             self.socket = None
+            if isinstance(self.stream, LiveStream):
+                with suppress(MediaFault, TimeoutError, OSError):
+                    await self.stream.settle()
         try:
             async with asyncio.timeout(3):
                 await self.evidence.join()
@@ -130,7 +136,8 @@ class Call:
             async with asyncio.timeout(4):
                 await self.stack.aclose()
             # A close handshake with a real socket alone cannot confirm a remote session's fate.
-            confirmed = self.provider_id.startswith("fixture-") and os.getenv("AVELIUS_VOICE_MODE") == "fixture"
+            confirmed = (self.peer.confirmed if isinstance(self.peer, LivePeer) else
+                         self.provider_id.startswith("fixture-") and os.getenv("AVELIUS_VOICE_MODE") == "fixture")
         finally:
             await asyncio.to_thread(attempts_v2.mark_closed, self.id, self.epoch, confirmed)
 
@@ -163,8 +170,11 @@ async def new_call(binding):
     stack = AsyncExitStack()
     try:
         peer, model = await stack.enter_async_context(realtime.open_peer(binding))
-        provider_id = await realtime.configure(peer, binding.actor_card, model, binding.playback_history,
-                                               replay=getattr(binding, "attempt_mode", None) == "replay")
+        replay = getattr(binding, "attempt_mode", None) == "replay"
+        if isinstance(peer, LivePeer):
+            provider_id = await peer.configure(binding.actor_card, binding.playback_history, replay)
+        else:
+            provider_id = await realtime.configure(peer, binding.actor_card, model, binding.playback_history, replay=replay)
         await asyncio.to_thread(attempts_v2.mark_open, binding.attempt_id, binding.epoch, provider_id)
         call = Call(binding, peer, provider_id, stack)
         _calls[binding.attempt_id] = call
