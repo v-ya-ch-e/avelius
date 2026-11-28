@@ -29,9 +29,10 @@ for service in cases encounters; do
   [[ $digest =~ ^sha256:[a-f0-9]{64}$ ]]
   echo "${service^^}_IMAGE=$target@$digest" >> "$work/images.env"
 done
-for file in api.compose.yaml api.Caddyfile activate-api.sh; do
+for file in api.compose.yaml api.Caddyfile activate-api.sh prove-api.sh fixture.compose.yaml release_smoke.py verify_serving.py; do
   aws s3 cp "deploy/$file" "s3://$RELEASE_BUCKET/releases/backend/$release/$file" --only-show-errors
 done
+aws s3 cp backend/postgres/init.sql "s3://$RELEASE_BUCKET/releases/backend/$release/fixture-init.sql" --only-show-errors
 aws s3 cp "$work/images.env" "s3://$RELEASE_BUCKET/releases/backend/$release/images.env" --only-show-errors
 printf '%s\n' "$PRODUCTION_ENV_FILE" > "$work/runtime.env"
 unset PRODUCTION_ENV_FILE
