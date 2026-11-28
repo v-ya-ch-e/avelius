@@ -39,7 +39,9 @@
 
 # Compose-only port. Uses the same publicly trusted certificate as ingress.
 https://{$PUBLIC_HOST}:8443 {
-	@resolver path /internal/v2/paths/*/steps/*/resolve /internal/v2/paths/*/publications/* /internal/v1/cases/*/resolve /internal/v1/cases/*/publications/*/objectives
-	reverse_proxy @resolver cases:8000
-	respond 404
+	route {
+		@resolver path /internal/v2/paths/*/steps/*/resolve /internal/v2/paths/*/publications/* /internal/v2/paths/*/publications/*/steps/*/objectives /internal/v1/cases/*/resolve /internal/v1/cases/*/publications/*/objectives
+		reverse_proxy @resolver cases:8000
+		respond 404
+	}
 }
