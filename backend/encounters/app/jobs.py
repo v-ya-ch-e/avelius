@@ -49,10 +49,11 @@ def claim(now: datetime, kinds=None) -> Lease | None:
         return Lease(job.attempt_id, job.kind, job.revision, job.lease_id, job.tries)
 
 
-def _locked(session, lease, now):
+def _locked(session, lease, clock):
     # Mutation order matches the transcript endpoint: parent first, then job.
     attempt = session.get(Attempt, lease.attempt_id, with_for_update=True)
     job = session.get(Job, (lease.attempt_id, lease.kind, lease.revision), with_for_update=True)
+    now = clock() if callable(clock) else clock
     if job is None or job.lease_id != lease.id or job.lease_until <= now:
         return None, None
     if job.kind == "review" and attempt.transcript_revision != job.revision:
@@ -61,7 +62,7 @@ def _locked(session, lease, now):
     return attempt, job
 
 
-def complete(lease: Lease, apply: Apply, now: datetime) -> bool:
+def complete(lease: Lease, apply: Apply, now: datetime | Callable[[], datetime]) -> bool:
     with transaction() as session:
         attempt, job = _locked(session, lease, now)
         if job is None:
@@ -71,11 +72,12 @@ def complete(lease: Lease, apply: Apply, now: datetime) -> bool:
         return True
 
 
-def fail(lease: Lease, now: datetime) -> bool:
+def fail(lease: Lease, now: datetime | Callable[[], datetime]) -> bool:
     with transaction() as session:
         attempt, job = _locked(session, lease, now)
         if job is None:
             return False
+        now = now() if callable(now) else now
         if job.tries >= MAX_TRIES:
             if job.kind == "review":
                 attempt.review_status = "failed"
@@ -100,11 +102,11 @@ def run_once(handlers: Mapping[str, JobHandler], clock: Callable[[], datetime] =
         return False
     try:
         if lease.tries > MAX_TRIES:
-            fail(lease, clock())
+            fail(lease, clock)
         else:
             apply = handlers[lease.kind](lease.attempt_id, lease.revision, now)
-            complete(lease, apply, clock())
+            complete(lease, apply, clock)
     except Exception:
         # Provider output or database parameters may contain private material.
-        fail(lease, clock())
+        fail(lease, clock)
     return True

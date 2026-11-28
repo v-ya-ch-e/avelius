@@ -59,7 +59,8 @@ def _finish(session, a, reason, now):
 
 
 def observe(a: Attempt, event_type: str, now):
-    if a.phase == "ended":
+    if a.phase == "ended" or now >= _deadline(a):
+        # A late SDK observation cannot extend a deadline between sweeps.
         return
     if not a.provider_conversation_id:
         raise SafeError(409, "session_unbound", "Join the call first.")
@@ -91,7 +92,10 @@ def _limits(session, a, now):
     window = seconds("JOIN_WINDOW_SECONDS", 60)
     base = select(func.count()).select_from(Attempt).where(Attempt.owner_sub == a.owner_sub)
     recent = session.scalar(base.where(Attempt.join_intent_at > now-window))
-    live = select(func.count()).select_from(Attempt).where(Attempt.phase != "ended", Attempt.join_intent_at.is_not(None))
+    live = select(func.count()).select_from(Attempt).where(
+        Attempt.join_intent_at.is_not(None),
+        (Attempt.phase != "ended") | Attempt.closure.in_(["closing", "unconfirmed"]),
+    )
     owner_live = session.scalar(live.where(Attempt.owner_sub == a.owner_sub))
     total_live = session.scalar(live)
     if (recent >= int(os.getenv("MAX_JOINS_PER_MINUTE", 6))
@@ -182,6 +186,8 @@ def _join(aid, client, claims, clock):
             a = session.get(Attempt, aid, with_for_update=True, populate_existing=True)
             a.provider_conversation_id = issued.conversation_id
             now = clock()
+            if a.phase != "ended" and (now >= _deadline(a) or issued.join.expires_at <= now):
+                _finish(session, a, "interrupted", now)
             ended = a.phase == "ended"
             if ended:
                 a.closure = "closing"

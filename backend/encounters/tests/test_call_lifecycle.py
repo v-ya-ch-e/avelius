@@ -254,4 +254,39 @@ def test_global_limits_serialize_different_subjects(clock_voice, monkeypatch):
         assert provider.issues == 1
         good = next(i for i, r in enumerate(responses) if r.status_code == 200)
         assert end(*requests[good]).status_code == 200
+        assert join(*requests[1-good]).status_code == 429
+        assert jobs.run_once({"close": lifecycle.close_handler}, lambda: clock[0])
         assert join(*requests[1-good]).status_code == 200
+
+
+def test_delayed_liveness_before_sweep_cannot_rescue_abandoned_call(clock_voice):
+    clock, provider = clock_voice
+    with owner_records() as owner:
+        active = stored(owner, clock[0])
+        pending = stored(owner, clock[0])
+        for aid in (active, pending):
+            assert join(aid, owner).status_code == 200
+        signal(active, "connected", clock[0])
+        clock[0] += timedelta(seconds=71)
+        signal(active, "heartbeat", clock[0])
+        signal(pending, "connected", clock[0])
+        lifecycle.expire_calls(clock[0])
+        assert end(active, owner).json()["outcome"] == "interrupted"
+        assert end(pending, owner).json()["outcome"] == "failed_to_start"
+
+
+def test_expiry_during_issue_keeps_remote_identity_for_close(clock_voice, monkeypatch):
+    clock, provider = clock_voice
+    original = provider.issue
+    def delayed(*args):
+        credential = original(*args)
+        clock[0] += timedelta(seconds=31)
+        return credential
+    monkeypatch.setattr(provider, "issue", delayed)
+    with owner_records() as owner:
+        aid = stored(owner, clock[0])
+        assert join(aid, owner).status_code == 409
+        with transaction() as session:
+            a = session.get(Attempt, aid)
+            assert a.phase == "ended" and a.provider_conversation_id and a.join_secret_enc is None
+            assert session.get(Job, (aid, "close", 0)) is not None

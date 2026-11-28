@@ -132,3 +132,26 @@ def test_secret_expiry_is_independent_of_attempt_expiry():
         retention.maintain(stamp)
         with transaction() as reader:
             assert reader.get(Attempt, aid).join_secret_enc is None
+
+
+def test_completion_checks_lease_after_waiting_for_parent_lock():
+    stamp = now()
+    with owner_records() as owner:
+        aid = queue(owner, stamp)
+        lease = jobs.claim(stamp)
+        barrier = Barrier(2)
+        current = [stamp]
+        def commit():
+            barrier.wait(timeout=5)
+            return jobs.complete(lease, lambda s: setattr(s.get(Attempt, aid), "review_reason", "late"),
+                                 lambda: current[0])
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            with transaction() as session:
+                session.get(Attempt, aid, with_for_update=True)
+                future = pool.submit(commit)
+                barrier.wait(timeout=5)
+                current[0] = stamp + jobs.LEASE_TIME
+            assert not future.result(timeout=5)
+        with transaction() as session:
+            assert session.get(Attempt, aid).review_reason is None
+            assert session.get(Job, (aid, "review", 1))
