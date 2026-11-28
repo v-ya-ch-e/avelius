@@ -87,8 +87,8 @@ extension View {
   {
     modifier(GlassSurface(shape: shape, tint: tint, interactive: interactive))
   }
-  func panel(fill: Color = Theme.panel) -> some View {
-    padding(18).frame(maxWidth: .infinity, alignment: .leading)
+  func panel(fill: Color = Theme.panel, inset: CGFloat = 18) -> some View {
+    padding(inset).frame(maxWidth: .infinity, alignment: .leading)
       .learnerGlass(
         in: RoundedRectangle(cornerRadius: Theme.radius), tint: fill
       )

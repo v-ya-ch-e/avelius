@@ -247,6 +247,39 @@ private final class HTTPContract: URLProtocol {
     model.finish(sample)
     await attach(ReviewView(encounter: sample).environmentObject(model), "Offline sample review")
   }
+  func testPracticeExamAndReplaySummaryLayout() async throws {
+    let model = Session(api: fakeAPI())
+    let scenario = OfflinePreview.cases[2]
+    let practice = Encounter(
+      id: "practice", version: "preview", step: scenario.step, isPreview: true)
+    let exam = Encounter(
+      id: "exam", version: "preview", step: OfflinePreview.cases[4].step, isPreview: true)
+    let moment = try XCTUnwrap(scenario.exampleReview(for: practice).review?.moments.first)
+    let replay = Encounter(
+      id: "replay", version: practice.version, step: practice.step,
+      parent: practice.id, moment: moment, parentRevision: 1, isPreview: true)
+    for encounter in [practice, exam, replay] {
+      let screen = ReviewView(encounter: encounter).environmentObject(model)
+      await attach(screen, encounter.heading + " summary") { window in
+        guard !encounter.step.isExam else { return }
+        guard let scroll = self.scrollView(in: window) else {
+          return XCTFail("Missing summary scroll view")
+        }
+        // Sample the primary action through its horizontal center, away from the rounded corners.
+        let footerTop = scroll.convert(scroll.bounds, to: window).maxY
+        let line = CGRect(x: 0, y: footerTop + 32, width: window.bounds.width, height: 1)
+        let edge = self.brightPixels(window, in: line, above: 48)
+        guard let first = edge.min(), let last = edge.max() else {
+          return XCTFail("Missing retry action")
+        }
+        XCTAssertEqual(CGFloat(first), Theme.inset, accuracy: 3)
+        XCTAssertEqual(window.bounds.width - CGFloat(last + 1), Theme.inset, accuracy: 3)
+      }
+    }
+    await attach(
+      ReviewView(encounter: practice).environmentObject(model)
+        .environment(\.dynamicTypeSize, .accessibility2), "Practice summary large text")
+  }
   func testVisiblePathPollObservesNextPublicationWithinTwoSeconds() async {
     let model = Session(api: fakeAPI())
     let first = path("one")
@@ -412,13 +445,9 @@ private final class HTTPContract: URLProtocol {
   func testLearningPathScrollLeavesWordmarkAndProgressInPlace() async {
     let view = LearnView().environmentObject(Session(api: fakeAPI()))
     await attach(view, "Path scrolled to progress") { window in
-      @MainActor func findScroll(_ view: UIView) -> UIScrollView? {
-        if let scroll = view as? UIScrollView, scroll.contentSize.height > scroll.bounds.height {
-          return scroll
-        }
-        return view.subviews.lazy.compactMap(findScroll).first
-      }
-      guard let scroll = findScroll(window) else {
+      guard let scroll = self.scrollView(in: window),
+        scroll.contentSize.height > scroll.bounds.height
+      else {
         return XCTFail("The five-patient path must scroll")
       }
       let scrollFrame = scroll.convert(scroll.bounds, to: window)
@@ -507,6 +536,11 @@ private final class HTTPContract: URLProtocol {
         XCTAssertLessThanOrEqual(abs(b - a), 2, "Idle pulse skipped intermediate radii")
       }
     }
+  }
+
+  private func scrollView(in view: UIView) -> UIScrollView? {
+    if let scroll = view as? UIScrollView { return scroll }
+    return view.subviews.lazy.compactMap { self.scrollView(in: $0) }.first
   }
 
   private func brightPixels(_ window: UIWindow, in rect: CGRect, above threshold: UInt8) -> Set<Int>

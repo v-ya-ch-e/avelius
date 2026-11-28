@@ -47,7 +47,7 @@ For the repeatable live case, Mara Weber, 46, takes a once-daily blood-pressure 
 
 ## Practice summary and moment retry
 
-Mara’s **Call summary** shows the patient, actual duration, call type, overall rating, objective score and count fully demonstrated. **Back to learning path** returns to Learn. Three sheets support progressively closer inspection. [Practice summary](https://www.figma.com/design/zoIt026PZw6BPAA2iw7O7y/Avelius-Design-System?node-id=73-551)
+Mara’s **Call summary** shows the patient, actual duration, call type, overall rating, objective score and count fully demonstrated. The rating card, review items and pinned actions share the same side margins. **Full transcript** is a review row as soon as turns are available, including while feedback is pending. Available practice steps offer a full-width **Practice again** action above **Back to learning path**. The rating, expected actions and timeline each open a detail sheet. [Practice summary](https://www.figma.com/design/zoIt026PZw6BPAA2iw7O7y/Avelius-Design-System?node-id=73-551)
 
 | Sheet | What the learner can verify |
 |---|---|

@@ -19,6 +19,7 @@ struct ReviewView: View {
   @EnvironmentObject var session: Session
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.scenePhase) private var phase
+  @Environment(\.dynamicTypeSize) private var typeSize
   let encounter: Encounter
   @State private var current = CurrentReview()
   init(encounter: Encounter) {
@@ -82,23 +83,19 @@ struct ReviewView: View {
   var body: some View {
     VStack(spacing: 0) {
       ScrollView {
-        VStack(alignment: .leading, spacing: 20) {
-          IconControl(
-            symbol: "chevron.left",
-            label: encounter.isReplay ? "Back to original summary" : "Back to learning path"
-          ) {
-            if encounter.isReplay { session.original(encounter) } else { session.learn() }
-          }
-          Text("Call summary").font(.largeTitle.bold()).padding(.vertical, -5)
-          HStack {
-            Portrait(step: encounter.step, size: 50)
-            VStack(alignment: .leading) {
-              Text(attempt?.patientName ?? encounter.step.patientName).font(.headline)
-              Text(
-                (attempt.map { durationText($0.durationMs) + " · " } ?? "") + encounter.heading
-                  + (encounter.isPreview ? " · Sample" : "")
-              )
-              .font(.subheadline).foregroundStyle(Theme.secondary)
+        VStack(alignment: .leading, spacing: 16) {
+          VStack(alignment: .leading, spacing: 12) {
+            IconControl(symbol: "chevron.left", label: backTitle, action: goBack)
+            Text("Call summary").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+            HStack(spacing: 12) {
+              Portrait(step: encounter.step, size: 50)
+              VStack(alignment: .leading, spacing: 2) {
+                Text(attempt?.patientName ?? encounter.step.patientName).font(.headline)
+                Text(
+                  (attempt.map { durationText($0.durationMs) + " · " } ?? "") + encounter.heading
+                    + (encounter.isPreview ? " · Sample" : "")
+                ).font(.subheadline).foregroundStyle(Theme.secondary)
+              }
             }
           }
           Problem(text: error)
@@ -120,17 +117,10 @@ struct ReviewView: View {
               ratingCard(review, disclosure: true)
             }.buttonStyle(.plain)
             if encounter.step.isExam {
-              Text("Exam feedback").font(.title2.bold())
-              Text(review.summary).panel()
-            } else if !encounter.isReplay {
-              Text("Review your call").font(.title2.bold())
-              VStack(spacing: 0) {
-                reviewLink(
-                  "Expected actions", "See how you did against the objectives", "checklist",
-                  .actions)
-                Divider()
-                reviewLink("Call timeline", "Review and retry key moments", "clock", .timeline)
-              }.panel()
+              VStack(alignment: .leading, spacing: 8) {
+                Text("Exam feedback").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                Text(review.summary).fixedSize(horizontal: false, vertical: true).panel()
+              }
             }
           } else if !(encounter.isPreview && encounter.isReplay) {
             VStack(alignment: .leading, spacing: 12) {
@@ -148,43 +138,37 @@ struct ReviewView: View {
               }
             }.panel()
           }
-          if !visibleTurns.isEmpty {
-            Button("Full transcript") {
-              evidenceTurn = nil
-              sheet = .transcript
-            }.buttonStyle(CompactGlassButton())
-          }
+          reviewItems
           if attempt?.transcriptStatus == "partial" {
             Text("Only part of this conversation was available.").font(.footnote).foregroundStyle(
               Theme.muted)
           }
-        }.padding(.horizontal, Theme.inset).padding(.top, 7).padding(.bottom, 20).frame(
-          maxWidth: .infinity, alignment: .leading)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, Theme.inset)
+        .padding(.top, 6)
+        .padding(.bottom, 12)
       }
-      if encounter.isReplay, let parent = encounter.parent, let moment = encounter.moment {
-        ActionButton(title: "Retry this moment") {
-          let original = Encounter(
-            id: parent, version: encounter.version, step: encounter.step,
-            isPreview: encounter.isPreview)
-          session.start(
-            encounter.step, parent: original, moment: moment, revision: encounter.parentRevision)
-        }.disabled(session.busy).padding(.horizontal, Theme.inset).padding(.bottom, 6)
-      } else if !encounter.step.isExam && (!encounter.isPreview || session.showingPreview),
-        let currentStep = session.path?.steps.first(where: {
-          $0.id == encounter.step.id && $0.canStart
-        })
-      {
-        Button("Practice again") { session.brief(currentStep) }.buttonStyle(CompactGlassButton())
-          .padding(.bottom, 6)
+      VStack(spacing: 8) {
+        if encounter.isReplay, let parent = encounter.parent, let moment = encounter.moment {
+          ActionButton(title: "Retry this moment") {
+            let original = Encounter(
+              id: parent, version: encounter.version, step: encounter.step,
+              isPreview: encounter.isPreview)
+            session.start(
+              encounter.step, parent: original, moment: moment, revision: encounter.parentRevision)
+          }.disabled(session.busy)
+        } else if !encounter.step.isExam && (!encounter.isPreview || session.showingPreview),
+          let currentStep = session.path?.steps.first(where: {
+            $0.id == encounter.step.id && $0.canStart
+          })
+        {
+          ActionButton(title: "Practice again") { session.brief(currentStep) }
+        }
+        ActionButton(title: backTitle, primary: false, action: goBack)
       }
-      ActionButton(
-        title: encounter.isReplay ? "Back to original summary" : "Back to learning path",
-        primary: false
-      ) {
-        if encounter.isReplay { session.original(encounter) } else { session.learn() }
-      }.padding(
-        .horizontal, Theme.inset
-      ).padding(.bottom, 8)
+      .padding(.horizontal, Theme.inset)
+      .padding(.vertical, 8)
     }.animation(
       reduceMotion ? nil : .smooth(duration: 0.25), value: current.review?.transcriptRevision
     ).task(id: phase) {
@@ -221,6 +205,38 @@ struct ReviewView: View {
       }
     }
   }
+  private var backTitle: String {
+    encounter.isReplay ? "Back to original summary" : "Back to learning path"
+  }
+  private func goBack() {
+    if encounter.isReplay { session.original(encounter) } else { session.learn() }
+  }
+  @ViewBuilder private var reviewItems: some View {
+    let hasPracticeReview = review != nil && !encounter.step.isExam && !encounter.isReplay
+    let count = visibleTurns.count
+    if hasPracticeReview || count > 0 {
+      VStack(alignment: .leading, spacing: 8) {
+        if hasPracticeReview {
+          Text("Review your call").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+        }
+        VStack(spacing: 0) {
+          if hasPracticeReview {
+            reviewLink(
+              "Expected actions", "See how you did against the objectives", "checklist", .actions,
+              divider: true)
+            reviewLink(
+              "Call timeline", "Review and retry key moments", "clock", .timeline,
+              divider: count > 0)
+          }
+          if count > 0 {
+            reviewLink(
+              "Full transcript", count == 1 ? "1 turn" : "\(count) turns", "text.bubble",
+              .transcript)
+          }
+        }.panel(inset: 0)
+      }
+    }
+  }
   private var statusTitle: String {
     switch attempt?.reviewStatus {
     case "failed": "Feedback could not be prepared."
@@ -241,11 +257,15 @@ struct ReviewView: View {
           .subheadline.weight(.semibold)
         ).foregroundStyle(Theme.secondary)
       }
-      HStack(alignment: .top) {
+      let scores =
+        typeSize.isAccessibilitySize
+        ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+        : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
+      scores {
         Text(result.rating?.label ?? "Objective evidence").font(.title.bold())
-        Spacer()
+          .frame(maxWidth: .infinity, alignment: .leading)
         if let rating = result.rating {
-          VStack(alignment: .trailing, spacing: 1) {
+          VStack(alignment: typeSize.isAccessibilitySize ? .leading : .trailing, spacing: 1) {
             Text(String(rating.percent) + "%").font(.title.bold()).foregroundStyle(Theme.secondary)
             if !encounter.step.isExam {
               Text("Objective score").font(.caption).foregroundStyle(Theme.muted)
@@ -288,22 +308,34 @@ struct ReviewView: View {
     }
   }
   private func reviewLink(
-    _ title: String, _ subtitle: String, _ symbol: String, _ target: ReviewSheet
+    _ title: String, _ subtitle: String, _ symbol: String, _ target: ReviewSheet,
+    divider: Bool = false
   ) -> some View {
     Button {
+      if target == .transcript { evidenceTurn = nil }
       sheet = target
     } label: {
-      HStack {
-        Image(systemName: symbol).frame(width: 34, height: 34).background(
-          Theme.surface, in: Circle())
-        VStack(alignment: .leading) {
+      HStack(spacing: 12) {
+        Image(systemName: symbol).frame(width: 36, height: 36)
+          .background(Theme.surface, in: Circle()).accessibilityHidden(true)
+        VStack(alignment: .leading, spacing: 2) {
           Text(title).font(.headline)
           Text(subtitle).font(.caption).foregroundStyle(Theme.secondary)
         }
-        Spacer()
-        Image(systemName: "chevron.right")
-      }.padding(.vertical, 8)
-    }.buttonStyle(.plain)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        Image(systemName: "chevron.right").font(.subheadline.weight(.semibold))
+          .foregroundStyle(Theme.secondary).accessibilityHidden(true)
+      }
+      .padding(.vertical, 8)
+      .frame(minHeight: 58)
+      .padding(.horizontal, 18)
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .overlay(alignment: .bottom) {
+      if divider { Divider().padding(.leading, 18 + 36 + 12).padding(.trailing, 18) }
+    }
   }
   @ViewBuilder private func sheetContent(_ item: ReviewSheet) -> some View {
     if item == .transcript {
