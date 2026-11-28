@@ -28,6 +28,7 @@ class Item:
     played: bool = False
     stopped: bool = False
     truncated: bool = False
+    played_samples: int | None = None
     final: bool = False
     version: int = 0
     previous: dict | None = None
@@ -58,6 +59,8 @@ class Stream:
         self.sequence = 0
         self.last_clock = 0
         self.input_samples = 0
+        self.rate_window = self.created
+        self.frame_count = 0
 
     def item(self, key, speaker, response=None):
         key = identifier(key)
@@ -80,7 +83,10 @@ class Stream:
         if turn == item.previous:
             return
         item.version += 1
-        self.observe(event_id, item.key, item.version, turn)
+        self.observe(event_id, item.key, item.version, turn, {
+            "response_id": item.response, "sent_samples": item.sent, "played_samples": item.played_samples,
+            "generation_completed": item.completed and item.audio_done,
+        })
         if turn["text"] and (not item.previous or turn["text"] != item.previous["text"]):
             await self.emit({"type": "caption", "turn_id": turn["id"],
                              "speaker": item.speaker, "text": turn["text"]})
@@ -105,7 +111,9 @@ class Stream:
                 await self.truncate(item, 0)
 
     async def truncate(self, item, samples):
+        item.played = False
         item.stopped = item.truncated = True
+        item.played_samples = samples
         await self.cancel(item.response)
         if item.sent:
             await self.peer.send({"type": "conversation.item.truncate", "item_id": item.key,
@@ -113,6 +121,12 @@ class Stream:
         await self.publish(item, f"cutoff-{item.key}")
 
     async def client(self, frame):
+        now = time.monotonic()
+        if now - self.rate_window >= 1:
+            self.rate_window, self.frame_count = now, 0
+        self.frame_count += 1
+        if self.frame_count > 200:
+            raise MediaFault("Media frame rate exceeded")
         if isinstance(frame, Ping):
             return await self.emit({"type": "pong"})
         if isinstance(frame, Audio):
@@ -129,7 +143,7 @@ class Stream:
         if item is None or item.speaker != "patient" or frame.samples > item.sent:
             raise MediaFault("Unknown playback receipt")
         if frame.type == "cutoff":
-            if not item.truncated and not item.played:
+            if not item.truncated and (not item.played or frame.samples < item.sent):
                 await self.truncate(item, frame.samples)
             return
         if item.stopped:
@@ -137,6 +151,7 @@ class Stream:
         if not item.completed or not item.audio_done or not item.sent or frame.samples != item.sent:
             raise MediaFault("Invalid playback receipt")
         item.played = True
+        item.played_samples = frame.samples
         await self.publish(item, f"played-{item.key}")
 
     async def provider(self, event):

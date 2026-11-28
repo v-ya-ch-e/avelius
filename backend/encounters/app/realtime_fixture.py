@@ -27,7 +27,7 @@ class FixturePeer:
         self.queue = asyncio.Queue(maxsize=128)
         self.card = binding.actor_card
         self.script = EXAM if binding.mode == "exam" else {1: MARA, 2: LEYLA}.get(binding.case_id.int, ())
-        self.index = 0
+        self.index = sum(t["speaker"] == "student" for t in getattr(binding, "playback_history", []))
         self.configured = False
         self.emit("session.created", session={"id": self.id})
 
