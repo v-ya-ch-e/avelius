@@ -57,3 +57,21 @@ def resolve_step(path_id: UUID, step_id: UUID, selector):
             or (selector.draft_revision is not None and pin.draft_revision != selector.draft_revision)):
         raise SafeError(503, "invalid_pin", "Path information is temporarily unavailable.")
     return pin
+
+
+def published_path(path_id: UUID, publication_id: UUID):
+    from avelius_contracts.v2 import PublicPath
+
+    path = _exchange("GET", f"/internal/v2/paths/{path_id}/publications/{publication_id}", PublicPath)
+    if (path.path_id != path_id or path.publication_id != publication_id
+            or any((s.path_id, s.publication_id) != (path_id, publication_id) for s in path.steps)
+            or len({s.step_id for s in path.steps}) != len(path.steps)):
+        raise SafeError(503, "invalid_publication", "Path information is temporarily unavailable.")
+    return path
+
+
+def step_assessment(path_id: UUID, publication_id: UUID, step_id: UUID):
+    from avelius_contracts.v2 import Assessment
+
+    return _exchange("GET", f"/internal/v2/paths/{path_id}/publications/{publication_id}/steps/{step_id}/objectives",
+                     Assessment)

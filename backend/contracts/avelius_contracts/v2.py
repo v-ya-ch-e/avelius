@@ -100,6 +100,7 @@ class DraftView(Wire):
     draft_revision: Positive
     draft: PathDraft
     current_publication_id: UUID | None
+    checks: list[v1.FieldError]
 
 
 class PathRow(Wire):
@@ -189,7 +190,7 @@ class ActorCard(Wire):
 
 class Assessment(Wire):
     objectives: list[Objective]
-    case_context: Annotated[list[Line], Field(max_length=72)]
+    case_context: Annotated[list[Annotated[str, Field(min_length=1, max_length=4001)]], Field(max_length=72)]
 
 
 class Bundle(Wire):
@@ -308,3 +309,25 @@ class Stats(Wire):
     interrupted: Offset
     failed_to_start: Offset
     objectives: list[v1.Coverage]
+
+
+class EducatorPin(Wire):
+    path_id: UUID
+    step_id: UUID
+    publication_id: UUID
+    draft_revision: Positive
+    case_id: UUID
+    case_revision: Positive
+    character_id: UUID
+    character_revision: Positive
+    provider_config_version: Label
+    reviewer_policy_version: Label
+
+
+class StudioDetail(Detail):
+    pin: EducatorPin
+
+
+class AttemptPage(Wire):
+    items: list[Attempt]
+    next_cursor: str | None

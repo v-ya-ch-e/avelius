@@ -32,17 +32,43 @@ services:
     environment:
       <<: *auth
       DATABASE_URL: ${CASES_DATABASE_URL:?}
+      AVELIUS_PROVIDER_CONFIG_VERSION: ${AVELIUS_PROVIDER_CONFIG_VERSION:-realtime-en-v1}
+      AVELIUS_REVIEWER_POLICY_VERSION: ${AVELIUS_REVIEWER_POLICY_VERSION:-communication-v2}
     healthcheck: *ready
   encounters:
     <<: *api
     image: ${ENCOUNTERS_IMAGE:?}
-    environment: *encounters
+    command: [uvicorn, app.main:app, --host, "0.0.0.0", --port, "8000", --ws, websockets, --ws-max-size, "8192", --ws-max-queue, "8", --no-access-log]
+    environment:
+      <<: *encounters
+      AVELIUS_VOICE_MODE: ${AVELIUS_VOICE_MODE:-disabled}
+      AVELIUS_V2_REPLAY: ${AVELIUS_V2_REPLAY:-0}
+      AVELIUS_V2_ADMISSIONS: ${AVELIUS_V2_ADMISSIONS:-0}
+      AVELIUS_MEDIA_ORIGINS: ${AVELIUS_MEDIA_ORIGINS:-}
+      AVELIUS_VOICE_MAX_SECONDS: ${AVELIUS_VOICE_MAX_SECONDS:-}
+      AVELIUS_VOICE_DAILY_CALLS: ${AVELIUS_VOICE_DAILY_CALLS:-0}
+      AVELIUS_OPENAI_PROJECT_VERIFIED: ${AVELIUS_OPENAI_PROJECT_VERIFIED:-0}
+      AVELIUS_OPENAI_RETENTION_VERIFIED: ${AVELIUS_OPENAI_RETENTION_VERIFIED:-0}
+      OPENAI_REALTIME_API_KEY: ${OPENAI_REALTIME_API_KEY:-}
+      AVELIUS_PROVIDER_CONFIG_VERSION: ${AVELIUS_PROVIDER_CONFIG_VERSION:-realtime-en-v1}
+      OPENAI_REALTIME_MODEL: ${OPENAI_REALTIME_MODEL:-}
+      MAX_JOINS_PER_MINUTE: ${MAX_JOINS_PER_MINUTE:-6}
+      MAX_SIMULTANEOUS_CALLS: ${MAX_SIMULTANEOUS_CALLS:-1}
+      MAX_GLOBAL_CALLS: ${MAX_GLOBAL_CALLS:-10}
     healthcheck: *ready
   worker:
     <<: *api
     image: ${ENCOUNTERS_IMAGE:?}
     command: [python, -m, app.worker]
-    environment: *encounters
+    environment:
+      <<: *encounters
+      AVELIUS_REVIEW_MODE: ${AVELIUS_REVIEW_MODE:-disabled}
+      AVELIUS_REVIEW_MODEL: ${AVELIUS_REVIEW_MODEL:-}
+      AVELIUS_REVIEW_MODELS: ${AVELIUS_REVIEW_MODELS:-}
+      AVELIUS_REVIEW_DAILY_REQUESTS: ${AVELIUS_REVIEW_DAILY_REQUESTS:-0}
+      AVELIUS_OBSERVATIONS_PER_CALL: ${AVELIUS_OBSERVATIONS_PER_CALL:-2}
+      AVELIUS_OPENAI_PROJECT_VERIFIED: ${AVELIUS_OPENAI_PROJECT_VERIFIED:-0}
+      OPENAI_REVIEW_API_KEY: ${OPENAI_REVIEW_API_KEY:-}
     healthcheck:
       test: [CMD, python, -m, app.worker, --check]
       interval: 5s
