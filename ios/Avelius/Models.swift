@@ -101,6 +101,22 @@ struct Encounter: Codable {
   var isReplay: Bool { parent != nil }
   var heading: String { isReplay ? "Replay call" : step.isExam ? "Exam call" : "Practice call" }
 }
+/// A navigation entry keeps the original review available throughout an interactive pop.
+enum LearnerPage: Hashable {
+  case brief(String)
+  case review(Encounter)
+
+  private var identity: String {
+    switch self {
+    case .brief(let id): "brief/" + id
+    case .review(let attempt): "review/" + attempt.id
+    }
+  }
+
+  static func == (lhs: Self, rhs: Self) -> Bool { lhs.identity == rhs.identity }
+  func hash(into hasher: inout Hasher) { hasher.combine(identity) }
+}
+
 enum Destination {
   case learn
   case brief(String)

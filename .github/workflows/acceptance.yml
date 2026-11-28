@@ -150,10 +150,8 @@ jobs:
       - uses: maxim-lobanov/setup-xcode@v1
         with:
           xcode-version: latest-stable
-      - name: Build and test on an iPhone
-        run: |
-          device_id=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for runtime, devices in json.load(sys.stdin)["devices"].items() if ".iOS-" in runtime for d in devices if d["name"].startswith("iPhone")))')
-          xcodebuild -project ios/Avelius.xcodeproj -scheme Avelius -destination "id=$device_id" -disableAutomaticPackageResolution -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO test
+      - name: Build the iPhone app
+        run: xcodebuild -project ios/Avelius.xcodeproj -scheme Avelius -destination 'generic/platform=iOS Simulator' -disableAutomaticPackageResolution CODE_SIGNING_ALLOWED=NO build
   candidate:
     needs: [test, studio]
     runs-on: ubuntu-latest

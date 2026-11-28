@@ -14,6 +14,7 @@ import SwiftUI
   @Published var voice = Voice()
   private var briefVersion = ""
   private var startJob: Task<Void, Never>?
+  private var dismissedStart = false
   private var closing = false
   private var sendingEnds = false
   private let defaults: UserDefaults
@@ -36,7 +37,9 @@ import SwiftUI
       previewCalls[i].previewRun?.interrupted = true
     }
     if !unfinished.isEmpty { savePreviewCalls() }
-    if api.access == nil, let data = defaults.data(forKey: publishedKey),
+    if api.access != nil {
+      showingPreview = false
+    } else if let data = defaults.data(forKey: publishedKey),
       let published = try? JSONDecoder().decode(LearningPath.self, from: data)
     {
       path = published
@@ -136,7 +139,30 @@ import SwiftUI
     case .call(let e), .review(let e): return e.isPreview
     }
   }
+  var pages: [LearnerPage] {
+    switch destination {
+    case .learn, .call: return []
+    case .brief(let id): return [.brief(id)]
+    case .review(let encounter):
+      let parent = originalEncounter(for: encounter).map { [LearnerPage.review($0)] } ?? []
+      return parent + [.review(encounter)]
+    }
+  }
+
+  // SwiftUI commits the new path only when the system back gesture completes.
+  func pop(to remaining: [LearnerPage]) {
+    let current = pages
+    guard remaining.count < current.count, current.starts(with: remaining) else { return }
+    if busy { dismissedStart = true }
+    switch remaining.last {
+    case .review(let original): destination = .review(original)
+    case .brief(let id): destination = .brief(id)
+    case nil: learn()
+    }
+  }
+
   func learn() {
+    if busy { dismissedStart = true }
     briefVersion = ""
     destination = .learn
     notice = ""
@@ -153,15 +179,14 @@ import SwiftUI
     let next: LearningPath?
     do { next = try await source.learningPath() } catch {
       if source.access != nil, source.access?.token == api.access?.token,
-        let failure = error as? ClientError, [401, 403, 404].contains(failure.status)
+        let failure = error as? ClientError, [401, 403].contains(failure.status)
       {
         defaults.removeObject(forKey: publishedKey)
-        path = previewPath()
-        showingPreview = true
-        notice =
-          failure.status == 404
-          ? "No published path is available for this learner yet."
-          : "Update the live credential in your learner account."
+        path = nil
+        showingPreview = false
+        loaded = true
+        if case .brief = destination { learn() }
+        throw ClientError(message: "Update the live credential in your learner account.", status: failure.status)
       }
       throw error
     }
@@ -173,16 +198,16 @@ import SwiftUI
   private func applyPath(_ next: LearningPath?) throws {
     let previous = path
     let wasPreview = showingPreview
-    showingPreview = next == nil
-    let displayed = next ?? previewPath()
+    showingPreview = next == nil && api.access == nil
+    let displayed = showingPreview ? previewPath() : next
     if previous != displayed {
       path = displayed
       if api.access == nil, let next { defaults.set(try JSONEncoder().encode(next), forKey: publishedKey) }
     }
-    if next == nil && !wasPreview { defaults.removeObject(forKey: publishedKey) }
+    if next == nil && previous != nil && !wasPreview { defaults.removeObject(forKey: publishedKey) }
     pathError = ""
     if case .brief(let id) = destination {
-      if let step = displayed.steps.first(where: { $0.id == id }) {
+      if let displayed, let step = displayed.steps.first(where: { $0.id == id }) {
         if displayed.versionId != briefVersion || wasPreview != showingPreview {
           changedBrief = true
           destination = .brief(step.id)
@@ -204,17 +229,12 @@ import SwiftUI
     let access = try LearnerAccess(
       token: token, path: pathID.trimmingCharacters(in: .whitespacesAndNewlines))
     let candidate = api.withAccess(access)
-    let next: LearningPath?
-    do { next = try await candidate.learningPath() } catch let error as ClientError where error.status == 404 {
-      next = nil
-    }
+    let next = try await candidate.learningPath()
     try Task.checkCancellation()
     try LearnerAccess.save(access)
     api = candidate
-    path = previewPath()
-    showingPreview = true
     try applyPath(next)
-    notice = next == nil ? "Waiting for a publication on this learner’s path." : ""
+    notice = ""
   }
   func disconnectLearner() throws {
     try LearnerAccess.save(nil)
@@ -272,6 +292,7 @@ import SwiftUI
       return
     }
     busy = true
+    dismissedStart = false
     notice = ""
     startJob = Task {
       defer {
@@ -279,10 +300,11 @@ import SwiftUI
         startJob = nil
       }
       guard await AVAudioApplication.requestRecordPermission() else {
-        notice = "Microphone access is off. Enable it in Settings to start."
+        if !dismissedStart { notice = "Microphone access is off. Enable it in Settings to start." }
         return
       }
-      guard !Task.isCancelled else { return }
+      guard !Task.isCancelled, !dismissedStart else { return }
+      let source = api
       let route: String
       let body: [String: Any]
       if let parent, let moment, let revision {
@@ -305,8 +327,15 @@ import SwiftUI
       let key = defaults.string(forKey: operation) ?? UUID().uuidString
       defaults.set(key, forKey: operation)
       do {
-        let record = try await api.fetch(route, Attempt.self, method: "POST", body: body, key: key)
+        let record = try await source.fetch(route, Attempt.self, method: "POST", body: body, key: key)
         defaults.removeObject(forKey: operation)
+        if dismissedStart {
+          if record.phase != "ended" {
+            rememberEnd(record.id, reason: "interrupted", scope: source.storageScope)
+            await flushEnds()
+          }
+          return
+        }
         let encounter = Encounter(
           id: record.id, version: version, step: step, parent: parent?.id, moment: moment,
           parentRevision: revision)
@@ -325,13 +354,13 @@ import SwiftUI
           }
         }
       } catch {
-        notice = error.localizedDescription
+        if !dismissedStart { notice = error.localizedDescription }
         if let issue = error as? ClientError, (400..<500).contains(issue.status),
           issue.status != 429
         {
           defaults.removeObject(forKey: operation)
         }
-        if (error as? ClientError)?.status == 409 && parent == nil {
+        if !dismissedStart, (error as? ClientError)?.status == 409 && parent == nil {
           try? await refresh()
           changedBrief = true
         }
@@ -391,8 +420,8 @@ import SwiftUI
       closing = false
     }
   }
-  private func rememberEnd(_ id: String, reason: String) {
-    let key = "end." + api.storageScope
+  private func rememberEnd(_ id: String, reason: String, scope: String? = nil) {
+    let key = "end." + (scope ?? api.storageScope)
     var commands = defaults.dictionary(forKey: key) as? [String: String] ?? [:]
     commands[id] = reason
     defaults.set(commands, forKey: key)
@@ -414,17 +443,18 @@ import SwiftUI
       defaults.set(current, forKey: key)
     }
   }
+  private func originalEncounter(for replay: Encounter) -> Encounter? {
+    guard let id = replay.parent else { return nil }
+    if replay.isPreview, let original = previewCalls.first(where: { $0.id == id }) { return original }
+    return Encounter(id: id, version: replay.version, step: replay.step, isPreview: replay.isPreview)
+  }
+
   func original(_ replay: Encounter) {
-    guard let id = replay.parent else {
+    guard let original = originalEncounter(for: replay) else {
       learn()
       return
     }
-    if replay.isPreview, let original = previewCalls.first(where: { $0.id == id }) {
-      destination = .review(original)
-      return
-    }
-    destination = .review(
-      Encounter(id: id, version: replay.version, step: replay.step, isPreview: replay.isPreview))
+    destination = .review(original)
   }
 }
 

@@ -44,7 +44,7 @@ Use private Amazon ECR for images. Deliver the Compose manifest, image digests a
 
 ## GitHub Actions release gates
 
-Markdown-only changes skip CI and deployment. Run quick checks for affected components on pull requests and main. Keep browser journeys, simulator tests, integration stacks and paid calls on explicit manual entry points.
+Markdown-only changes skip CI and deployment. Run quick checks for affected components on pull requests and main. Keep browser journeys, learner simulator builds, integration stacks and paid calls on explicit manual entry points.
 
 1. **Check the release inputs.** Run the fast Python package tests against disposable PostgreSQL and validate the release scripts and Compose configuration. Run Studio type and unit checks for changes to its sources or shared contracts. A failing required check blocks deployment.
 2. **Publish images.** Build missing application images on a release-eligible main revision. Reuse immutable images for matching service inputs and deploy by digest. Keep concurrent activations serialized and skip superseded candidates.

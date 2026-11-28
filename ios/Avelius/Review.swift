@@ -34,6 +34,10 @@ struct ReviewView: View {
     if let transcript { return transcript.turns }
     return receivedTranscript ? [] : session.voice.provisionalTranscript(for: encounter.id)
   }
+  private var isCurrentReview: Bool {
+    if case .review(let active) = session.destination { return active.id == encounter.id }
+    return false
+  }
   private var attempt: Attempt? { current.attempt }
   private var review: Assessment? { current.review }
   private var transcript: Transcript? { current.transcript }
@@ -92,7 +96,6 @@ struct ReviewView: View {
       ScrollView {
         VStack(alignment: .leading, spacing: 16) {
           VStack(alignment: .leading, spacing: 12) {
-            IconControl(symbol: "chevron.left", label: backTitle, action: goBack)
             Text(
               encounter.step.isExam
                 ? "Exam summary" : encounter.isReplay ? "Replay summary" : "Call summary"
@@ -186,8 +189,8 @@ struct ReviewView: View {
       .padding(.vertical, 8)
     }.animation(
       reduceMotion ? nil : .smooth(duration: 0.25), value: current.review?.transcriptRevision
-    ).task(id: phase) {
-      guard phase == .active, !encounter.isPreview else { return }
+    ).task(id: phase == .active && isCurrentReview) {
+      guard phase == .active, isCurrentReview, !encounter.isPreview else { return }
       await pollVisible({ try await refresh() }, failed: { error = $0.localizedDescription })
     }
     .sheet(item: $sheet) { item in
