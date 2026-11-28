@@ -4,7 +4,7 @@ from fastapi import FastAPI
 from avelius_contracts.access import install
 
 from .db import check_database
-from . import attempts, disclosure, review, studio
+from . import attempts, disclosure, lifecycle, review, studio
 
 
 @asynccontextmanager
@@ -18,6 +18,7 @@ install(app)
 app.include_router(attempts.router)
 app.include_router(disclosure.router)
 app.include_router(review.router)
+app.include_router(lifecycle.router)
 app.include_router(studio.router)
 
 
