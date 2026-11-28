@@ -21,6 +21,7 @@ class Stored(Protocol):
     verified_prefix_chars: int
     source_keys: dict[str, str]
     source_revision: int
+    source_state: dict
 
 
 @dataclass(frozen=True)
@@ -37,6 +38,7 @@ class TurnState:
     verified_prefix_chars: int = 0
     source_keys: dict[str, str] = field(default_factory=dict)
     source_revision: int = 0
+    source_state: dict = field(default_factory=dict)
 
     @classmethod
     def read(cls, row: Stored):
@@ -58,7 +60,7 @@ class Observation:
 
 
 def chronological(rows):
-    return sorted(rows, key=lambda row: (row.start_ms, row.id))
+    return sorted(rows, key=lambda row: (row.start_ms, (getattr(row, "source_state", None) or {}).get("final_order", 2**31), row.id))
 
 
 def _aligned(text: str, prefix: str | None) -> int:
@@ -86,8 +88,14 @@ def verify_playback(row: TurnState, offset: int, interrupted: bool, prefix: str 
                    verified_prefix_chars=verified, delivery=_delivered(row.text, verified))
 
 
-def _merge(row: TurnState, obs: Observation) -> TurnState:
+def _merge(row: TurnState, obs: Observation, final_order: int | None) -> TurnState:
     keys = dict(row.source_keys)
+    state = dict(row.source_state)
+    revisions = dict(state.get("revisions", {}))
+    if obs.source in revisions and obs.revision <= revisions[obs.source]:
+        return row
+    revisions[obs.source] = obs.revision
+    state["revisions"] = revisions
     if obs.key:
         keys[obs.source] = obs.key
     if row.finality == "final" and obs.source != "final":
@@ -95,17 +103,28 @@ def _merge(row: TurnState, obs: Observation) -> TurnState:
     same_source = obs.source in row.source_keys
     if same_source and obs.revision < row.source_revision and (row.finality == "final" or obs.source != "final"):
         return row
-    # An adapter correction wins over a subsequent provisional client observation.
+    # The public caption may differ from the private text awaiting provider reconciliation.
     if obs.source == "client" and ("adapter" in keys or "approved" in keys):
-        return replace(row, source_keys=keys)
+        state["client_caption"] = obs.text
+        return replace(row, source_keys=keys, source_state=state)
     verified = row.verified_prefix_chars
     if obs.speaker == "student" and obs.source == "final":
         verified, delivery = len(obs.text), "captured"
     else:
         previous = row.text[:verified]
         verified = _aligned(obs.text, obs.played_prefix if obs.played_prefix is not None else previous)
+        # A final transcript cannot overrule a client-reported playback stop. More words
+        # require independent alignment to that specific offset through verify_playback().
+        if row.interrupted and row.played_through_ms is not None:
+            verified = min(verified, _aligned(obs.text, previous))
         delivery = _delivered(obs.text, verified)
-    return replace(row, start_ms=obs.start_ms, end_ms=obs.end_ms, text=obs.text,
+    start = obs.start_ms
+    if obs.source == "final" and start % 1000 == 0 and start <= row.start_ms < start + 1000:
+        # Native finals round to seconds. Preserve the more precise live offset in that second.
+        start = row.start_ms
+    if final_order is not None:
+        state["final_order"] = final_order
+    return replace(row, start_ms=start, end_ms=obs.end_ms, text=obs.text, source_state=state,
                    interrupted=row.interrupted or obs.interrupted or delivery == "partial",
                    source_keys=keys, source_revision=obs.revision,
                    finality="final" if obs.source == "final" else "provisional",
@@ -130,7 +149,19 @@ def reconcile(prior: Iterable[Stored], observations: Sequence[Observation],
     ambiguous = False
     left = -1
     for i, obs in enumerate(observations):
+        if obs.key and (("student" if obs.speaker == "patient" else "patient"), obs.key) in aliases:
+            ambiguous = True
+            continue
         match = anchors[i] or (aliases.get((obs.speaker, obs.key)) if obs.key else None)
+        if not match and obs.source != "final" and obs.key:
+            # A delayed caption may be the first keyed observation after a keyless final.
+            candidates = [r for r in before if r.finality == "final" and not r.source_keys
+                          and r.speaker == obs.speaker and abs(r.start_ms - obs.start_ms) <= 1000]
+            if len(candidates) == 1:
+                match = candidates[0].id
+            elif candidates:
+                ambiguous = True
+                continue
         if not match and obs.source == "final":
             right = next((positions[a] for a in anchors[i+1:] if a in positions), len(before))
             candidates = [r for r in before[left+1:right] if r.id not in taken and
@@ -147,7 +178,7 @@ def reconcile(prior: Iterable[Stored], observations: Sequence[Observation],
         if match in positions:
             left = positions[match]
         taken.add(match)
-        rows[match] = _merge(rows[match], obs)
+        rows[match] = _merge(rows[match], obs, i if snapshot else None)
         if obs.key:
             aliases[(obs.speaker, obs.key)] = match
     if snapshot:
@@ -176,10 +207,14 @@ def public_turns(rows: Iterable[Stored]) -> list[Turn]:
         if not row.text:
             continue
         body = row.text
+        if row.finality == "provisional" and "adapter" in row.source_keys:
+            if "client" not in row.source_keys:
+                continue
+            body = row.source_state.get("client_caption", row.text)
         if row.speaker == "patient":
             if row.verified_prefix_chars:
                 body = body[:row.verified_prefix_chars]
-            elif row.interrupted or "approved" in row.source_keys or "client" not in row.source_keys:
+            elif row.finality == "final" or row.interrupted or "approved" in row.source_keys or "client" not in row.source_keys:
                 continue
         result.append(Turn(id=row.id, start_ms=row.start_ms, end_ms=row.end_ms, speaker=row.speaker,
                            text=body, interrupted=row.interrupted, finality=row.finality,

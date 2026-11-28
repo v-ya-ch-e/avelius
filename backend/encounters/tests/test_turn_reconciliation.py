@@ -97,3 +97,67 @@ def test_replay_lower_source_revisions_and_unknown_recognition():
     assert public_turns(state)[0].delivery == "unverified"
     final = reconcile(state, [observation("a", source="final")]).turns
     assert assessable_turns(final)
+
+
+def test_keyless_final_followed_by_delayed_caption_preserves_evidence():
+    state = reconcile([], [observation(None, source="final")], ids()).turns
+    result = reconcile(state, [observation("live", text="earlier version")])
+    assert len(result.turns) == 1 and result.turns[0].id == state[0].id
+    assert result.turns[0].source_keys == {"client": "live"}
+    assert assessable_turns(result.turns) == assessable_turns(state)
+
+
+def test_native_second_precision_preserves_finer_live_offsets_and_final_order():
+    state = reconcile([], [observation("a", start_ms=100), observation("b", start_ms=700)], ids()).turns
+    entries = [observation("a", start_ms=0, source="final"), observation("b", start_ms=0, source="final")]
+    assert [t.start_ms for t in reconcile(state, entries, snapshot=True).turns] == [100, 700]
+    decreasing = iter([UUID(int=2), UUID(int=1)])
+    fresh = reconcile([], entries, lambda: next(decreasing), snapshot=True)
+    assert [t.source_keys["final"] for t in fresh.turns] == ["a", "b"]
+
+
+def test_conflicting_equal_revision_does_not_replace_final_or_provisional():
+    for source in ("client", "final"):
+        original = observation(source=source)
+        state = reconcile([], [original], ids()).turns
+        assert reconcile(state, [replace(original, text="conflicting same revision")]).turns == state
+
+
+def test_unattested_patient_final_cannot_expand_prior_caption():
+    early = observation(speaker="patient", text="Yes.")
+    state = reconcile([], [early], ids()).turns
+    assert public_turns(state)[0].text == "Yes."
+    final = reconcile(state, [replace(early, source="final", text="Yes. Unheard suffix.")]).turns
+    assert public_turns(final) == [] and assessable_turns(final) == []
+
+
+def test_snapshot_does_not_reextend_an_independently_confirmed_cutoff():
+    final = observation(speaker="patient", source="final", text="One. Two.", prefix="One. Two.")
+    row = reconcile([], [final], ids()).turns[0]
+    cut = verify_playback(row, 80, True, "One.")
+    corrected = reconcile([cut], [replace(final, revision=2)], snapshot=True)
+    assert assessable_turns(corrected.turns)[0].text == "One."
+
+
+def test_ambiguous_change_withholds_only_unresolved_replacements():
+    state = reconcile([], [observation("a", source="final", start_ms=0),
+                           observation("b", source="final", start_ms=130),
+                           observation("c", source="final", start_ms=5000)], ids()).turns
+    final = [observation(None, source="final", revision=2, start_ms=100),
+             observation("c", source="final", revision=2, start_ms=5000)]
+    result = reconcile(state, final, snapshot=True)
+    assert result.ambiguous
+    assert [r.id for r in assessable_turns(result.turns)] == [state[-1].id]
+
+
+def test_key_cannot_switch_speakers():
+    state = reconcile([], [observation()], ids()).turns
+    result = reconcile(state, [observation(speaker="patient")])
+    assert result.ambiguous and result.turns == state
+
+
+def test_adapter_pending_student_only_displays_client_observed_caption():
+    row = reconcile([], [observation(source="adapter", text="private pending input")], ids()).turns
+    assert not public_turns(row)
+    row = reconcile(row, [observation(text="actual caption")]).turns
+    assert public_turns(row)[0].text == "actual caption"
