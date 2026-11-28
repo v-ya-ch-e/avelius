@@ -1,6 +1,6 @@
 # First production provisioning
 
-Run these commands from the repository root. The operator and owner use the separate local profiles in the [access guide](HUMAN_DEPLOYMENT.md). For Frankfurt use `region=eu-central-1`. The first release uses an x86 t3.medium with 32 GiB of encrypted gp3, Single-AZ db.t4g.micro with 20 GiB of encrypted gp3, seven days of RDS backups, and one public IPv4. The two private database subnets have no internet route.
+Run these commands from the repository root. The operator and owner use the separate local profiles in the [access guide](HUMAN_DEPLOYMENT.md). For Frankfurt use `region=eu-central-1`. The first release uses an x86 t3.medium in Unlimited credit mode with 32 GiB of encrypted gp3, Single-AZ db.t4g.micro with 20 GiB of encrypted gp3, seven days of RDS backups, and one public IPv4. The two private database subnets have no internet route.
 
 ## Access and budget
 
@@ -15,6 +15,8 @@ aws cloudformation deploy --profile avelius-bootstrap --region "$region" \
   --stack-name avelius-budget --template-file deploy/budget.yaml \
   --parameter-overrides AlertEmail="$alert_email" --tags Project=Avelius
 ```
+
+A running T3 host can switch to Unlimited in place using EC2’s ModifyInstanceCreditSpecification operation. Verify the effective setting with DescribeInstanceCreditSpecifications. The launch template sets the same mode for new hosts. Monitor CPUCreditBalance and CPUSurplusCreditsCharged around releases. [EC2 CPU credit pricing](https://aws.amazon.com/ec2/pricing/on-demand/)
 
 ## Production change set
 
