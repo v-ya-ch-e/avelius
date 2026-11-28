@@ -1,3 +1,11 @@
 # Avelius
 
-Avelius is an English-language simulated patient for medical interview practice. See the [backend setup and test commands](backend/README.md) and [project specifications](plans_and_specs/README.md).
+Avelius is an English-language simulated patient for medical interview practice. An educator publishes a fictional case, a learner starts that patient version, and both can inspect the same transcript and debrief.
+
+Start and seed the local services using the [backend setup and test commands](backend/README.md). With the disposable stack running, exercise the complete fixture encounter from the repository root.
+
+```sh
+(cd backend/encounters && uv run --frozen pytest -q -s tests/integration/test_encounter_loop.py)
+```
+
+[API contracts](docs/README.md) · [Project specifications](plans_and_specs/README.md)

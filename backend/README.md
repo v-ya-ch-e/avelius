@@ -1,6 +1,6 @@
 # Local encounter loop
 
-Install Docker with Compose v2 and uv. Each service pins Python 3.12.14. Run the following from the repository root against a disposable development database.
+Install Docker with Compose v2 and uv. Both Python services pin 3.12.14 and install from their own locks. Run these commands from the repository root.
 
 ```sh
 docker compose -f backend/compose.yaml config --quiet
@@ -8,13 +8,34 @@ docker compose -f backend/compose.yaml build cases encounters
 docker compose -f backend/compose.yaml up -d --wait postgres
 docker compose -f backend/compose.yaml run --rm --no-deps cases alembic upgrade head
 docker compose -f backend/compose.yaml run --rm --no-deps encounters alembic upgrade head
+docker compose -f backend/compose.yaml run --rm --no-deps cases python -m app.seed
 docker compose -f backend/compose.yaml up -d --wait cases encounters worker
-(cd backend/cases && uv sync --frozen && uv run --frozen pytest -q tests/test_foundation.py)
-(cd backend/encounters && uv sync --frozen && uv run --frozen pytest -q tests/test_foundation.py)
 ```
 
-PostgreSQL initializes the `avelius` database and separate login/schema owners from `postgres/init.sql`. Host tests connect at 127.0.0.1:55432 using either `cases:cases_local` or `encounters:encounters_local`. Override `DATABASE_URL` to select an isolated database for a service. Inside Compose the host is `postgres:5432`. Host Cases and Encounters listen on 127.0.0.1:58001 and :58002. Inside Compose the URLs are `http://cases:8000` and `http://encounters:8000`. These HTTP bindings and the public test credentials in Compose are for local fixture use only.
+The seed is idempotent. A team-issued educator token can now read and publish Mara from Studio. Practice first returns a null brief until that publication exists. The fixture voice and review adapters need no provider credentials. See [authentication](../docs/access.md), [token issuance](tools/README.md) and [provider configuration](../docs/voice.md).
 
-`GET /health` checks the role, schema and migration table. The worker uses the Encounters image and runs the same startup check. Run one Alembic process per service schema. Both uv projects import the versioned types and fictional examples from [contracts](contracts/README.md).
+| Service | Host address | Address inside Compose |
+|---|---|---|
+| Cases | http://127.0.0.1:58001 | http://cases:8000 |
+| Encounters | http://127.0.0.1:58002 | http://encounters:8000 |
+| PostgreSQL | 127.0.0.1:55432 | postgres:5432 |
 
-To isolate host unit tests from the running stack, create a fresh database with `backend/test-db.sh test_local` from the root. For each service, set `DATABASE_URL=postgresql+psycopg://SERVICE:SERVICE_local@127.0.0.1:55432/test_local` with its actual service name. Run `uv run --frozen pytest -q` in each service. Test credentials and token issuance are described in [the access contract](../docs/access.md).
+The PostgreSQL image creates isolated schema owners from `postgres/init.sql` on its first start. The local database is `avelius`. The disposable logins are `cases:cases_local` and `encounters:encounters_local`. Each API's `/health` checks its role, schema and migration table. Run one migration process per schema. The worker runs `python -m app.worker` from the Encounters image. Override `CASES_PORT`, `ENCOUNTERS_PORT` or `POSTGRES_PORT` for different host port mappings. Local fixture settings and credentials are explicit in Compose.
+
+## Service suites and HTTP smoke
+
+Use a fresh disposable database name for each clean verification. The script applies both migration histories. Service tests accept a SQLAlchemy `DATABASE_URL`. Q1 and Q2 each build their own Compose project and seed a separate database, exercising both HTTP services and the worker.
+
+```sh
+(cd backend/cases && uv sync --frozen)
+(cd backend/encounters && uv sync --frozen)
+backend/test-db.sh test_local
+(cd backend/cases && DATABASE_URL=postgresql+psycopg://cases:cases_local@127.0.0.1:55432/test_local uv run --frozen pytest -q)
+(cd backend/encounters && DATABASE_URL=postgresql+psycopg://encounters:encounters_local@127.0.0.1:55432/test_local uv run --frozen pytest -q)
+(cd backend/encounters && uv run --frozen pytest -q tests/integration/test_http_contracts.py)
+(cd backend/encounters && uv run --frozen pytest -q -s tests/integration/test_encounter_loop.py)
+```
+
+The smoke prints the publication, attempt, transcript revision and stable turn IDs. [Contract and smoke checks](../docs/smoke.md) · [Versioned wire examples](contracts/README.md)
+
+On a network using a private TLS trust root, pass the host CA bundle to the API image builds as the optional BuildKit secret `build_ca`. The integration harness accepts its path via `AVELIUS_BUILD_CA`. A writable `UV_CACHE_DIR` configures the host package cache.
