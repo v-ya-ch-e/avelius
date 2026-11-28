@@ -9,7 +9,7 @@ Build the published learning path around one repeatable live loop. An educator a
 ## Where to look first
 
 - `AGENTS.md` holds repository constraints and working conventions. Keep `CLAUDE.md` as a pointer to this file so agents share the same rules.
-- Read the [application specification](plans_and_specs/Avelius_Design_and_Requirements.md) for product scope, behavior and acceptance checks. Use the active iPhone learner prototype and Desktop path builder pages in the [Avelius Figma project](https://www.figma.com/design/zoIt026PZw6BPAA2iw7O7y/Avelius-Design-System) for screens and interactions. Archive pages record earlier iterations.
+- Read the [application specification](plans_and_specs/APP_SPEC.md) for product scope, behavior and acceptance checks. Use the active iPhone learner prototype and Desktop path builder pages in the [Avelius Figma project](https://www.figma.com/design/zoIt026PZw6BPAA2iw7O7y/Avelius-Design-System) for screens and interactions. Archive pages record earlier iterations.
 - `sponsor_sources/` contains the Avelios challenge materials. Use them to understand judging priorities. The example dialogues illustrate the challenge and do not define our case data.
 - `docs/` holds detailed technical documentation, including critical backend API and webhook contracts. Subfolder `README.md` files explain local purpose and entry points.
 
@@ -57,7 +57,7 @@ Build the published learning path around one repeatable live loop. An educator a
 
 - Keep a brief `README.md` in every project subfolder. Create it when you add a subfolder or find it missing in a folder you change. Update it when the folder's purpose, entry points, or local commands change. Git metadata, installed dependencies, and generated build output are outside this rule.
 - Put durable project constraints in `AGENTS.md`, global requirements and scope in the application specification, and operational details in `docs/`. Update the relevant documentation in the same change as behavior or configuration. Keep common setup and verification commands in the root `README.md` as they become available.
-- When product scope, user flows, assessment rules or approved Figma designs change, update the affected application requirements, Figma references and acceptance checks in the same change. On the planned rename to `APP_SPEC.md`, update repository links so they continue to resolve.
+- When product scope, user flows, assessment rules or approved Figma designs change, update the affected application requirements, Figma references and acceptance checks in the same change.
 - Keep the [backend specification](plans_and_specs/BACKEND_SPEC.md) and the [deployment specification](plans_and_specs/DEPLOYMENT_SPEC.md) in sync with the current backend and end-to-end deployment implementations. Check the relevant specification when changing either implementation, and update affected requirements in the same change. Specifications describe only intended outcomes and constraints. Put implementation details, setup instructions, and operational procedures in `docs/`.
 - Document critical endpoints in `docs/` with their purpose, access requirements, request and response examples, errors, and relevant versioning, retry, or idempotency behavior. Keep examples consistent with the implementation and use fictional data.
 - Delete implementation plans and their references once the planned work is complete and the plans are no longer needed.
