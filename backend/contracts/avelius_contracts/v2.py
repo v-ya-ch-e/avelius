@@ -143,6 +143,7 @@ class Resolve(Wire):
 
 
 class BriefIdentity(Wire):
+    topic: Label | None = None
     path_id: UUID
     step_id: UUID
     publication_id: UUID | None
@@ -283,6 +284,8 @@ class Transcript(Wire):
 
 
 class StepActivity(Wire):
+    completed: bool = False
+    can_start: bool = False
     step_id: UUID
     started: Offset
     ended: Offset

@@ -14,7 +14,7 @@ from sqlalchemy import delete
 from app import attempts_v2 as api, cases_client
 from app.db import transaction
 from app.main import app
-from app.models_v2 import PathAttempt
+from app.models_v2 import PathAttempt, PathReview
 from attempt_helpers import now
 
 
@@ -30,6 +30,8 @@ def path_token(sub, role="learner", paths=()):
 def path_call(monkeypatch):
     subject = f"path-{uuid4()}"
     bundle = v2.Bundle.model_validate(example_v2("bundle"))
+    published = v2.PublicPath.model_validate(example_v2("path"))
+    monkeypatch.setattr(cases_client, "published_path", lambda *_: published)
     def resolve(path_id, step_id, selector):
         if selector.draft_revision is not None:
             if selector.draft_revision != bundle.draft_revision:
@@ -204,3 +206,27 @@ def test_fixture_media_entry_point_ends_on_same_revision(path_call):
     snapshot = client.get(url+"/transcript", params={"revision":detail["transcript_revision"]}, headers=headers).json()
     assert detail["transcript_status"] == "complete" and detail["outcome"] == "ended_by_student"
     assert snapshot["attempt_id"] == aid and [t["speaker"] for t in snapshot["turns"]] == ["patient","student","patient"]
+
+def test_next_step_requires_passing_current_review(path_call):
+    client, sub, pin = path_call
+    headers, body, first = make_call(path_call)
+    next_step = example_v2("path")["steps"][1]["step_id"]
+    def start_next():
+        return client.post("/v2/attempts", headers=headers | {"Idempotency-Key": str(uuid4())},
+                           json=body | {"step_id": next_step})
+    assert start_next().json()["error"]["code"] == "step_locked"
+    with transaction() as session:
+        attempt = session.get(PathAttempt, first)
+        attempt.phase, attempt.outcome = "ended", "ended_by_student"
+        attempt.started_at, attempt.ended_at = now(), now()
+        attempt.review_status, attempt.transcript_revision = "available", 1
+        content = example_v2("review") | {"score_percent": 49}
+        session.add(PathReview(attempt_id=first, revision=1, content=content))
+    assert start_next().status_code == 409
+    with transaction() as session:
+        result = session.get(PathReview, (first, 1))
+        result.content = result.content | {"score_percent": 50}
+    assert start_next().status_code == 201
+    with transaction() as session:
+        session.get(PathAttempt, first).transcript_revision = 2
+    assert start_next().json()["error"]["code"] == "step_locked"

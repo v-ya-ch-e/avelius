@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select, text, tuple_
 
 from . import cases_client
-from .attempts_v2 import current_review, get_attempt, not_found, project
+from .attempts_v2 import current_review, get_attempt, not_found, passed_steps, project
 from .db import transaction
 from .models_v2 import PathAttempt, TranscriptSnapshot
 from .stream_evidence import disclosures
@@ -38,16 +38,20 @@ def progress(path_id: UUID, publication_id: UUID, claims: Claims = Depends(learn
     require_path(claims, path_id)
     path = cases_client.published_path(path_id, publication_id)
     with transaction() as session:
+        passed = passed_steps(session, claims.sub, path_id, publication_id)
         groups = {row["step_id"]: row for row in session.execute(
             PROGRESS, {"path": path_id, "pub": publication_id, "sub": claims.sub}
         ).mappings()}
     steps = []
+    unlocked = True
     for step in path.steps:
         activity = groups.get(step.step_id) or {
             "step_id": step.step_id, "started": 0, "ended": 0, "interrupted": 0, "failed_to_start": 0,
             "latest_attempt_id": None, "in_progress_attempt_id": None, "latest_finished_attempt_id": None,
         }
-        steps.append(v2.StepActivity.model_validate(activity))
+        completed = step.step_id in passed
+        steps.append(v2.StepActivity(**activity, completed=completed, can_start=unlocked))
+        unlocked = unlocked and completed
     return v2.Progress(path_id=path_id, publication_id=publication_id, steps=steps)
 
 

@@ -4,6 +4,8 @@ An educator publishes an ordered learning path with practice steps and one final
 
 The path and call contracts are additive under `/v2`. Historical single-case attempts retain their v1 publication, rubric and provider identity. The release gates distinguish deterministic fixture behavior from verified live audio. [V2 wire contract](../docs/v2-contract.md) · [Media and device evidence](../docs/v2-media.md) · [Remaining acceptance gates](BACKEND_PLAN.md)
 
+A learner passes a published step when a normally ended original has an available review scoring 50% or higher on its current transcript revision. Progress and new attempt admission use the same learner, publication and ordered prerequisites. A replay cannot satisfy a prerequisite. Pending, failed and superseded reviews grant no completion.
+
 ## 1. Service boundaries and authority
 
 | Owner | Durable responsibility |

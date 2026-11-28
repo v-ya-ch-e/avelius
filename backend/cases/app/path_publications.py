@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy import select
 
 from .db import transaction
-from .models import CharacterHead, PathPublication
+from .models import CharacterHead, PathPublication, PathRevision
 from .path_authoring import allowed_character, character, missing, path_document, path_head, stale
 from .publications import before_number, cursor_for
 
@@ -73,7 +73,7 @@ def readiness(session, draft):
 
 
 def compile_step(path_id, publication_id, revision, step, case, assigned):
-    identity = dict(path_id=path_id, step_id=step.id, publication_id=publication_id, title=step.title,
+    identity = dict(path_id=path_id, step_id=step.id, publication_id=publication_id, title=step.title, topic=step.topic,
                     patient_name=assigned.name, portrait_key=assigned.portrait_key,
                     estimated_minutes=step.estimated_minutes)
     if step.mode == "practice":
@@ -138,6 +138,18 @@ def current(session, head, expected):
     if not head.current_publication_id:
         raise missing()
     return published(session, head.id, head.current_publication_id)
+
+
+def learner_path(session, row):
+    path = v2.PublicPath.model_validate(row.snapshot["public"])
+    if any(step.topic is None for step in path.steps):
+        # Publications predating public topics still point to their immutable authored revision.
+        revision = session.get_one(PathRevision, (row.path_id, row.draft_revision))
+        topics = {step["id"]: step["topic"] for step in revision.document["steps"]}
+        for step in path.steps:
+            if step.topic is None:
+                step.topic = topics.get(str(step.step_id))
+    return path
 
 
 def bundle_from(snapshot, step_id):
@@ -226,7 +238,7 @@ def learn(path_id: UUID, publication_id: UUID | None = None, claims: Claims = De
     require_path(claims, path_id)
     with transaction() as session:
         row = current(session, path_head(session, path_id), publication_id)
-        return v2.PublicPath.model_validate(row.snapshot["public"])
+        return learner_path(session, row)
 
 
 @router.get("/v2/paths/{path_id}/steps/{step_id}/brief")
@@ -251,7 +263,7 @@ def resolve(path_id: UUID, step_id: UUID, payload: v2.Resolve) -> v2.Bundle:
 @router.get("/internal/v2/paths/{path_id}/publications/{publication_id}", dependencies=[Depends(service_auth)])
 def private_metadata(path_id: UUID, publication_id: UUID) -> v2.PublicPath:
     with transaction() as session:
-        return v2.PublicPath.model_validate(published(session, path_id, publication_id).snapshot["public"])
+        return learner_path(session, published(session, path_id, publication_id))
 
 
 @router.get("/internal/v2/paths/{path_id}/publications/{publication_id}/steps/{step_id}/objectives",

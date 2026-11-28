@@ -83,6 +83,17 @@ def keyed_attempt(session, subject, key):
     return session.scalar(select(PathAttempt).where(PathAttempt.owner_sub == subject, PathAttempt.start_key == key))
 
 
+def passed_steps(session, subject, path_id, publication_id):
+    query = (select(PathAttempt.step_id).join(PathReview, (PathReview.attempt_id == PathAttempt.id)
+             & (PathReview.revision == PathAttempt.transcript_revision))
+             .where(PathAttempt.owner_sub == subject, PathAttempt.path_id == path_id,
+                    PathAttempt.publication_id == publication_id, PathAttempt.mode.in_(("practice", "exam")),
+                    PathAttempt.phase == "ended", PathAttempt.outcome == "ended_by_student",
+                    PathAttempt.review_status == "available", PathReview.content["score_percent"].as_integer() >= 50)
+             .distinct())
+    return set(session.scalars(query))
+
+
 def create_attempt(path_id, step_id, selector, start_key, claims):
     require_path(claims, path_id)
     with transaction() as session:
@@ -95,6 +106,16 @@ def create_attempt(path_id, step_id, selector, start_key, claims):
             return project(existing)
         require_admissions()
         pin = cases_client.resolve_step(path_id, step_id, selector)
+        if selector.expected_publication_id is not None:
+            path = cases_client.published_path(path_id, selector.expected_publication_id)
+            passed = passed_steps(session, claims.sub, path_id, selector.expected_publication_id)
+            for step in path.steps:
+                if step.step_id == step_id:
+                    break
+                if step.step_id not in passed:
+                    raise SafeError(409, "step_locked", "Score at least 50% on each preceding case to unlock this one.")
+            else:
+                raise not_found()
         attempt = PathAttempt(owner_sub=claims.sub, start_key=start_key, path_id=path_id, step_id=step_id,
                               publication_id=pin.publication_id, draft_revision=pin.draft_revision,
                               mode=pin.brief.mode if pin.publication_id else "preview", pin=pin.model_dump(mode="json"))
