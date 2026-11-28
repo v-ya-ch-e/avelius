@@ -1,6 +1,12 @@
 # Private patient media
 
-Encounters opens one private Realtime WebSocket per admitted call. Its first session update contains the patient-known card, assigned voice, English input transcription and server voice activity detection. The test peer accepts this configuration over a local socket, accepts audio, then drops the connection. The transport reports an interruption without exposing the upstream message. The redacted event sequence is `session.created → session.update → session.updated → response.create → input_audio_buffer.append → close`. [OpenAI WebSocket guide](https://developers.openai.com/api/docs/guides/voice-websockets?voice-api=realtime)
+For historical Realtime pins, Encounters opens one private Realtime WebSocket per admitted call. Its first session update contains the patient-known card, assigned voice, English input transcription and server voice activity detection. The test peer accepts this configuration over a local socket, accepts audio, then drops the connection. The transport reports an interruption without exposing the upstream message. The redacted event sequence is `session.created → session.update → session.updated → response.create → input_audio_buffer.append → close`. [OpenAI WebSocket guide](https://developers.openai.com/api/docs/guides/voice-websockets?voice-api=realtime)
+
+## GPT-Live 1.1
+
+The `live-en-v1/gpt-live-1.1` publication uses one server-owned Live session. Encounters sends the role card and checkpoint history once in `session.start`, requests `store=false` and uses client delegation with no tool handler. The primary socket carries the microphone. A private attachment to the same session receives reflected PCM with session-relative timestamps. Only those timestamped audio bytes are forwarded. A client never receives a provider URL or session configuration.
+
+A contiguous PCM block has an Avelius turn ID. A gap, silence between deliveries, or the block duration limit closes that block. Its `audio_end` declares the number of samples sent. It does not establish that the caller heard them. Whole transcript fragments within the block become eligible after an exact client playout receipt. A cutoff withdraws the whole block from evidence. Fragments spanning unavailable ranges are unassessable. Learner transcript fragments use stable application IDs and preserve repeated words. Encounters requests session closure on End and records confirmation only for a matching terminal session event. [Live session events](https://developers.openai.com/api/reference/resources/live/primary-websocket) · [Reflected audio](https://developers.openai.com/api/docs/guides/voice-server-controls)
 
 ## Client contract
 

@@ -1,0 +1,92 @@
+import asyncio
+import base64
+import json
+from types import SimpleNamespace
+from uuid import uuid4
+
+import pytest
+from websockets.asyncio.server import serve
+
+from app import live, realtime
+from app.live_stream import LiveStream
+from app.media_protocol import MediaFault, Receipt
+
+
+def test_one_live_session_private_card_replay_and_remote_close(monkeypatch):
+    async def scenario():
+        requests, received = [], []
+        close_event = asyncio.Event()
+
+        async def handler(ws):
+            requests.append(ws.request.path)
+            if ws.request.path.endswith("/attach"):
+                await close_event.wait()
+                return
+            start = json.loads(await ws.recv())
+            received.append(start)
+            session = {**start["session"], "id": "live_test"}
+            await ws.send(json.dumps({"type": "session.started", "session": session}))
+            assert json.loads(await ws.recv())["type"] == "session.close"
+            await ws.send(json.dumps({"type": "session.closed", "session": session}))
+            close_event.set()
+
+        async with serve(handler, "127.0.0.1", 0) as server:
+            port = server.sockets[0].getsockname()[1]
+            monkeypatch.setattr(live, "URL", f"ws://127.0.0.1:{port}/v1/live/sessions")
+            monkeypatch.setenv("OPENAI_REALTIME_API_KEY", "fictional")
+            async with live.open_live(SimpleNamespace(attempt_id=uuid4())) as peer:
+                history = [dict(speaker="student", text="How has your morning been?")]
+                assert await peer.configure({"voice": "coral", "name": "private-marker"}, history, True) == "live_test"
+            assert peer.confirmed
+        assert requests == ["/v1/live/sessions", "/v1/live/sessions/live_test/attach"]
+        assert len(received) == 1 and json.dumps(received).count("private-marker") == 1
+        config = received[0]["session"]
+        assert config["store"] is False and config["delegation"] == {"type": "client"}
+        assert config["model"] == "gpt-live-1.1" and config["input"][0]["role"] == "user"
+
+    asyncio.run(scenario())
+
+
+def test_timestamped_playout_correction_and_caption_isolation():
+    async def scenario():
+        public, evidence, sent = [], [], []
+        async def emit(event):
+            public.append(event)
+        async def send(event):
+            sent.append(event)
+        stream = LiveStream(uuid4(), SimpleNamespace(send=send), emit, lambda *args: evidence.append(args))
+        audio = dict(type="session.output_audio.delta", start_ms=100, end_ms=200,
+                     delta=base64.b64encode(bytes(4800)).decode())
+        fragment = dict(type="session.output_transcript.delta", start_ms=110, end_ms=190,
+                        event_id="out1", delta="Usually.")
+        await stream.provider(fragment)
+        await stream.provider(audio)
+        await stream.provider(audio)
+        assert len([p for p in public if p["type"] == "audio"]) == 1
+        await stream.provider({"type": "session.updated", "session": {"instructions": "private-marker"}})
+        await stream.finish_audio()
+        assert not any(p["type"] == "caption" for p in public)
+        item = stream.output
+        await stream.client(Receipt(type="played", turn_id=item.turn_id, samples=2400))
+        assert evidence[-1][3]["text"] == "Usually."
+        await stream.client(Receipt(type="cutoff", turn_id=item.turn_id, samples=1000))
+        assert evidence[-1][3]["text"] == "" and evidence[-1][3]["delivery"] == "partial"
+        assert sent[-1]["type"] == "session.thinking.append"
+        await stream.provider({**fragment, "event_id":"in1", "type":"session.input_transcript.delta", "delta":"How "})
+        await stream.provider({**fragment, "event_id":"in2", "type":"session.input_transcript.delta", "delta":"often?"})
+        assert evidence[-1][3]["text"] == "How often?"
+        assert "private-marker" not in json.dumps(public)
+        with pytest.raises(MediaFault):
+            await stream.provider({**audio, "end_ms": 290})
+    asyncio.run(scenario())
+
+
+def test_live_pin_and_retention_gate(monkeypatch):
+    for k, value in {"AVELIUS_VOICE_MODE":"openai", "OPENAI_REALTIME_API_KEY":"fictional",
+                     "OPENAI_REALTIME_MODEL":"gpt-live-1.1", "AVELIUS_VOICE_MAX_SECONDS":"60"}.items():
+        monkeypatch.setenv(k, value)
+    monkeypatch.delenv("AVELIUS_OPENAI_RETENTION_VERIFIED", raising=False)
+    assert not realtime.available()
+    monkeypatch.setenv("AVELIUS_OPENAI_RETENTION_VERIFIED", "1")
+    assert realtime.available()
+    assert realtime.config_version("gpt-live-1.1") == "live-en-v1/gpt-live-1.1"

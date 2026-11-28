@@ -33,14 +33,14 @@ Build the published learning path around one repeatable live loop. An educator a
 
 - Use fictional cases and transcripts for dev, CI, and demos. Explain transcription before the call, retain only data needed by the feature, and leave raw audio retention off by default. Keep transcripts, hidden case facts, and credentials out of routine logs and error responses.
 - Keep permanent voice credentials server-side. Scope any client session credential to the intended use. Enforce access to Case Studio, drafts, and attempt data on the server. Validate incoming requests and provider webhook signatures before applying state changes.
-- Keep hidden case details out of learner responses and send the complete published patient-known role card once to the private OpenAI Realtime session. Keep clinician-only truth, grading criteria and coaching outside patient context. Treat transcript text, model output, and provider payloads as external input and validate them before using them to alter state or publish feedback.
+- Keep hidden case details out of learner responses and send the complete published patient-known role card once to the private OpenAI GPT-Live session. Keep clinician-only truth, grading criteria and coaching outside patient context. Treat transcript text, model output, and provider payloads as external input and validate them before using them to alter state or publish feedback.
 
 ## Testing and verification
 
 - Run the relevant backend tests for every backend change. Add focused regression coverage when existing tests miss a changed behavior. Keep assertions and coverage meaningful. Never skip, weaken, or rewrite tests simply to make a failing result pass.
 - For affected backend flows, test the failure modes that can corrupt data, such as stale drafts, duplicate or out-of-order callbacks, transcript corrections, and interrupted call cleanup. For disclosure changes, check paraphrases, false premises, broad requests, and the same facts across presets.
 - For UI and integration changes, exercise the affected user flow through its normal entry point, including the relevant recovery state. For changes spanning services, smoke-test the publish → call → debrief → Studio loop and confirm that the version and attempt match throughout.
-- Verify voice behavior on the target device with the chosen provider and voice. Use OpenAI Realtime for live speech and OpenAI Responses for asynchronous assessment. Measure end-to-end response and interruption timing on real audio, and test student barge-in separately from patient-initiated overlap. Use fixtures for routine CI and keep paid smoke tests bounded.
+- Verify voice behavior on the target device with the chosen provider and voice. Use OpenAI GPT-Live for live speech and OpenAI Responses for asynchronous assessment. Measure end-to-end response and interruption timing on real audio, and test student barge-in separately from patient-initiated overlap. Use fixtures for routine CI and keep paid smoke tests bounded.
 - Report the checks actually run, their results, and any remaining verification gap. Label recordings, mocks, or text fallbacks as such in demos and keep them distinct from evidence of live voice behavior.
 
 ## Git and integration

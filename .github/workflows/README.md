@@ -14,3 +14,5 @@ Each pull request targeting `main` and each push to `main` gets one workflow. Th
 An automatic backend deployment requires a main push that changes the production service images or the files installed with the release. The deploy job waits for every selected check. The [release runbook](../../docs/backend-release.md) covers activation and recovery.
 
 Select **Actions → Avelius CI → Run workflow** for a full check of the selected branch. Selecting `main` also requests a production release.
+
+Selecting the live_smoke option on main runs the isolated paid provider check described in the backend release runbook. The default manual selection still requests a release.

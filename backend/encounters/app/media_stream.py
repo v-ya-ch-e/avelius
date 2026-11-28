@@ -150,6 +150,9 @@ class Stream:
             await self.peer.send({"type": "conversation.item.delete", "item_id": item.key})
         await self.publish(item, f"cutoff-{item.key}")
 
+    async def microphone(self, frame):
+        await self.peer.send({"type": "input_audio_buffer.append", "audio": frame.pcm})
+
     async def client(self, frame):
         now = time.monotonic()
         if now - self.rate_window >= 1:
@@ -168,7 +171,7 @@ class Stream:
             if self.input_samples > (time.monotonic() - self.created + 2) * SAMPLE_RATE:
                 raise MediaFault("Microphone rate exceeded")
             self.sequence += 1
-            return await self.peer.send({"type": "input_audio_buffer.append", "audio": frame.pcm})
+            return await self.microphone(frame)
         item = self.by_turn.get(frame.turn_id)
         if item is None or item.speaker != "patient" or frame.samples > item.sent:
             raise MediaFault("Unknown playback receipt")
