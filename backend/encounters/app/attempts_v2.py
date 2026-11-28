@@ -196,9 +196,12 @@ def join(attempt_id: UUID, request: Request, claims: Claims = Depends(user_auth)
 
 def _check_capacity(session, owner, now, *, consume):
     lock_key(session, "v2-capacity", "global")
+    # A lost relay cannot prove closure, but the upstream cannot outlive its session limit.
+    possible_remote_session = now - timedelta(hours=1)
     live = select(func.count()).select_from(PathAttempt).where(
         PathAttempt.binding_intent_at.is_not(None),
-        or_(PathAttempt.phase != "ended", PathAttempt.closure.in_(("closing", "unconfirmed"))),
+        or_(PathAttempt.phase != "ended", (PathAttempt.closure.in_(("closing", "unconfirmed")) &
+                                           (PathAttempt.binding_intent_at >= possible_remote_session))),
     )
     recent = select(func.count()).select_from(PathAttempt).where(
         PathAttempt.owner_sub == owner, PathAttempt.binding_intent_at > now - timedelta(minutes=1))

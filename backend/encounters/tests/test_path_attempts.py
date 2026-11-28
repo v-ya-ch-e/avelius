@@ -143,3 +143,18 @@ def test_preview_expiry_and_upstream_failure(path_call):
         api.redeem(a2, ticket2)
     api.expire_calls(now()+timedelta(minutes=2))
     assert client.get(f"/v2/attempts/{a2}", headers=owner_headers).json()["attempt"]["outcome"] == "failed_to_start"
+
+
+def test_unconfirmed_binding_ages_out_of_concurrency_cap(path_call, monkeypatch):
+    client, _, _ = path_call
+    monkeypatch.setenv("MAX_SIMULTANEOUS_CALLS", "1")
+    headers, _, aid = make_call(path_call)
+    ticket = client.post(f"/v2/attempts/{aid}/join", headers=headers).json()["ticket"]
+    binding = api.redeem(aid, ticket)
+    api.mark_lost(aid, binding.epoch)
+    _, _, second = make_call(path_call)
+    url = f"/v2/attempts/{second}/join"
+    assert client.post(url, headers=headers).status_code == 429
+    with transaction() as session:
+        session.get(PathAttempt, aid).binding_intent_at = now() - timedelta(hours=2)
+    assert client.post(url, headers=headers).status_code == 200

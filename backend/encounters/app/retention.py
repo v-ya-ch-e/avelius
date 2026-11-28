@@ -7,7 +7,7 @@ from sqlalchemy import delete, update
 from .db import transaction
 from .jobs import utcnow
 from .models import Attempt
-from .models_v2 import PathAttempt
+from .models_v2 import PathAttempt, PathWorkerState
 
 
 def retention_days():
@@ -30,3 +30,6 @@ def maintain(now=None):
         ).values(ticket_nonce=None, ticket_expires_at=None))
         session.execute(delete(PathAttempt).where(
             PathAttempt.created_at <= timestamp - timedelta(days=retention_days())))
+        session.execute(delete(PathWorkerState).where(
+            PathWorkerState.key.like("voice-issuance:%"),
+            PathWorkerState.updated_at <= timestamp - timedelta(days=retention_days())))
