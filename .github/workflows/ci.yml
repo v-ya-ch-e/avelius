@@ -91,6 +91,17 @@ jobs:
       - name: Published path, TLS media, exam and replay
         working-directory: backend/encounters
         run: uv run --frozen pytest -q -s tests/integration/test_path_loop.py
+      - name: Check out the v1 binary rollback baseline
+        uses: actions/checkout@v4
+        with:
+          ref: dc364c4b4217e1d03afc0819b507afb18815acdc
+          path: .rollback-baseline
+          persist-credentials: false
+      - name: Populated upgrade and binary rollback
+        working-directory: backend/encounters
+        env:
+          AVELIUS_ROLLBACK_SOURCE: ${{ github.workspace }}/.rollback-baseline
+        run: uv run --frozen pytest -q -s tests/integration/test_path_upgrade.py
       - name: Package the tested API images
         if: needs.changes.outputs.release == 'true' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: |

@@ -6,7 +6,7 @@ Deploy Case Studio, the Cases and Encounters APIs, and the Encounters worker as 
 
 Cases, Encounters and the worker may go live from a verified main revision before the web client ships. During this phase the public HTTPS origin serves the authenticated product API, published catalogue assets and an API landing page. The /internal namespace stays private. Development browser clients may use approved loopback origins with scoped bearer tokens. The former /agt entry point must recover to the apex even when a browser remembers its old redirect. The current API-only manifest is deploy/api.compose.yaml. Enable new OpenAI calls only after deploying the versioned Avelius media relay, private OpenAI configuration and review worker. Historical provider routes retain their existing exposure during transition.
 
-The backend-only release gates cover the two API images, both migrations, the worker, authorization, private routing and the fixture encounter. Web and native client gates apply when those clients join the release. Production release jobs use short-lived AWS credentials obtained from GitHub OIDC and the protected production environment.
+The backend-only release gates cover the two API images, populated upgrades, binary rollback, worker freshness, private routing, HTTPS/WSS fixture calls and revision-matched Studio reads. Web and native client gates apply when those clients join the release. Production release jobs use short-lived AWS credentials obtained from GitHub OIDC and the protected production environment.
 
 ## Release contents
 
