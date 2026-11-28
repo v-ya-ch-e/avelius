@@ -1,6 +1,6 @@
 # Tested release and recovery
 
-The base URL is `https://doubleu.team`. Cases, Encounters and the worker can ship before Case Studio. Use a team-issued bearer token for product routes. The browser can use the same origin, or a localhost/127.0.0.1 development origin with an explicit Authorization header. Local preflight supports GET, POST and PUT plus Content-Type and Idempotency-Key. The production proxy publishes the two fictional catalogue assets. Private service traffic uses a Compose-only TLS listener for the Encounters-to-Cases exchange. Public requests to private routes, service docs and health endpoints return 404.
+The release workflow ships Case Studio, Cases, Encounters and the assessment worker together. Caddy serves the Studio export and routes API requests on the same origin at `https://doubleu.team`. Use a team-issued bearer token for protected routes. A browser on localhost or 127.0.0.1 can call the API with an explicit Authorization header. Local preflight supports GET, POST and PUT plus Content-Type and Idempotency-Key. The production proxy publishes the two fictional catalogue assets. Private service traffic uses a Compose-only TLS listener for the Encounters-to-Cases exchange. Public requests to private routes, service docs and health endpoints return 404.
 
 ## Connect a frontend
 
