@@ -1,0 +1,86 @@
+import Foundation
+
+struct LearningPath: Codable {
+  let versionId: String
+  let title: String
+  let steps: [LearningStep]
+}
+struct LearningStep: Codable, Identifiable {
+  let id, kind, title, topic, patientName, portraitKey, brief, status: String
+  let ageYears, estimatedMinutes: Int
+  let objectives: [String]
+  let canStart: Bool
+  let latestAttemptId, briefPresentation, completionView: String?
+  var isExam: Bool { kind == "exam" }
+}
+struct PathResponse: Decodable { let path: LearningPath? }
+struct Attempt: Decodable, Identifiable {
+  let id, patientName, phase, transcriptStatus, reviewStatus: String
+  let durationMs, transcriptRevision: Int
+  let outcome, reviewReason: String?
+}
+struct AttemptDetail: Decodable {
+  let attempt: Attempt
+  let review: Assessment?
+}
+struct Transcript: Decodable {
+  let revision: Int
+  let turns: [SpokenTurn]
+}
+struct SpokenTurn: Decodable, Identifiable {
+  let id, speaker, text, finality, delivery: String
+  let startMs: Int
+  let interrupted: Bool
+}
+struct Assessment: Decodable {
+  let transcriptRevision: Int
+  let summary: String
+  let objectives: [ObjectiveResult]
+  let moments: [Moment]
+  let rating: Rating?
+}
+struct Rating: Decodable {
+  let percent: Int
+  let label: String
+}
+struct ObjectiveResult: Decodable, Identifiable {
+  let objectiveId, label, status, explanation: String
+  let evidence: [Evidence]
+  var id: String { objectiveId }
+  var statusLabel: String { status.replacingOccurrences(of: "_", with: " ").capitalized }
+}
+struct Evidence: Codable { let turnId, quote: String }
+struct Moment: Codable, Identifiable {
+  let id, title, explanation: String
+  let atMs: Int
+  let turnIds: [String]
+  let excerpt: Evidence
+}
+struct JoinCredential: Decodable {
+  let transport: String
+  let conversationToken: String?
+}
+struct Access: Codable {
+  let origin: URL
+  let token: String
+}
+struct Encounter: Codable {
+  let id, version: String
+  let step: LearningStep
+  var parent: String?
+  var moment: Moment?
+  var parentRevision: Int?
+  var isReplay: Bool { parent != nil }
+  var heading: String { isReplay ? "Replay call" : step.isExam ? "Exam call" : "Practice call" }
+}
+enum Destination {
+  case learn
+  case brief(String)
+  case call(Encounter)
+  case review(Encounter)
+  case complete(Encounter)
+}
+func clockText(_ milliseconds: Int) -> String {
+  let seconds = max(0, milliseconds / 1000)
+  return String(format: "%02d:%02d", seconds / 60, seconds % 60)
+}

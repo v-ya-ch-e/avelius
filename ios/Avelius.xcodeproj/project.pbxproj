@@ -1,0 +1,524 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 46;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		09D337D3E06E134BF2EF5B7E /* assets in Resources */ = {isa = PBXBuildFile; fileRef = 0A7985A720AE36EA3BB19E08 /* assets */; };
+		0C1AFAABC4E63C9223CC416B /* ElevenLabs in Frameworks */ = {isa = PBXBuildFile; productRef = D748380E7BE1787D93C77EA9 /* ElevenLabs */; };
+		1E82A55CA6D7C457C3F7AE9A /* LiveClientTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2FE9E6A22F9D9ECFF7E7F771 /* LiveClientTests.swift */; };
+		293331DE25362A97642F8D9B /* AveliusApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAB824CBA8D92301FE73D520 /* AveliusApp.swift */; };
+		2BAEF7A7C793165902AD6821 /* Call.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9EB87320504A8EE2FB81545B /* Call.swift */; };
+		589C44671BC34CB37E2D8C34 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 3A848CA2C4C0E677A690393B /* Assets.xcassets */; };
+		6DE6B1DD4324AA74A0CCF364 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 89476A73E223AD5A0BAE72CC /* Models.swift */; };
+		9ED90C0618AA2D141BC56984 /* Review.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0810A2563ADFAB499F294DA /* Review.swift */; };
+		A8E31D64B1F78D5823193B50 /* tokens.json in Resources */ = {isa = PBXBuildFile; fileRef = FAF9F405EAC13BC7E4A095EA /* tokens.json */; };
+		ACDA81C04BD61B3B429B7A32 /* Design.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7886A4828851EC1666A2FE2 /* Design.swift */; };
+		C6ABD4D9C8E47CAD9F4CD959 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 63F4F58682ACB298CF468084 /* Foundation.framework */; };
+		C7FC0CB5D34CB16265206BCA /* Voice.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC319B9AFA081947FF41966F /* Voice.swift */; };
+		F3794892B63E45FD17A5488C /* Learn.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4AD0FB06A77F8DFA9D6C19E1 /* Learn.swift */; };
+		F537204011D8F8826FF2BD85 /* API.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2A85E4986CF3A7BD5417884 /* API.swift */; };
+		F774CF88ADAC425A73E4739D /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 63F4F58682ACB298CF468084 /* Foundation.framework */; };
+		F96D550BBE0E106814ECCFF7 /* Session.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6195505A1EB9F72483A7FDA6 /* Session.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		48D591872501C12CD866AFE5 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 41539DB6CD6B3BE99512C4CB /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 30D85F5AF9AEFB9FA138FAB9;
+			remoteInfo = Avelius;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		0A7985A720AE36EA3BB19E08 /* assets */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder; name = assets; path = ../design/assets; sourceTree = "<group>"; };
+		2FE9E6A22F9D9ECFF7E7F771 /* LiveClientTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LiveClientTests.swift; sourceTree = "<group>"; };
+		3A848CA2C4C0E677A690393B /* Assets.xcassets */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		4AD0FB06A77F8DFA9D6C19E1 /* Learn.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Learn.swift; sourceTree = "<group>"; };
+		6195505A1EB9F72483A7FDA6 /* Session.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Session.swift; sourceTree = "<group>"; };
+		63F4F58682ACB298CF468084 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
+		84AE270E78A16A05456F7934 /* Avelius.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Avelius.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		89476A73E223AD5A0BAE72CC /* Models.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
+		94F6E2EE8E1DF9D111B5CDD3 /* AveliusTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = AveliusTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		9EB87320504A8EE2FB81545B /* Call.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Call.swift; sourceTree = "<group>"; };
+		BC319B9AFA081947FF41966F /* Voice.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Voice.swift; sourceTree = "<group>"; };
+		DAB824CBA8D92301FE73D520 /* AveliusApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AveliusApp.swift; sourceTree = "<group>"; };
+		E2A85E4986CF3A7BD5417884 /* API.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = API.swift; sourceTree = "<group>"; };
+		E7886A4828851EC1666A2FE2 /* Design.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Design.swift; sourceTree = "<group>"; };
+		F0810A2563ADFAB499F294DA /* Review.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Review.swift; sourceTree = "<group>"; };
+		FAF9F405EAC13BC7E4A095EA /* tokens.json */ = {isa = PBXFileReference; includeInIndex = 1; name = tokens.json; path = ../design/tokens.json; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		04E0A5A91DE5BA54E1E5501D /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C6ABD4D9C8E47CAD9F4CD959 /* Foundation.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		2EFD1C392BDBACD7622FF3D7 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F774CF88ADAC425A73E4739D /* Foundation.framework in Frameworks */,
+				0C1AFAABC4E63C9223CC416B /* ElevenLabs in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		48617A894D488D323BF4FCF3 /* AveliusTests */ = {
+			isa = PBXGroup;
+			children = (
+				2FE9E6A22F9D9ECFF7E7F771 /* LiveClientTests.swift */,
+			);
+			name = AveliusTests;
+			path = AveliusTests;
+			sourceTree = "<group>";
+		};
+		62DF218E78726F0620DDB25E /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				84AE270E78A16A05456F7934 /* Avelius.app */,
+				94F6E2EE8E1DF9D111B5CDD3 /* AveliusTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		8F00858B08764FE670764FF6 /* Avelius */ = {
+			isa = PBXGroup;
+			children = (
+				DAB824CBA8D92301FE73D520 /* AveliusApp.swift */,
+				E2A85E4986CF3A7BD5417884 /* API.swift */,
+				89476A73E223AD5A0BAE72CC /* Models.swift */,
+				6195505A1EB9F72483A7FDA6 /* Session.swift */,
+				4AD0FB06A77F8DFA9D6C19E1 /* Learn.swift */,
+				9EB87320504A8EE2FB81545B /* Call.swift */,
+				BC319B9AFA081947FF41966F /* Voice.swift */,
+				F0810A2563ADFAB499F294DA /* Review.swift */,
+				E7886A4828851EC1666A2FE2 /* Design.swift */,
+				3A848CA2C4C0E677A690393B /* Assets.xcassets */,
+			);
+			name = Avelius;
+			path = Avelius;
+			sourceTree = "<group>";
+		};
+		C8DBB9606ED24DE0A786C0AC /* iOS */ = {
+			isa = PBXGroup;
+			children = (
+				63F4F58682ACB298CF468084 /* Foundation.framework */,
+			);
+			name = iOS;
+			sourceTree = "<group>";
+		};
+		E2F5B98979675311EB3BA79A /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				C8DBB9606ED24DE0A786C0AC /* iOS */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		E573B76C08007BEB19C1D306 = {
+			isa = PBXGroup;
+			children = (
+				62DF218E78726F0620DDB25E /* Products */,
+				E2F5B98979675311EB3BA79A /* Frameworks */,
+				8F00858B08764FE670764FF6 /* Avelius */,
+				0A7985A720AE36EA3BB19E08 /* assets */,
+				FAF9F405EAC13BC7E4A095EA /* tokens.json */,
+				48617A894D488D323BF4FCF3 /* AveliusTests */,
+			);
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		30D85F5AF9AEFB9FA138FAB9 /* Avelius */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = FCBB079C13695A24DA549AAD /* Build configuration list for PBXNativeTarget "Avelius" */;
+			buildPhases = (
+				7197F2C9003861D287BC1F28 /* Sources */,
+				2EFD1C392BDBACD7622FF3D7 /* Frameworks */,
+				533CC13F00A3514EB420C5CD /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = Avelius;
+			packageProductDependencies = (
+				D748380E7BE1787D93C77EA9 /* ElevenLabs */,
+			);
+			productName = Avelius;
+			productReference = 84AE270E78A16A05456F7934 /* Avelius.app */;
+			productType = "com.apple.product-type.application";
+		};
+		F71CC5BCC4759A0E440FFF9B /* AveliusTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 682249F52093CCEC2B17FB07 /* Build configuration list for PBXNativeTarget "AveliusTests" */;
+			buildPhases = (
+				582AFF82E672AF316AE4AB40 /* Sources */,
+				04E0A5A91DE5BA54E1E5501D /* Frameworks */,
+				6001B44A65C82CB6AB845D5D /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				B0DA604A157C3934027497AF /* PBXTargetDependency */,
+			);
+			name = AveliusTests;
+			productName = AveliusTests;
+			productReference = 94F6E2EE8E1DF9D111B5CDD3 /* AveliusTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		41539DB6CD6B3BE99512C4CB /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 1600;
+			};
+			buildConfigurationList = BFF7D662BFED95FB4EDEB2CB /* Build configuration list for PBXProject "Avelius" */;
+			compatibilityVersion = "Xcode 3.2";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = E573B76C08007BEB19C1D306;
+			minimizedProjectReferenceProxies = 0;
+			packageReferences = (
+				D592700C88C00249B67FEBD3 /* XCRemoteSwiftPackageReference "elevenlabs-swift-sdk" */,
+			);
+			preferredProjectObjectVersion = 100;
+			productRefGroup = 62DF218E78726F0620DDB25E /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				30D85F5AF9AEFB9FA138FAB9 /* Avelius */,
+				F71CC5BCC4759A0E440FFF9B /* AveliusTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		533CC13F00A3514EB420C5CD /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				589C44671BC34CB37E2D8C34 /* Assets.xcassets in Resources */,
+				09D337D3E06E134BF2EF5B7E /* assets in Resources */,
+				A8E31D64B1F78D5823193B50 /* tokens.json in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		6001B44A65C82CB6AB845D5D /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		582AFF82E672AF316AE4AB40 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				1E82A55CA6D7C457C3F7AE9A /* LiveClientTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		7197F2C9003861D287BC1F28 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				293331DE25362A97642F8D9B /* AveliusApp.swift in Sources */,
+				F537204011D8F8826FF2BD85 /* API.swift in Sources */,
+				6DE6B1DD4324AA74A0CCF364 /* Models.swift in Sources */,
+				F96D550BBE0E106814ECCFF7 /* Session.swift in Sources */,
+				F3794892B63E45FD17A5488C /* Learn.swift in Sources */,
+				2BAEF7A7C793165902AD6821 /* Call.swift in Sources */,
+				C7FC0CB5D34CB16265206BCA /* Voice.swift in Sources */,
+				9ED90C0618AA2D141BC56984 /* Review.swift in Sources */,
+				ACDA81C04BD61B3B429B7A32 /* Design.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		B0DA604A157C3934027497AF /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = Avelius;
+			target = 30D85F5AF9AEFB9FA138FAB9 /* Avelius */;
+			targetProxy = 48D591872501C12CD866AFE5 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		4501961E522A130637EE83C9 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				PRODUCT_BUNDLE_IDENTIFIER = app.avelius.learner.tests;
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphonesimulator iphoneos";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Avelius.app/Avelius";
+			};
+			name = Debug;
+		};
+		8F14E2DA4965B1B9E4DB9C0F /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = Avelius;
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Speak with your simulated patient. Your conversation is transcribed for feedback.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = app.avelius.learner;
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		9118DF3E66660E93FA938982 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				PRODUCT_BUNDLE_IDENTIFIER = app.avelius.learner.tests;
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphonesimulator iphoneos";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Avelius.app/Avelius";
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		9137097B6E5E73C9853294FA /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = Avelius;
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Speak with your simulated patient. Your conversation is transcribed for feedback.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = app.avelius.learner;
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		A5AE92F223AB553DDAD14DB9 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		CEFC29B6B592F74F7DA1054F /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		682249F52093CCEC2B17FB07 /* Build configuration list for PBXNativeTarget "AveliusTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				9118DF3E66660E93FA938982 /* Release */,
+				4501961E522A130637EE83C9 /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		BFF7D662BFED95FB4EDEB2CB /* Build configuration list for PBXProject "Avelius" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				CEFC29B6B592F74F7DA1054F /* Debug */,
+				A5AE92F223AB553DDAD14DB9 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		FCBB079C13695A24DA549AAD /* Build configuration list for PBXNativeTarget "Avelius" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				9137097B6E5E73C9853294FA /* Release */,
+				8F14E2DA4965B1B9E4DB9C0F /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		D592700C88C00249B67FEBD3 /* XCRemoteSwiftPackageReference "elevenlabs-swift-sdk" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/elevenlabs/elevenlabs-swift-sdk.git";
+			requirement = {
+				kind = exactVersion;
+				version = 4.0.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		D748380E7BE1787D93C77EA9 /* ElevenLabs */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = D592700C88C00249B67FEBD3 /* XCRemoteSwiftPackageReference "elevenlabs-swift-sdk" */;
+			productName = ElevenLabs;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 41539DB6CD6B3BE99512C4CB /* Project object */;
+}
