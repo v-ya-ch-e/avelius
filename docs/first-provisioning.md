@@ -52,3 +52,23 @@ Verify the authoritative hosted zone, the apex and www records, any other names 
 ## First-install HTTPS maintenance
 
 For an explicitly scheduled outage, install the two maintenance files together on the host, set `PUBLIC_HOST` to the apex domain, and run `docker compose -f maintenance.compose.yaml up -d` in that directory. Point apex and www A records to the assigned Elastic IP. Caddy obtains certificates and responds with HTTP 503 until the first tested application release is ready. Verify the certificate and status for each name. Use the same Compose project and certificate volumes for the serving proxy. This maintenance response is separate from application readiness.
+
+## Database roles before the first release
+
+Use the instance and database outputs to open a Systems Manager port forward to the private RDS endpoint. Use an administrative profile authorized to read this database's RDS-managed master secret for this one-time operation. The initializer uses the regional RDS CA, verifies the original endpoint name through the tunnel, and keeps the master password in memory. Use the Encounters project's locked Python environment for psycopg.
+
+```sh
+aws ssm start-session --profile "$admin_profile" --region "$region" --target "$instance_id" \
+  --document-name AWS-StartPortForwardingSessionToRemoteHost \
+  --parameters "host=$db_endpoint,portNumber=5432,localPortNumber=15432"
+```
+
+From another terminal, with the checked-out repository as the working directory:
+
+```sh
+backend/encounters/.venv/bin/python deploy/initialize_database.py \
+  --profile "$admin_profile" --region "$region" --port 15432 --ca "$regional_rds_ca" \
+  --credentials "$HOME/.config/avelius/database-logins.json"
+```
+
+The owner-only credentials file is written before the database transaction and reused on retry. Keep it in a protected location on the provisioning machine. Each schema's runtime role has data access and a corresponding `_migrate` role owns the schema and creates its tables. Build the service-specific runtime and migration URLs from those credentials with `sslmode=verify-full` and the mounted regional CA. The release workflow runs both Alembic histories and the seed after its test gates pass. Close the SSM tunnel after verification.

@@ -22,6 +22,12 @@ jobs:
           done
           docker compose -f backend/compose.yaml up -d --wait cases encounters worker
           backend/test-db.sh test_ci
+      - name: Verify first-install RDS schema grants
+        run: |
+          db=$(docker run -d -e POSTGRES_DB=avelius -e POSTGRES_PASSWORD=fixture_root -p 127.0.0.1::5432 postgres:17.12)
+          trap 'docker rm -fv "$db" >/dev/null' EXIT
+          port=$(docker port "$db" 5432/tcp)
+          BOOTSTRAP_TEST_PORT=${port##*:} backend/encounters/.venv/bin/python -m pytest -q deploy/test_database_roles.py
       - name: Cases suite
         working-directory: backend/cases
         env:

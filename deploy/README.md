@@ -7,3 +7,5 @@ Use [bootstrap-role.yaml](bootstrap-role.yaml) to establish the operator profile
 Follow the [first provisioning runbook](../docs/first-provisioning.md) for change sets and verification. The application release depends on the Studio build, release pipeline, per-service configuration, migrations and remote smoke described in the [release plan](../plans_and_specs/DEPLOYMENT_PLAN.md).
 
 [maintenance.compose.yaml](maintenance.compose.yaml) starts the first-install HTTPS responder from a pinned Caddy image. [maintenance.Caddyfile](maintenance.Caddyfile) serves a 503 with a retry interval on the apex and www names. Set `PUBLIC_HOST` at startup. The certificate volumes persist across releases.
+
+[initialize_database.py](initialize_database.py) sets up and checks the separate runtime and migration logins over a TLS-verified tunnel. The first provisioning runbook includes the invocation.
