@@ -1,75 +1,278 @@
 "use client"
 
 import Image from "next/image"
-import {useRef,useState} from "react"
-import {Button} from "@/components/ui/button"
-import {Dialog,DialogContent,DialogDescription,DialogHeader,DialogTitle} from "@/components/ui/dialog"
-import {AlertDialog,AlertDialogContent,AlertDialogDescription,AlertDialogFooter,AlertDialogHeader,AlertDialogTitle} from "@/components/ui/alert-dialog"
-import {Portrait} from "@/features/characters"
-import {StudioError,useStudioRead,type StudioApi} from "@/lib/api"
-import type {DraftView,FieldIssue,PublicPath,Publication} from "@/lib/contracts"
+import { useRef, useState } from "react"
+import { Button } from "@/components/ui/button"
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import {
+  AlertDialog,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
+import { Portrait } from "@/features/characters"
+import { StudioError, useStudioRead, type StudioApi } from "@/lib/api"
+import type { DraftView, FieldIssue, PublicPath, Publication } from "@/lib/contracts"
 import styles from "./publication.module.css"
 
 function PhoneStatus() {
-  return <div className={styles.phoneStatus} aria-hidden="true"><span>9:41</span><i/><span>▴ ▰</span></div>
+  return (
+    <div className={styles.phoneStatus} aria-hidden="true">
+      <span>9:41</span>
+      <i />
+      <span>▴ ▰</span>
+    </div>
+  )
 }
-export function LearnerProjection({projection,stepId}:{projection:PublicPath;stepId:string|null}) {
-  const initial=Math.max(0,projection.steps.findIndex(s=>s.step_id===stepId))
-  const [id,select]=useState(stepId)
-  const brief=projection.steps.find(s=>s.step_id===id)??projection.steps[0]
+export function LearnerProjection({ projection, stepId }: { projection: PublicPath; stepId: string | null }) {
+  const initial = Math.max(
+    0,
+    projection.steps.findIndex((s) => s.step_id === stepId),
+  )
+  const [id, select] = useState(stepId)
+  const brief = projection.steps.find((s) => s.step_id === id) ?? projection.steps[0]
   if (!brief) return <p>This saved path contains no milestones.</p>
-  return <div className={styles.phones}>
-    <section><h3>Learning path</h3><div className={styles.phone}><PhoneStatus/>
-      <div className={styles.phoneBrand}><Image src="/design/preview-wordmark.svg" alt="Avelios" width={96} height={27}/><small>Example progress</small></div>
-      <ol className={styles.milestones}>{projection.steps.map((s,i)=><li key={s.step_id}>
-        <button type="button" aria-pressed={s.step_id===brief.step_id} onClick={()=>select(s.step_id)}><Portrait name={s.patient_name} portraitKey={s.portrait_key} size={60}/><span><small>{s.mode==="exam"?"Exam":i<initial?"Completed":i===initial?"Up next":"Upcoming"}</small><strong>{s.title}</strong><span>{s.patient_name}</span></span></button>
-      </li>)}</ol><i className={styles.home}/></div></section>
-    <section><h3>Case brief</h3><div className={styles.phone}><PhoneStatus/>
-      <div className={styles.brief} aria-live="polite"><h4>{brief.mode==="exam"?"Exam call":"Before the call"}</h4><div className={styles.identity}><small>{brief.mode==="exam"?"Exam":"Practice"} · {brief.estimated_minutes} min</small><h5>{brief.title}</h5>
-        <div className={styles.patient}><Portrait name={brief.patient_name} portraitKey={brief.portrait_key} size={48}/><div>{brief.patient_name}<small>Simulated patient</small></div></div>
-        {brief.mode==="practice"&&<p>{brief.situation}</p>}</div>
-        <div className={styles.focus}><strong>{brief.mode==="practice"?"Your objectives":"Your task"}</strong><p>{brief.task}</p>{brief.mode==="practice" && <ul>{brief.objectives.map((o,i)=><li key={i}>{o}</li>)}</ul>}</div></div>
-      <Button disabled className={styles.start}>Start conversation</Button><i className={styles.home}/></div></section>
-  </div>
+  return (
+    <div className={styles.phones}>
+      <section>
+        <h3>Learning path</h3>
+        <div className={styles.phone}>
+          <PhoneStatus />
+          <div className={styles.phoneBrand}>
+            <Image src="/design/preview-wordmark.svg" alt="Avelios" width={96} height={27} />
+            <small>Example progress</small>
+          </div>
+          <ol className={styles.milestones}>
+            {projection.steps.map((s, i) => (
+              <li key={s.step_id}>
+                <button
+                  type="button"
+                  aria-pressed={s.step_id === brief.step_id}
+                  onClick={() => select(s.step_id)}
+                >
+                  <Portrait name={s.patient_name} portraitKey={s.portrait_key} size={60} />
+                  <span>
+                    <small>
+                      {s.mode === "exam"
+                        ? "Exam"
+                        : i < initial
+                          ? "Completed"
+                          : i === initial
+                            ? "Up next"
+                            : "Upcoming"}
+                    </small>
+                    <strong>{s.title}</strong>
+                    <span>{s.patient_name}</span>
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ol>
+          <i className={styles.home} />
+        </div>
+      </section>
+      <section>
+        <h3>Case brief</h3>
+        <div className={styles.phone}>
+          <PhoneStatus />
+          <div className={styles.brief} aria-live="polite">
+            <h4>{brief.mode === "exam" ? "Exam call" : "Before the call"}</h4>
+            <div className={styles.identity}>
+              <small>
+                {brief.mode === "exam" ? "Exam" : "Practice"} · {brief.estimated_minutes} min
+              </small>
+              <h5>{brief.title}</h5>
+              <div className={styles.patient}>
+                <Portrait name={brief.patient_name} portraitKey={brief.portrait_key} size={48} />
+                <div>
+                  {brief.patient_name}
+                  <small>Simulated patient</small>
+                </div>
+              </div>
+              {brief.mode === "practice" && <p>{brief.situation}</p>}
+            </div>
+            <div className={styles.focus}>
+              <strong>{brief.mode === "practice" ? "Your objectives" : "Your task"}</strong>
+              <p>{brief.task}</p>
+              {brief.mode === "practice" && (
+                <ul>
+                  {brief.objectives.map((o, i) => (
+                    <li key={i}>{o}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
+          <Button disabled className={styles.start}>
+            Start conversation
+          </Button>
+          <i className={styles.home} />
+        </div>
+      </section>
+    </div>
+  )
 }
-type Actions = {api:StudioApi;opened:DraftView;onCancel:()=>void;returnFocus?:HTMLElement|null}
-export function LearnerPreview({api,opened,stepId,onCancel,returnFocus}:Actions & {stepId:string|null}) {
-  const read=useStudioRead(JSON.stringify([opened.path_id,opened.draft_revision]),signal=>api.preview(opened.path_id,opened.draft_revision,signal))
-  return <Dialog open onOpenChange={open=>{if(!open) onCancel()}}><DialogContent showCloseButton={false} className={styles.preview} onCloseAutoFocus={e=>{if(returnFocus?.isConnected){e.preventDefault();returnFocus.focus()}}}>
-    <DialogHeader className={styles.previewHeader}><DialogTitle>Learner preview</DialogTitle><Button variant="ghost" onClick={onCancel}>Done</Button></DialogHeader>
-    <DialogDescription className="sr-only">Learner view of saved revision {opened.draft_revision} with example progress.</DialogDescription>
-    {read.state==="loading" && <p role="status">Loading learner preview…</p>}
-    {read.state==="error" && <div role="alert">{read.error.message} <Button variant="outline" onClick={read.reload}>Retry preview</Button></div>}
-    {read.state==="ready" && <LearnerProjection projection={read.data} stepId={stepId}/>}
-  </DialogContent></Dialog>
+type Actions = { api: StudioApi; opened: DraftView; onCancel: () => void; returnFocus?: HTMLElement | null }
+export function LearnerPreview({
+  api,
+  opened,
+  stepId,
+  onCancel,
+  onRepair,
+  returnFocus,
+}: Actions & { stepId: string | null; onRepair: (issues: FieldIssue[]) => void }) {
+  const read = useStudioRead(JSON.stringify([opened.path_id, opened.draft_revision]), (signal) =>
+    api.preview(opened.path_id, opened.draft_revision, signal),
+  )
+  const error = read.error
+  const needsReview = error?.status === 409 || error?.status === 422
+  const issues = error?.fields.length ? error.fields : opened.checks
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onCancel()
+      }}
+    >
+      <DialogContent
+        showCloseButton={false}
+        className={styles.preview}
+        onCloseAutoFocus={(e) => {
+          if (returnFocus?.isConnected) {
+            e.preventDefault()
+            returnFocus.focus()
+          }
+        }}
+      >
+        <DialogHeader className={styles.previewHeader}>
+          <DialogTitle>Learner preview</DialogTitle>
+          <Button variant="ghost" onClick={onCancel}>
+            Done
+          </Button>
+        </DialogHeader>
+        <DialogDescription className="sr-only">
+          Learner view of saved revision {opened.draft_revision} with example progress.
+        </DialogDescription>
+        {read.state === "loading" && <p role="status">Loading learner preview…</p>}
+        {error && (
+          <div role="alert">
+            <p>{error.message}</p>
+            {needsReview && issues.length > 0 && (
+              <ul aria-label="Preview issues">
+                {issues.map((issue) => (
+                  <li key={issue.path + issue.code}>{issue.message}</li>
+                ))}
+              </ul>
+            )}
+            {needsReview ? (
+              <Button variant="outline" onClick={() => onRepair(issues)}>
+                {error.status === 409 ? "Review current draft" : "Repair assignment"}
+              </Button>
+            ) : (
+              <Button variant="outline" onClick={read.reload}>
+                Retry preview
+              </Button>
+            )}
+          </div>
+        )}
+        {read.state === "ready" && <LearnerProjection projection={read.data} stepId={stepId} />}
+      </DialogContent>
+    </Dialog>
+  )
 }
-export function PublishDialog({api,opened,onCancel,onPublished,onRepair,returnFocus}:Actions & {
-  onPublished:(p:Publication)=>void;onRepair:(issues:FieldIssue[])=>void
+export function PublishDialog({
+  api,
+  opened,
+  onCancel,
+  onPublished,
+  onRepair,
+  returnFocus,
+}: Actions & {
+  onPublished: (p: Publication) => void
+  onRepair: (issues: FieldIssue[]) => void
 }) {
-  const locked=useRef(false)
-  const [busy,setBusy]=useState(false)
-  const [error,setError]=useState("")
-  const [issues,setIssues]=useState<FieldIssue[]>([])
-  const [stale,setStale]=useState(false)
+  const locked = useRef(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState("")
+  const [issues, setIssues] = useState<FieldIssue[]>([])
+  const [stale, setStale] = useState(false)
   async function publish() {
     if (locked.current) return
-    locked.current=true;setBusy(true);setError("")
+    locked.current = true
+    setBusy(true)
+    setError("")
     try {
-      const head=await api.draft(opened.path_id)
-      if (head.draft_revision!==opened.draft_revision) throw new StudioError(409,"stale_revision")
-      if (head.checks.length) {setIssues(head.checks);return}
-      onPublished(await api.publish(head.path_id,head.draft_revision))
+      const head = await api.draft(opened.path_id)
+      if (head.draft_revision !== opened.draft_revision) throw new StudioError(409, "stale_revision")
+      if (head.checks.length) {
+        setIssues(head.checks)
+        return
+      }
+      onPublished(await api.publish(head.path_id, head.draft_revision))
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message:"Publication unavailable. Try again.")
-      if(reason instanceof StudioError){setIssues(reason.fields);setStale(reason.status===409)}
-    } finally {locked.current=false;setBusy(false)}
+      setError(reason instanceof Error ? reason.message : "Publication unavailable. Try again.")
+      if (reason instanceof StudioError) {
+        setIssues(reason.fields)
+        setStale(reason.status === 409)
+      }
+    } finally {
+      locked.current = false
+      setBusy(false)
+    }
   }
-  const blockers=issues.length?issues:opened.checks
-  return <AlertDialog open onOpenChange={open=>{if(!open&&!busy) onCancel()}}><AlertDialogContent className="max-w-[486px] bg-secondary" onCloseAutoFocus={e=>{if(returnFocus?.isConnected){e.preventDefault();returnFocus.focus()}}}>
-    <AlertDialogHeader><AlertDialogTitle className="text-2xl">Publish this path?</AlertDialogTitle><AlertDialogDescription>Learners will see this step order and these character assignments. Exam criteria are revealed after the call.</AlertDialogDescription></AlertDialogHeader>
-    <p className="text-sm text-muted-foreground">Saved revision {opened.draft_revision}{opened.current_publication_id?" · A previous version is live":""}</p>
-    {error&&<p role="alert">{error}</p>}{blockers.length>0 && <ul aria-label="Publication issues">{blockers.map((f,i)=><li key={i}>{f.message}</li>)}</ul>}
-    <AlertDialogFooter><Button variant="outline" disabled={busy} onClick={onCancel}>Cancel</Button>
-      {stale||blockers.length ? <Button onClick={()=>onRepair(blockers)}>{stale?"Review current draft":"Repair assignment"}</Button>:<Button disabled={busy} onClick={publish}>{busy?"Publishing…":"Publish path"}</Button>}</AlertDialogFooter>
-  </AlertDialogContent></AlertDialog>
+  const blockers = issues.length ? issues : opened.checks
+  return (
+    <AlertDialog
+      open
+      onOpenChange={(open) => {
+        if (!open && !busy) onCancel()
+      }}
+    >
+      <AlertDialogContent
+        className="max-w-[486px] bg-secondary"
+        onCloseAutoFocus={(e) => {
+          if (returnFocus?.isConnected) {
+            e.preventDefault()
+            returnFocus.focus()
+          }
+        }}
+      >
+        <AlertDialogHeader>
+          <AlertDialogTitle className="text-2xl">Publish this path?</AlertDialogTitle>
+          <AlertDialogDescription>
+            Learners will see this step order and these character assignments. Exam criteria are revealed
+            after the call.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <p className="text-sm text-muted-foreground">
+          Saved revision {opened.draft_revision}
+          {opened.current_publication_id ? " · A previous version is live" : ""}
+        </p>
+        {error && <p role="alert">{error}</p>}
+        {blockers.length > 0 && (
+          <ul aria-label="Publication issues">
+            {blockers.map((f, i) => (
+              <li key={i}>{f.message}</li>
+            ))}
+          </ul>
+        )}
+        <AlertDialogFooter>
+          <Button variant="outline" disabled={busy} onClick={onCancel}>
+            Cancel
+          </Button>
+          {stale || blockers.length ? (
+            <Button onClick={() => onRepair(blockers)}>
+              {stale ? "Review current draft" : "Repair assignment"}
+            </Button>
+          ) : (
+            <Button disabled={busy} onClick={publish}>
+              {busy ? "Publishing…" : "Publish path"}
+            </Button>
+          )}
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  )
 }

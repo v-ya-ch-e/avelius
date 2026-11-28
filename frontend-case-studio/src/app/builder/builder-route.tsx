@@ -232,6 +232,7 @@ function BuilderScreen({
           api={api}
           opened={saved}
           stepId={selected?.id ?? null}
+          onRepair={(issues) => void repair(issues)}
           onCancel={cancel}
           returnFocus={overlay.focus}
         />
