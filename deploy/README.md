@@ -1,5 +1,7 @@
 # Deployment
 
-Use [bootstrap-role.yaml](bootstrap-role.yaml) once per account to establish CLI access for the human operator. Its regional permissions apply where the access stack is created. The [account setup guide](../docs/HUMAN_DEPLOYMENT.md) covers the commands and verification.
+Use [bootstrap-role.yaml](bootstrap-role.yaml) to establish the operator profile. See the [account setup guide](../docs/HUMAN_DEPLOYMENT.md) for browser login and verification.
 
-The production stack, its CloudFormation execution role, Compose manifest and release workflow are subsequent deliverables in the [deployment plan](../plans_and_specs/DEPLOYMENT_PLAN.md).
+[production-access.yaml](production-access.yaml) supplies the CloudFormation execution role and SSM-managed EC2 instance profile. An owner applies it once per account in the deployment region. [production.yaml](production.yaml) provisions the Avelius VPC, private PostgreSQL 17 database, managed host, Elastic IP, immutable ECR repositories, and encrypted release bucket. [budget.yaml](budget.yaml) monitors monthly costs carrying the active billing tag `Project=Avelius`.
+
+Follow the [first provisioning runbook](../docs/first-provisioning.md) for change sets and verification. The application release depends on the Studio build, release pipeline, per-service configuration, migrations and remote smoke described in the [release plan](../plans_and_specs/DEPLOYMENT_PLAN.md).

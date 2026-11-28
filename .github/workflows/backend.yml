@@ -38,3 +38,13 @@ jobs:
       - name: Q2 encounter loop
         working-directory: backend/encounters
         run: uv run --frozen pytest -q -s tests/integration/test_encounter_loop.py
+  infrastructure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: '0.13.9'
+      - name: Validate Frankfurt CloudFormation templates
+        run: uvx --from cfn-lint==1.43.3 cfn-lint -r eu-central-1 -t deploy/*.yaml

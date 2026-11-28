@@ -9,3 +9,5 @@ Start and seed the local services using the [backend setup and test commands](ba
 ```
 
 [API contracts](docs/README.md) · [Project specifications](plans_and_specs/README.md)
+
+[Production infrastructure setup](docs/first-provisioning.md)
