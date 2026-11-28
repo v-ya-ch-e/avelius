@@ -67,9 +67,11 @@ def path_document(session, head):
     return v2.PathDraft.model_validate(saved.document)
 
 
-def draft_view(head, draft):
+def draft_view(session, head, draft):
+    from .path_publications import readiness
+
     return v2.DraftView(path_id=head.id, draft_revision=head.revision,
-                        current_publication_id=head.current_publication_id, draft=draft)
+                        current_publication_id=head.current_publication_id, draft=draft, checks=readiness(session, draft))
 
 
 def character(session, key, revision):
@@ -146,7 +148,7 @@ def get_draft(path_id: UUID, claims: Claims = Depends(educator)) -> v2.DraftView
     require_path(claims, path_id)
     with transaction() as session:
         head = path_head(session, path_id)
-        return draft_view(head, path_document(session, head))
+        return draft_view(session, head, path_document(session, head))
 
 
 def advance_case_revisions(draft, previous):
@@ -187,7 +189,7 @@ def save_draft(path_id: UUID, payload: v2.SaveDraft, claims: Claims = Depends(ed
         advance_case_revisions(payload.draft, previous)
         session.add(PathRevision(path_id=path_id, revision=head.revision,
                                  document=payload.draft.model_dump(mode="json"), saved_by=claims.sub))
-        return draft_view(head, payload.draft)
+        return draft_view(session, head, payload.draft)
 
 
 @router.get("/v2/studio/paths")
