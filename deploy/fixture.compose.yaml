@@ -39,7 +39,7 @@ services:
   encounters:
     image: ${ENCOUNTERS_IMAGE:?}
     pull_policy: never
-    command: [uvicorn, app.main:app, --host, "0.0.0.0", --port, "8000", --ws, websockets, --ws-max-size, "8192", --ws-max-queue, "8", --no-access-log]
+    command: [uvicorn, app.main:app, --host, "0.0.0.0", --port, "8000", --ws, websockets, --ws-max-size, "8192", --ws-max-queue, "8", --no-access-log, --log-level, warning]
     environment:
       <<: *encounters
       AVELIUS_V2_ADMISSIONS: "1"
