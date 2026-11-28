@@ -7,6 +7,7 @@ from sqlalchemy import delete, update
 from .db import transaction
 from .jobs import utcnow
 from .models import Attempt
+from .models_v2 import PathAttempt
 
 
 def retention_days():
@@ -24,3 +25,8 @@ def maintain(now=None):
         ).values(join_secret_enc=None))
         session.execute(delete(Attempt).where(
             Attempt.created_at <= timestamp - timedelta(days=retention_days())))
+        session.execute(update(PathAttempt).where(
+            PathAttempt.ticket_nonce.is_not(None), PathAttempt.ticket_expires_at <= timestamp
+        ).values(ticket_nonce=None, ticket_expires_at=None))
+        session.execute(delete(PathAttempt).where(
+            PathAttempt.created_at <= timestamp - timedelta(days=retention_days())))

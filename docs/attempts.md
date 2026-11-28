@@ -25,3 +25,17 @@ Only the call owner can `POST /v1/attempts/{id}/join` with `{"client":"web"}` or
 By default a subject can start six joins per 60 seconds, with two simultaneous joined calls. The service admits at most twelve simultaneous issued or issuing calls across all subjects. A closing or unconfirmed call keeps its slot until provider confirmation or expiry. Configure `MAX_JOINS_PER_MINUTE`, `JOIN_WINDOW_SECONDS`, `MAX_SIMULTANEOUS_CALLS` and `MAX_GLOBAL_CALLS` for the exercise. A 429 has `Retry-After` in seconds. A joining attempt times out after `JOIN_DEADLINE_SECONDS` (default 30). Bound connected/heartbeat events refresh activity. Silence of the heartbeat stream for `IDLE_TIMEOUT_SECONDS` (default 60) plus ten seconds of reconnect grace ends the attempt as interrupted.
 
 `POST /v1/attempts/{id}/end` accepts `{"reason":"ended_by_student"}` or `{"reason":"interrupted"}` and returns the terminal Attempt, HTTP 200, after committing closure and finalization jobs. The SDK stops local input and playback independently. A call that never connected has zero duration and outcome `failed_to_start`. Duplicate or offline End delivery preserves the recorded outcome and identity. Use the same detail URL while remote closure and debrief proceed. Set `FINALIZE_WAIT_SECONDS` for the initial wait (default 60). Calls with final evidence or no bound voice session can settle immediately.
+
+## Path attempt identity and relay admission
+
+A path-scoped learner sends `POST /v2/attempts` with an `Idempotency-Key` UUID and the path, step and expected publication IDs from the brief. A scoped educator can instead send `{"draft_revision":1}` to `POST /v2/studio/paths/{path}/steps/{step}/previews`. Both return the recorded attempt. A matching retry returns that same ID, including after republishing or pausing admissions. Different inputs under the same key or a stale publication return 409. Missing or inaccessible assignments return 404. Version one attempts retain their original identifier, bundle, endpoints and queue.
+
+For example, a learner starts with the following fictional body.
+
+```json
+{"path_id":"00000000-0000-0000-0000-0000000003e8","step_id":"00000000-0000-0000-0000-0000000003e9","expected_publication_id":"10000000-0000-4000-8000-000000000001"}
+```
+
+The owner sends `POST /v2/attempts/{id}/join` with their bearer. The response includes `transport` set to `avelius.media.v2`, `media_path`, a one-use `ticket`, and a UTC `expires_at`. Repeat Join before redemption for the same ticket. Send the ticket in the first media frame within its 15-second lifetime. Redemption commits the binding intent before upstream creation. A lost provider binding leaves Finish available. Reconnect requires a detached client and a live copy of the original upstream on the serving relay. A spent or expired ticket gives 401. Capacity exhaustion gives 429. Disabled admissions and unverified live configuration give 503.
+
+The owner sends `{"reason":"ended_by_student"}` or `{"reason":"interrupted"}` to `POST /v2/attempts/{id}/end`. Repeating End preserves the first terminal timestamp and outcome. Read `GET /v2/attempts/{id}` for the current attempt and its review. Only the owner and an educator scoped to the path can inspect the attempt. A learner cannot open a preview. Upstream closure and transcript completeness have their own status fields. The normal release rollback leaves this additive schema in place so compatible readers continue to serve earlier evidence.
