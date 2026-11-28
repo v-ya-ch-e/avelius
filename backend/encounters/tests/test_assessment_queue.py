@@ -171,3 +171,71 @@ def test_retry_keeps_previews_private_and_withholds_active_exam_feedback():
     finally:
         with transaction() as session:
             session.execute(delete(PathAttempt).where(PathAttempt.id.in_([preview,exam])))
+
+
+@pytest.mark.parametrize(("phase", "reason", "expected_review"), [
+    ("active", "ended_by_student", True),
+    ("active", "interrupted", False),
+    ("joining", "ended_by_student", False),
+])
+def test_exam_criteria_require_explicit_connected_completion_even_without_speech(
+        monkeypatch, phase, reason, expected_review):
+    from fastapi.testclient import TestClient
+    from sqlalchemy import func, select
+
+    from app import assessment
+    from app.main import app
+    from app.models_v2 import PathJob, PathWorkerState
+    from test_path_attempts import path_token
+
+    monkeypatch.setenv("AVELIUS_REVIEW_MODE", "openai")
+    monkeypatch.setenv("AVELIUS_REVIEW_DAILY_REQUESTS", "0")
+    monkeypatch.setattr(assessment, "_responses", lambda *args: pytest.fail("Unexpected provider request"))
+    source = example_v2("bundle")
+    brief = example_v2("exam_brief")
+    marker = "FICTIONAL_PRIVATE_EXAM_CRITERION"
+    source["assessment"]["objectives"][0]["demonstrated"] = marker
+    source.update(step_id=brief["step_id"], brief=brief)
+    stamp, aid, owner = utcnow(), uuid4(), str(uuid4())
+    with transaction() as session:
+        session.add(PathAttempt(id=aid, owner_sub=owner, start_key=uuid4(), pin=source, mode="exam",
+            path_id=UUID(source["path_id"]), publication_id=UUID(source["publication_id"]), step_id=UUID(brief["step_id"]),
+            draft_revision=1, phase=phase, created_at=stamp, started_at=stamp if phase=="active" else None))
+        counter = select(func.sum(PathWorkerState.count)).where(PathWorkerState.key.like("responses:%"))
+        before = session.scalar(counter)
+
+    headers = path_token(owner, paths=[source["path_id"]])
+    url = f"/v2/attempts/{aid}"
+    try:
+        with TestClient(app) as client:
+            assert marker not in client.get(url, headers=headers).text
+            ended = client.post(url+"/end", headers=headers, json={"reason":reason}).json()
+            assert ended["transcript_status"] == "unavailable"
+            if expected_review:
+                assert ended["review_status"] == "preparing"
+                assert queue.run_once()
+                detail = client.get(url, headers=headers).json()
+                result = detail["review"]
+                assert detail["attempt"]["review_status"] == "available" and result["transcript_revision"] == 0
+                assert result["score_percent"] is None and result["rating"] is None and result["assessable_count"] == 0
+                assert all(r["status"] == "cannot_assess" and not r["evidence"] for r in result["objectives"])
+                assert result["criteria"][0]["demonstrated"] == marker
+            else:
+                assert ended["review_status"] == "unavailable" and ended["review_reason"] == "exam_incomplete"
+                # A retained earlier review and a late transcript cannot unlock an interrupted exam.
+                with transaction() as session:
+                    a = session.get(PathAttempt, aid)
+                    a.transcript_revision, a.review_status = 1, "available"
+                    session.add(PathReview(attempt_id=aid, revision=1, content=example_v2("review")))
+                assert client.get(url, headers=headers).json()["review"] is None
+                assert client.post(url+"/review/retry", headers=headers).json()["review"] is None
+                change(aid, correction=True)
+                assert client.get(url, headers=headers).json()["attempt"]["review_reason"] == "exam_incomplete"
+                with transaction() as session:
+                    assert session.scalar(select(PathJob).where(PathJob.attempt_id == aid)) is None
+            assert client.get(url, headers=path_token("peer", paths=[source["path_id"]])).status_code == 404
+            with transaction() as session:
+                assert session.scalar(counter) == before
+    finally:
+        with transaction() as session:
+            session.execute(delete(PathAttempt).where(PathAttempt.id == aid))

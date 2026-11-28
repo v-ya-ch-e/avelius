@@ -56,6 +56,11 @@ def get_attempt(session, attempt_id, claims, *, owner_only=False, lock=False):
     return attempt
 
 
+def incomplete_exam(attempt):
+    return (attempt.phase == "ended" and attempt.pin["brief"]["mode"] == "exam"
+            and attempt.outcome != "ended_by_student")
+
+
 def project(attempt):
     end = attempt.ended_at or utcnow()
     duration = (end - attempt.started_at).total_seconds() if attempt.started_at else 0
@@ -64,6 +69,8 @@ def project(attempt):
         "created_at", "started_at", "ended_at", "phase", "outcome", "closure", "transcript_status",
         "transcript_revision", "review_status", "review_reason",
     )}
+    if incomplete_exam(attempt):
+        fields.update(review_status="unavailable", review_reason="exam_incomplete")
     for name in ("created_at", "started_at", "ended_at"):
         if fields[name]:
             fields[name] = fields[name].astimezone(UTC)
@@ -109,7 +116,7 @@ def preview(path_id: UUID, step_id: UUID, body: Preview, start_key: StartKey,
 
 
 def current_review(session, attempt):
-    if attempt.phase != "ended" or attempt.review_status != "available":
+    if attempt.phase != "ended" or attempt.review_status != "available" or incomplete_exam(attempt):
         return None
     result = session.get(PathReview, (attempt.id, attempt.transcript_revision))
     return v2.Review.model_validate(result.content) if result else None
