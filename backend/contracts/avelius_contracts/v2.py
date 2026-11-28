@@ -85,6 +85,7 @@ class Step(Wire):
 class PathDraft(Wire):
     schema_version: Literal[2] = 2
     title: Label
+    description: Annotated[str, Field(max_length=1000)] = ""
     cases: Annotated[list[CaseSource], Field(max_length=24)]
     steps: Annotated[list[Step], Field(max_length=32)]
 
@@ -99,6 +100,22 @@ class DraftView(Wire):
     draft_revision: Positive
     draft: PathDraft
     current_publication_id: UUID | None
+
+
+class PathRow(Wire):
+    path_id: UUID
+    title: Label
+    description: str
+    practice_count: Offset
+    exam_count: Offset
+    status: Literal["draft", "published"]
+
+
+class Catalogue(Wire):
+    educator_id: str
+    display_name: str
+    current_path_id: UUID | None
+    paths: list[PathRow]
 
 
 class Publication(Wire):

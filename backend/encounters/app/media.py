@@ -1,0 +1,228 @@
+"""Authenticated Avelius WebSocket and its single process-owned private upstream."""
+import asyncio
+import os
+import time
+from contextlib import AsyncExitStack, suppress
+from uuid import UUID
+
+from avelius_contracts.access import SafeError
+from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+
+from . import attempts_v2, realtime
+from .media_protocol import ADMISSION_TIMEOUT, IDLE_TIMEOUT, PROTOCOL, SEND_TIMEOUT, MediaFault, parse_frame
+from .media_stream import Stream
+
+router = APIRouter()
+_calls = {}
+RECONNECT_SECONDS = 10
+
+
+def can_resume(attempt_id):
+    call = _calls.get(attempt_id)
+    return bool(call and call.detached_until and call.detached_until > time.monotonic() and not call.closed)
+
+
+async def receive(socket, deadline, *, admitting=False):
+    async with asyncio.timeout(deadline):
+        message = await socket.receive()
+    if message["type"] == "websocket.disconnect":
+        raise WebSocketDisconnect()
+    return parse_frame(message.get("text"), admitting=admitting)
+
+
+async def send(socket, frame):
+    async with asyncio.timeout(SEND_TIMEOUT):
+        await socket.send_json(frame)
+
+
+class Call:
+    def __init__(self, binding, peer, provider_id, stack):
+        self.id = binding.attempt_id
+        self.epoch = binding.epoch
+        self.peer = peer
+        self.provider_id = provider_id
+        self.stack = stack
+        self.socket = None
+        self.closed = False
+        self.detached_until = None
+        self.deadline = time.monotonic() + realtime.duration_budget()
+        self.lock = asyncio.Lock()
+        self.stream = Stream(self.id, peer, self.emit, self.observe)
+        self.evidence = asyncio.Queue(maxsize=128)
+        self.tasks = []
+        self.supervisor = None
+
+    def observe(self, event_key, item_key, version, turn):
+        try:
+            self.evidence.put_nowait((self.epoch, event_key, item_key, version, turn))
+        except asyncio.QueueFull:
+            raise MediaFault("Call storage unavailable") from None
+
+    async def emit(self, frame):
+        if self.socket is not None:
+            await send(self.socket, frame)
+
+    async def persist(self):
+        from .stream_evidence import record
+        while True:
+            epoch, event, item, revision, turn = await self.evidence.get()
+            try:
+                await asyncio.to_thread(record, self.id, self.provider_id, epoch, event, item, revision, turn)
+            finally:
+                self.evidence.task_done()
+
+    async def upstream(self):
+        while True:
+            event = await self.peer.receive()
+            async with self.lock:
+                await self.stream.provider(event)
+
+    async def watch(self):
+        while True:
+            await asyncio.sleep(0.5)
+            epoch = self.epoch
+            if time.monotonic() >= self.deadline:
+                raise MediaFault("Call limit reached")
+            if self.detached_until and time.monotonic() >= self.detached_until:
+                raise MediaFault("Reconnect expired")
+            opened = await asyncio.to_thread(attempts_v2.is_open, self.id, epoch)
+            if not opened and self.epoch == epoch:
+                return
+
+    def start(self):
+        self.tasks = [asyncio.create_task(fn()) for fn in (self.upstream, self.watch, self.persist)]
+        self.supervisor = asyncio.create_task(self.supervise())
+
+    async def supervise(self):
+        try:
+            done, _ = await asyncio.wait(self.tasks, return_when=asyncio.FIRST_COMPLETED)
+            ended = self.tasks[1] in done and not self.tasks[1].cancelled() and self.tasks[1].exception() is None
+            await self.close("ended" if ended else "interrupted")
+        finally:
+            # A failed writer or upstream reader can contain sensitive exception data.
+            await asyncio.gather(*self.tasks, return_exceptions=True)
+
+    async def close(self, reason):
+        if self.closed:
+            return
+        self.closed = True
+        _calls.pop(self.id, None)
+        self.tasks[0].cancel()
+        self.tasks[1].cancel()
+        async with self.lock:
+            # No final receipt after shutdown can establish delivery.
+            with suppress(Exception):
+                await self.emit({"type": "state", "state": reason})
+                if self.socket:
+                    await self.socket.close(code=1000 if reason == "ended" else 1011)
+            self.socket = None
+        try:
+            async with asyncio.timeout(3):
+                await self.evidence.join()
+        except TimeoutError:
+            pass
+        finally:
+            self.tasks[2].cancel()
+        confirmed = False
+        try:
+            async with asyncio.timeout(4):
+                await self.stack.aclose()
+            # A close handshake with a real socket alone cannot confirm a remote session's fate.
+            confirmed = self.provider_id.startswith("fixture-") and os.getenv("AVELIUS_VOICE_MODE") == "fixture"
+        finally:
+            await asyncio.to_thread(attempts_v2.mark_closed, self.id, self.epoch, confirmed)
+
+    async def attach(self, socket, binding):
+        async with self.lock:
+            if self.closed or self.socket is not None:
+                raise MediaFault("Call unavailable")
+            self.socket = socket
+            self.epoch = binding.epoch
+            self.detached_until = None
+            self.stream.sequence = 0
+            self.stream.detached = False
+            await send(socket, {"type": "ready", "epoch": self.epoch})
+
+    async def detach(self, socket):
+        async with self.lock:
+            if self.closed or self.socket is not socket:
+                return
+            self.socket = None
+            self.stream.detached = True
+            await self.stream.stop_pending(detach=True)
+            # Drain the old epoch's observation queue before issuing another ticket.
+            async with asyncio.timeout(3):
+                await self.evidence.join()
+            self.detached_until = time.monotonic() + RECONNECT_SECONDS
+            await asyncio.to_thread(attempts_v2.mark_detached, self.id, self.epoch)
+
+
+async def new_call(binding):
+    stack = AsyncExitStack()
+    try:
+        peer, model = await stack.enter_async_context(realtime.open_peer(binding))
+        provider_id = await realtime.configure(peer, binding.actor_card, model, binding.playback_history)
+        await asyncio.to_thread(attempts_v2.mark_open, binding.attempt_id, binding.epoch, provider_id)
+        call = Call(binding, peer, provider_id, stack)
+        _calls[binding.attempt_id] = call
+        return call
+    except BaseException:
+        await stack.aclose()
+        raise
+
+
+@router.websocket("/v2/attempts/{attempt_id}/media")
+async def media(socket: WebSocket, attempt_id: UUID):
+    origins = {s.strip() for s in os.getenv("AVELIUS_MEDIA_ORIGINS", "").split(",") if s.strip()}
+    origin = socket.headers.get("origin")
+    local_fixture = os.getenv("LOCAL_HTTP") == "1" and os.getenv("AVELIUS_VOICE_MODE") == "fixture"
+    if ((socket.url.scheme != "wss" and not local_fixture) or socket.scope.get("query_string") or PROTOCOL not in socket.scope.get("subprotocols", [])
+            or (origin is not None and origin not in origins)):
+        await socket.close(code=1008)
+        return
+    await socket.accept(subprotocol=PROTOCOL)
+    binding = call = None
+    try:
+        admit = await receive(socket, ADMISSION_TIMEOUT, admitting=True)
+        binding = await asyncio.to_thread(attempts_v2.redeem, attempt_id, admit.ticket)
+        if binding.reconnect:
+            if not can_resume(attempt_id):
+                raise MediaFault("Reconnect unavailable")
+            call = _calls[attempt_id]
+        else:
+            call = await new_call(binding)
+        await call.attach(socket, binding)
+        if not binding.reconnect:
+            call.start()
+        while not call.closed:
+            frame = await receive(socket, IDLE_TIMEOUT)
+            async with call.lock:
+                if call.closed or call.epoch != binding.epoch:
+                    break
+                await call.stream.client(frame)
+    except WebSocketDisconnect:
+        if call and call.supervisor:
+            try:
+                await call.detach(socket)
+                return
+            except (TimeoutError, MediaFault, OSError):
+                pass
+    except (SafeError, MediaFault, TimeoutError, OSError, ValueError, RuntimeError):
+        pass
+    finally:
+        if call and not call.closed and call.socket is socket:
+            if call.supervisor:
+                await call.close("interrupted")
+            else:
+                _calls.pop(attempt_id, None)
+                await call.stack.aclose()
+                await asyncio.to_thread(attempts_v2.mark_lost, attempt_id, binding.epoch)
+        elif binding and not call:
+            await asyncio.to_thread(attempts_v2.mark_lost, attempt_id, binding.epoch)
+        with suppress(RuntimeError, WebSocketDisconnect):
+            await socket.close(code=1008)
+
+
+async def drain():
+    """Lifespan shutdown cancels imported sessions and leaves one persisted outcome each."""
+    await asyncio.gather(*(call.close("interrupted") for call in list(_calls.values()) if call.supervisor))
