@@ -32,6 +32,28 @@ ENCOUNTERS = {
 }
 
 
+CASES.update({
+    ("GET", "/v2/studio/paths"), ("GET", "/v2/studio/assets"),
+    ("GET", "/v2/studio/characters"), ("POST", "/v2/studio/characters"),
+    ("GET", "/v2/studio/characters/{}"), ("PUT", "/v2/studio/characters/{}"),
+    ("GET", "/v2/studio/paths/{}/draft"), ("PUT", "/v2/studio/paths/{}/draft"),
+    ("GET", "/v2/studio/paths/{}/preview"), ("GET", "/v2/studio/paths/{}/steps/{}/assignment"),
+    ("GET", "/v2/studio/paths/{}/publications"), ("POST", "/v2/studio/paths/{}/publications"),
+    ("GET", "/v2/studio/paths/{}/publications/{}"), ("GET", "/v2/paths/{}"),
+    ("GET", "/v2/paths/{}/steps/{}/brief"), ("POST", "/internal/v2/paths/{}/steps/{}/resolve"),
+    ("GET", "/internal/v2/paths/{}/publications/{}"),
+    ("GET", "/internal/v2/paths/{}/publications/{}/steps/{}/objectives"),
+})
+ENCOUNTERS.update({
+    ("POST", "/v2/attempts"), ("POST", "/v2/studio/paths/{}/steps/{}/previews"),
+    ("GET", "/v2/attempts/{}"), ("POST", "/v2/attempts/{}/join"), ("POST", "/v2/attempts/{}/end"),
+    ("GET", "/v2/attempts/{}/transcript"), ("POST", "/v2/attempts/{}/events"),
+    ("POST", "/v2/attempts/{}/review/retry"), ("POST", "/v2/attempts/{}/replays"),
+    ("GET", "/v2/paths/{}/progress"), ("GET", "/v2/studio/paths/{}/steps/{}/attempts"),
+    ("GET", "/v2/studio/paths/{}/steps/{}/attempts/{}"), ("GET", "/v2/studio/paths/{}/steps/{}/stats"),
+})
+
+
 def documented_example(filename, field):
     content = (BACKEND.parent / "docs" / filename).read_text(encoding="utf-8")
     for block in re.findall(r"```json\n(.*?)\n```", content, re.S):
@@ -46,7 +68,7 @@ def test_http_inventory_and_schema_owners(stack):
         paths = stack.call(name, "GET", "/openapi.json").json()["paths"]
         published = {(method.upper(), re.sub(r"\{[^}]+\}", "{}", path))
                      for path, methods in paths.items() for method in methods
-                     if path.startswith(("/v1/", "/internal/", "/webhooks/"))}
+                     if path.startswith(("/v1/", "/v2/", "/internal/", "/webhooks/"))}
         assert published == inventory
         other = "encounters" if name == "cases" else "cases"
         with stack.db(name) as conn, pytest.raises(psycopg.errors.InsufficientPrivilege):

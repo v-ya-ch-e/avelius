@@ -11,6 +11,7 @@ from .attempts import StartKey
 from .attempts_v2 import current_review, get_attempt, keyed_attempt, project, require_admissions
 from .db import transaction
 from .models_v2 import PathAttempt, TranscriptSnapshot
+from .stream_evidence import disclosures
 
 router = APIRouter()
 
@@ -32,11 +33,17 @@ def checkpoint(session, parent, request):
     # The reviewer records the triggering learner action last, preceded by its context.
     boundary = moment.turn_ids[-1]
     history = []
-    for raw in snapshot.turns:
+    for index, raw in enumerate(snapshot.turns):
         turn = Turn.model_validate(raw)
         if turn.id == boundary:
             if turn.speaker != "student" or turn.start_ms != moment.at_ms or turn.finality != "final":
                 raise refresh()
+            facts_by_turn = {}
+            for finding in disclosures(parent.pin, snapshot.turns[:index]):
+                if finding["fact_id"] is not None:
+                    facts_by_turn.setdefault(finding["turn_id"], []).append(finding["fact_id"])
+            for prior in history:
+                prior["observed_fact_ids"] = facts_by_turn.get(prior["turn_id"], [])
             return boundary, history
         if turn.finality != "final" or turn.delivery not in {"captured", "played", "partial"}:
             continue

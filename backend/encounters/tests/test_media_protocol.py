@@ -26,7 +26,7 @@ def test_server_owned_websocket_sends_one_card_and_reports_upstream_loss():
     async def probe():
         captured = []
         async def fake(socket):
-            session = {"id": "s_fixture"}
+            session = {"id": "s_fixture", "model": "fixture"}
             await socket.send(json.dumps({"type": "session.created", "session": session}))
             update = json.loads(await socket.recv())
             captured.append(update)
@@ -50,3 +50,27 @@ def test_server_owned_websocket_sends_one_card_and_reports_upstream_loss():
         assert captured[0]["session"]["tools"] == []
 
     asyncio.run(probe())
+
+
+def test_mismatched_model_pin_stops_before_card_or_upstream_admission(monkeypatch):
+    from types import SimpleNamespace
+    from app import realtime
+    class Peer:
+        async def receive(self):
+            return {"type":"session.created", "session":{"id":"voice","model":"different-model"}}
+        async def send(self, _):
+            pytest.fail("The card reached the wrong model")
+    async def run():
+        with pytest.raises(MediaFault):
+            await configure(Peer(), {"voice":"coral"}, "approved-model")
+        monkeypatch.setenv("AVELIUS_VOICE_MODE", "openai")
+        monkeypatch.setenv("OPENAI_REALTIME_MODEL", "gpt-realtime-approved-2026-01-01")
+        monkeypatch.setenv("OPENAI_REALTIME_API_KEY", "fictional")
+        monkeypatch.setenv("AVELIUS_OPENAI_RETENTION_VERIFIED", "1")
+        monkeypatch.setenv("AVELIUS_VOICE_MAX_SECONDS", "10")
+        monkeypatch.setenv("AVELIUS_PROVIDER_CONFIG_VERSION", "realtime-en-v1/gpt-realtime-approved-2026-01-01")
+        monkeypatch.setattr(realtime, "open_realtime", lambda *args: pytest.fail("An upstream was opened"))
+        with pytest.raises(MediaFault):
+            async with realtime.open_peer(SimpleNamespace(provider_config_version="realtime-en-v1/old")):
+                pass
+    asyncio.run(run())
