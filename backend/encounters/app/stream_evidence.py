@@ -12,6 +12,7 @@ from pydantic import Field
 from sqlalchemy import func, select
 
 from . import attempts_v2
+from .assessment_jobs import changed
 from .db import transaction
 from .media_protocol import MediaFault, Receipt
 from .media_stream import identifier
@@ -65,12 +66,6 @@ def disclosures(pin, turns):
             findings.append({"turn_id": turn["id"], "fact_id": str(fact["id"]), "state": state,
                              "trigger_turn_id": learner["id"] if learner else None})
     return findings
-
-
-def _changed(session, attempt):
-    # R2 supplies the background observer and revision fence when that packet is installed.
-    if attempt.phase == "ended":
-        attempts_v2.settle_review(session, attempt)
 
 
 def record(attempt_id, provider_id, epoch, event_key, item_key, source_revision, payload, evidence=None):
@@ -144,7 +139,7 @@ def _record(session, attempt, event_key, item_key, version, payload, evidence=No
     attempt.transcript_status = status(turns, attempt.phase == "ended", attempt.outcome == "interrupted")
     session.add(TranscriptSnapshot(attempt_id=attempt.id, revision=attempt.transcript_revision, turns=turns))
     session.flush()
-    _changed(session, attempt)
+    changed(session, attempt)
     return True
 
 

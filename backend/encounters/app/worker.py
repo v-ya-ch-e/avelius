@@ -5,7 +5,7 @@ from pathlib import Path
 
 from sqlalchemy.exc import SQLAlchemyError
 
-from . import jobs, lifecycle, retention, review
+from . import assessment_jobs, attempts_v2, jobs, lifecycle, retention, review
 from .db import check_database
 
 log = logging.getLogger(__name__)
@@ -23,12 +23,15 @@ def run():
         try:
             if now >= next_expiry:
                 lifecycle.expire_calls()
+                attempts_v2.expire_calls()
                 next_expiry = now + 1
             if now >= next_purge:
                 retention.maintain()
                 next_purge = now + 30
             HEARTBEAT.touch(mode=0o600)
-            if jobs.run_once(handlers):
+            legacy_work = jobs.run_once(handlers)
+            path_work = assessment_jobs.run_once()
+            if legacy_work or path_work:
                 continue
         except SQLAlchemyError:
             # Roll back through app.db.transaction and retry without logging query parameters.
