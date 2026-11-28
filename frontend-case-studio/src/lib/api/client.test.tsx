@@ -77,6 +77,47 @@ describe("educator session", () => {
     await expect(earlier).rejects.toMatchObject({name:"AbortError"});
     session.close();
   });
+  it("revokes the parent after a denied saved preview and discards a late projection",async()=>{
+    const lost=vi.fn();
+    send.mockResolvedValueOnce(ok(workspace));
+    const {api:session}=await openStudio("scope-example",{onObjectLost:lost});
+    let finish!: (response:Response)=>void;
+    send.mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve}))
+      .mockResolvedValueOnce(fail(404)).mockResolvedValueOnce(fail(404));
+    const late=session.preview(saved.path_id,1);
+    await expect(session.preview(saved.path_id,1)).rejects.toMatchObject({status:404});
+    finish(ok(preview));
+    await expect(late).rejects.toMatchObject({name:"AbortError"});
+    expect(lost.mock.calls).toEqual([[{kind:"path",id:saved.path_id}]]);
+    session.close();
+  });
+  it("checks a missing historical attempt against its parent once without removing authorized data",async()=>{
+    const lost=vi.fn();
+    send.mockResolvedValueOnce(ok(workspace));
+    const {api:session}=await openStudio("scope-example",{onObjectLost:lost});
+    let finish!: (response:Response)=>void;
+    send.mockResolvedValueOnce(fail(404)).mockResolvedValueOnce(fail(404))
+      .mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve}));
+    const scope={pathId:saved.path_id,publicationId:publication.publication_id,stepId:completed.attempt.step_id};
+    const reads=Promise.allSettled([session.detail(scope,completed.attempt.id),session.attempts(scope)]);
+    await waitFor(()=>expect(finish).toBeDefined());
+    finish(ok(saved));
+    expect((await reads).map(r=>r.status==="rejected" && r.reason.status)).toEqual([404,404]);
+    expect(send.mock.calls.filter(([path])=>String(path).endsWith("/draft"))).toHaveLength(1);
+    expect(lost).not.toHaveBeenCalled();
+    session.close();
+  });
+  it("clears a missing character grant on a denied assembled assignment even when the path is accessible",async()=>{
+    const lost=vi.fn();
+    send.mockResolvedValueOnce(ok(workspace));
+    const {api:session}=await openStudio("scope-example",{onObjectLost:lost});
+    send.mockResolvedValueOnce(ok(characters));
+    await session.characters();
+    send.mockResolvedValueOnce(fail(404)).mockResolvedValueOnce(ok(saved)).mockResolvedValueOnce(ok(characters.slice(1)));
+    await expect(session.assignment(saved.path_id,completed.attempt.step_id,1)).rejects.toMatchObject({status:404});
+    expect(lost.mock.calls).toEqual([[{kind:"character",id:characters[0].id}]]);
+    session.close();
+  });
   it("rejects mismatched selections and malformed exam projections",async () => {
     send.mockResolvedValueOnce(ok(incomplete));
     await expect(api.draft(saved.path_id)).rejects.toMatchObject({status:502});

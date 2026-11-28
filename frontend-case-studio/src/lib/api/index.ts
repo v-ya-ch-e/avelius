@@ -41,6 +41,8 @@ class EducatorClient {
   #known = {path:new Set<string>(),character:new Set<string>()};
   #revocations = new Map<string,number>();
   #listRevision = {path:0,character:0};
+  #accessChecks = new Map<string,Promise<void>>();
+  #attemptPaths = new Map<string,string>();
   constructor(private transport: StudioTransport, private onObjectLost?: ObjectLost) {}
   close() {
     this.transport.close();
@@ -48,12 +50,17 @@ class EducatorClient {
     this.#known.path.clear();
     this.#known.character.clear();
     this.#revocations.clear();
+    this.#attemptPaths.clear();
+    this.#accessChecks.clear();
   }
   private revoke(kind:StudioObject["kind"],id:string) {
     if (!this.#known[kind].delete(id)) return;
     this.#listRevision[kind]++;
     const key=kind+":"+id;
     this.#revocations.set(key,(this.#revocations.get(key) ?? 0)+1);
+    if (kind === "path") for (const [attempt, path] of this.#attemptPaths) {
+      if (path === id) this.#attemptPaths.delete(attempt);
+    }
     this.onObjectLost?.({kind,id});
   }
   private async readObject<T>(kind:StudioObject["kind"],id:string,read:()=>Promise<T>) {
@@ -66,6 +73,34 @@ class EducatorClient {
       return value;
     } catch (error) {
       if (error instanceof StudioError && error.status===404 && opened===this.#revocations.get(key)) this.revoke(kind,id);
+      throw error;
+    }
+  }
+  private recheck(key:string, read:()=>Promise<unknown>) {
+    const active=this.#accessChecks.get(key);
+    if (active) return active;
+    const check=read().then(()=>{}).finally(()=>this.#accessChecks.delete(key));
+    this.#accessChecks.set(key,check);
+    return check;
+  }
+  // A leaf can disappear independently of its path. Concurrent failures share an
+  // authoritative scope check, which may outlive the individual navigation request.
+  private async scoped<T>(pathId:string, request:()=>Promise<T>, usesCharacters=false) {
+    const opened=this.#revocations.get("path:"+pathId);
+    const rosterRevision=this.#listRevision.character;
+    try {
+      const result=await request();
+      if (opened !== this.#revocations.get("path:"+pathId) ||
+        (usesCharacters && rosterRevision !== this.#listRevision.character)) {
+        throw new DOMException("Workspace access changed","AbortError");
+      }
+      return result;
+    } catch (error) {
+      if (error instanceof StudioError && error.status===404 && error.code!=="invalid_id" &&
+          this.#known.path.has(pathId) && opened===this.#revocations.get("path:"+pathId)) {
+        await this.recheck("path:"+pathId,()=>this.draft(pathId));
+        if (usesCharacters) await this.recheck("characters",()=>this.characters());
+      }
       throw error;
     }
   }
@@ -172,19 +207,21 @@ class EducatorClient {
     }
   }
   async preview(pathId: string, revision: number, signal?: AbortSignal) {
-    const value = await this.transport.json(pathUrl(pathId) + "/preview?draft_revision=" + positive(revision), publicPathSchema, signal);
+    const url=pathUrl(pathId) + "/preview?draft_revision=" + positive(revision);
+    const value = await this.scoped(pathId,()=>this.transport.json(url,publicPathSchema,signal),true);
     requireMatch(value.path_id === pathId && value.publication_id === null);
     return value;
   }
   async assignment(pathId: string, stepId: string, revision: number, signal?: AbortSignal) {
     const path = pathUrl(pathId) + "/steps/" + resourceId(stepId) + "/assignment?draft_revision=" + positive(revision);
-    const value = await this.transport.json(path, assignmentSchema, signal);
+    const value = await this.scoped(pathId,()=>this.transport.json(path,assignmentSchema,signal),true);
     requireMatch(value.draft_revision === revision && value.brief.step_id === stepId &&
       value.brief.path_id === pathId && value.brief.publication_id === null);
     return value;
   }
   private async history(pathId: string, query: URLSearchParams, signal?: AbortSignal) {
-    const page = await this.transport.json(pathUrl(pathId) + "/publications?" + query, historySchema, signal);
+    const url=pathUrl(pathId) + "/publications?" + query;
+    const page = await this.scoped(pathId,()=>this.transport.json(url,historySchema,signal));
     requireMatch(page.items.every(p => p.path_id === pathId));
     return page;
   }
@@ -206,8 +243,8 @@ class EducatorClient {
   async publish(pathId: string, revision: number, signal?: AbortSignal) {
     positive(revision);
     try {
-      const value = await this.transport.json(pathUrl(pathId) + "/publications", publicationSchema,
-        signal, "POST", {draft_revision: revision});
+      const value = await this.scoped(pathId,()=>this.transport.json(pathUrl(pathId) + "/publications", publicationSchema,
+        signal, "POST", {draft_revision: revision}),true);
       requireMatch(value.path_id === pathId && value.draft_revision === revision);
       return value;
     } catch (error) {
@@ -219,30 +256,37 @@ class EducatorClient {
     }
   }
   async stats(scope: EvidenceScope, signal?: AbortSignal) {
-    const value = await this.transport.json(stepUrl(scope) + "/stats?" + cohort(scope), statsSchema, signal);
+    const url=stepUrl(scope) + "/stats?" + cohort(scope);
+    const value = await this.scoped(scope.pathId,()=>this.transport.json(url,statsSchema,signal));
     requireMatch(inScope(value, scope));
     return value;
   }
   async attempts(scope: EvidenceScope, cursor: string | null = null, signal?: AbortSignal) {
     const query = cohort(scope);
     if (cursor !== null) query.set("cursor", cursor);
-    const value = await this.transport.json(stepUrl(scope) + "/attempts?" + query, attemptPageSchema, signal);
+    const url=stepUrl(scope) + "/attempts?" + query;
+    const value = await this.scoped(scope.pathId,()=>this.transport.json(url,attemptPageSchema,signal));
     requireMatch(value.items.every(a => inScope(a, scope) && (a.mode === "practice" || a.mode === "exam")) &&
       unique(value.items.map(a => a.id)));
     return value;
   }
   async detail(scope: EvidenceScope, attemptId: string, signal?: AbortSignal) {
-    const value = await this.transport.json(stepUrl(scope) + "/attempts/" + resourceId(attemptId) + "?" + cohort(scope), detailSchema, signal);
+    const url=stepUrl(scope) + "/attempts/" + resourceId(attemptId) + "?" + cohort(scope);
+    const value = await this.scoped(scope.pathId,()=>this.transport.json(url,detailSchema,signal));
     const {attempt, pin, review} = value;
     requireMatch(attempt.id === attemptId && inScope(attempt, scope) && inScope(pin, scope) &&
       attempt.draft_revision === pin.draft_revision && (attempt.mode === "practice" || attempt.mode === "exam"));
     requireMatch(review === null || (attempt.phase === "ended" && attempt.review_status === "available" &&
       review.transcript_revision === attempt.transcript_revision));
+    this.#attemptPaths.set(attemptId,scope.pathId);
     return value;
   }
   async transcript(attemptId: string, revision: number, signal?: AbortSignal) {
     if (!Number.isSafeInteger(revision) || revision < 0) throw new StudioError(422, "invalid_revision");
-    const value = await this.transport.json("/v2/attempts/" + resourceId(attemptId) + "/transcript?revision=" + revision, transcriptSchema, signal);
+    const url="/v2/attempts/" + resourceId(attemptId) + "/transcript?revision=" + revision;
+    const pathId=this.#attemptPaths.get(attemptId);
+    const read=()=>this.transport.json(url,transcriptSchema,signal);
+    const value = pathId ? await this.scoped(pathId,read) : await read();
     requireMatch(value.attempt_id === attemptId && value.revision === revision && unique(value.turns.map(t => t.id)));
     return value;
   }
@@ -250,8 +294,8 @@ class EducatorClient {
     const before = await this.detail(scope, attemptId, signal);
     if (before.attempt.review_status !== "failed") throw new StudioError(409, "review_ineligible", [], undefined,
       undefined, "Refresh the current assessment before requesting another review.");
-    const result = await this.transport.json("/v2/attempts/" + resourceId(attemptId) + "/review/retry",
-      detailSchema.omit({pin:true}), signal, "POST");
+    const result = await this.scoped(scope.pathId,()=>this.transport.json("/v2/attempts/" + resourceId(attemptId) + "/review/retry",
+      detailSchema.omit({pin:true}), signal, "POST"));
     requireMatch(result.attempt.id === attemptId && inScope(result.attempt, scope));
     return this.detail(scope, attemptId, signal);
   }
