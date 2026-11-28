@@ -2,6 +2,7 @@
 import asyncio
 import hashlib
 import json
+import os
 import re
 from contextlib import asynccontextmanager
 from urllib.parse import urlencode
@@ -45,7 +46,7 @@ def session_settings(card, model):
             "audio": {"input": {"format": fmt,
                                 "transcription": {"model": "gpt-4o-mini-transcribe", "language": "en"},
                                 "turn_detection": {"type": "server_vad", "create_response": True,
-                                                   "interrupt_response": True}},
+                                                   "interrupt_response": False}},
                       "output": {"format": fmt, "voice": card["voice"]}}}
 
 
@@ -84,3 +85,35 @@ async def open_realtime(api_key, model, attempt_id):
             yield SocketPeer(socket)
     except (WebSocketException, OSError, TimeoutError):
         raise MediaFault("Voice connection interrupted") from None
+
+
+def duration_budget():
+    mode = os.environ.get("AVELIUS_VOICE_MODE")
+    try:
+        limit = int(os.environ.get("AVELIUS_VOICE_MAX_SECONDS", "300" if mode == "fixture" else "0"))
+    except ValueError:
+        return 0
+    return limit if 0 < limit <= 3600 else 0
+
+
+def available():
+    mode = os.environ.get("AVELIUS_VOICE_MODE", "disabled")
+    if mode == "fixture":
+        return bool(duration_budget())
+    return bool(mode == "openai" and duration_budget() and os.environ.get("OPENAI_REALTIME_API_KEY")
+                and re.fullmatch(r"gpt-realtime[\w.-]{0,96}", os.environ.get("OPENAI_REALTIME_MODEL", ""))
+                and os.environ.get("AVELIUS_OPENAI_RETENTION_VERIFIED") == "1")
+
+
+@asynccontextmanager
+async def open_peer(binding):
+    from .realtime_fixture import FixturePeer
+
+    if not available():
+        raise MediaFault("Voice unavailable")
+    if os.environ["AVELIUS_VOICE_MODE"] == "fixture":
+        yield FixturePeer(binding), "fixture"
+    else:
+        model = os.environ["OPENAI_REALTIME_MODEL"]
+        async with open_realtime(os.environ["OPENAI_REALTIME_API_KEY"], model, binding.attempt_id) as peer:
+            yield peer, model
