@@ -124,10 +124,7 @@ private final class HTTPContract: URLProtocol {
     let published = try XCTUnwrap(try API.decoder.decode(PathResponse.self, from: path("v1")).path)
     model.path = published
     model.loaded = true
-    for key in [
-      "wordmark", "daniel", "leyla", "mara", "jonas", "eva", "orb", "path-waiting-room",
-      "path-notebook", "path-phone",
-    ] {
+    for key in ["wordmark", "daniel", "leyla", "mara", "jonas", "eva", "orb"] {
       XCTAssertNotNil(
         Bundle.main.url(forResource: key, withExtension: "png", subdirectory: "assets"))
     }

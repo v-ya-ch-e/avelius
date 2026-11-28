@@ -3,6 +3,7 @@ import SwiftUI
 
 struct LearnView: View {
   @EnvironmentObject var session: Session
+  @ScaledMetric(relativeTo: .body) private var rowHeight: CGFloat = 149
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var accessMenu = false
   @State private var selectedBrief: LearningStep?
@@ -40,7 +41,8 @@ struct LearnView: View {
           if let path = session.path, !path.steps.isEmpty {
             ForEach(Array(path.steps.enumerated()), id: \.element.id) { index, step in
               PathRow(
-                step: step, left: index.isMultiple(of: 2)
+                step: step, left: index.isMultiple(of: 2), last: index == path.steps.count - 1,
+                height: rowHeight
               ) {
                 if step.briefPresentation == "sheet"
                   || (step.briefPresentation == nil && step.status != "current" && !step.isExam)
@@ -50,13 +52,6 @@ struct LearnView: View {
                 } else {
                   session.brief(step)
                 }
-              }
-              if index + 1 < path.steps.count {
-                PathConnection(
-                  left: index.isMultiple(of: 2), completed: step.status == "completed",
-                  illustration: index == 0
-                    ? "path-waiting-room"
-                    : index == 2 ? "path-notebook" : index == 3 ? "path-phone" : nil)
               }
             }
           } else if session.loaded {
@@ -212,91 +207,55 @@ private struct BriefGoals: View {
   }
 }
 private struct PathRow: View {
-  let step: LearningStep, left: Bool, open: () -> Void
-  private var completed: Bool { step.status == "completed" }
-  private var current: Bool { step.status == "current" }
-  private var status: String {
-    if completed { return "Completed" }
-    if step.latestAttemptId != nil { return "Tried" }
-    return current ? "Up next" : "Upcoming"
-  }
+  let step: LearningStep, left: Bool, last: Bool, height: CGFloat, open: () -> Void
+  var completed: Bool { step.status == "completed" }
+  var highlighted: Bool { step.status == "current" || completed || step.isExam }
   var body: some View {
     Button(action: open) {
-      HStack(spacing: 12) {
+      HStack(spacing: 15) {
         if left { avatar }
-        VStack(alignment: left ? .leading : .trailing, spacing: 4) {
+        VStack(alignment: .leading, spacing: 5) {
           Text(
-            (step.isExam ? "Exam · " : "") + status + " · " + String(step.estimatedMinutes) + " min"
-          )
-          .font(.caption.weight(.semibold)).foregroundStyle(
-            current || completed ? Theme.mint : Theme.muted)
-          Text(step.patientName).font(.title3.bold())
-          Text(step.title).font(.subheadline).foregroundStyle(Theme.secondary)
-        }
-        .multilineTextAlignment(left ? .leading : .trailing)
-        .fixedSize(horizontal: false, vertical: true)
-        .frame(maxWidth: .infinity, alignment: left ? .leading : .trailing)
+            step.isExam
+              ? "Exam" : completed ? "Completed" : step.status == "current" ? "Up next" : "Upcoming"
+          ).font(.subheadline.weight(.semibold)).foregroundStyle(
+            highlighted ? Theme.mint : Theme.muted)
+          Text(step.title).font(.headline).fixedSize(
+            horizontal: false, vertical: true)
+          Text(step.patientName + " · " + String(step.estimatedMinutes) + " min").font(.subheadline)
+            .foregroundStyle(Theme.secondary)
+        }.frame(maxWidth: .infinity, alignment: .leading)
         if !left { avatar }
+      }.padding(.leading, left ? 7 : 0).padding(.trailing, left ? 0 : 13).frame(minHeight: height)
+        .contentShape(Rectangle())
+    }.buttonStyle(PathPress()).background {
+      if !last {
+        GeometryReader { g in
+          let width = g.size.width
+          let h = g.size.height
+          let from = left ? CGFloat(51) : width - 57
+          let to = left ? width - 57 : CGFloat(51)
+          Path { p in
+            p.move(to: CGPoint(x: from, y: h / 2))
+            p.addCurve(
+              to: CGPoint(x: to, y: h * 1.5), control1: CGPoint(x: from, y: h),
+              control2: CGPoint(x: to, y: h))
+          }.stroke(completed ? Theme.mint.opacity(0.5) : Theme.border, lineWidth: 4)
+        }.allowsHitTesting(false)
       }
-      .padding(12).frame(minHeight: 100)
-      .background(
-        current ? Theme.mint.opacity(0.09) : Theme.panel,
-        in: RoundedRectangle(cornerRadius: Theme.radius)
-      )
-      .overlay {
-        RoundedRectangle(cornerRadius: Theme.radius).strokeBorder(
-          current ? Theme.mint.opacity(0.76) : Theme.border,
-          lineWidth: current ? 2 : 1)
-      }
-      .contentShape(RoundedRectangle(cornerRadius: Theme.radius))
-    }
-    .buttonStyle(PathPress())
-    .accessibilityElement(children: .combine)
+    }.accessibilityElement(children: .combine)
   }
-  private var avatar: some View {
-    Portrait(step: step, size: 64).padding(3).background(Theme.bg, in: Circle())
-      .overlay {
-        Circle().strokeBorder(completed || current ? Theme.mint : Theme.border, lineWidth: 2)
-      }
-      .overlay(alignment: .bottomTrailing) {
-        if completed || current {
-          Image(systemName: completed ? "checkmark" : "play.fill").font(
-            .system(size: 9, weight: .bold)
-          )
-          .foregroundStyle(Theme.bg).frame(width: 20, height: 20).background(
-            Theme.mint, in: Circle()
-          )
-          .accessibilityHidden(true)
-        }
-      }
-  }
-}
-
-private struct PathConnection: View {
-  let left: Bool, completed: Bool
-  let illustration: String?
-  var body: some View {
-    GeometryReader { geometry in
-      let width = geometry.size.width
-      let height = geometry.size.height
-      let start = left ? 47 : width - 47
-      let end = width - start
-      Path { path in
-        path.move(to: CGPoint(x: start, y: 0))
-        path.addCurve(
-          to: CGPoint(x: end, y: height),
-          control1: CGPoint(x: start, y: height * 0.64),
-          control2: CGPoint(x: end, y: height * 0.36))
-      }.stroke(
-        completed ? Theme.mint.opacity(0.56) : Theme.border,
-        style: StrokeStyle(lineWidth: 3, lineCap: .round))
-      if let illustration {
-        Artwork(name: illustration).frame(width: 92, height: height - 6)
-          .position(x: left ? width - 53 : 53, y: height * 0.5)
+  var avatar: some View {
+    Portrait(step: step, size: 80).padding(4).background(Theme.bg, in: Circle()).overlay(
+      Circle().stroke(
+        completed ? Theme.mint.opacity(0.53) : highlighted ? Theme.mint : Theme.border,
+        lineWidth: step.status == "current" ? 3 : 1.5)
+    ).overlay(alignment: .bottomTrailing) {
+      if completed {
+        Image(systemName: "checkmark").font(.caption.bold()).frame(width: 24, height: 24)
+          .background(Theme.mint, in: Circle()).foregroundStyle(Theme.bg)
       }
     }
-    .frame(height: illustration == nil ? 36 : 76)
-    .allowsHitTesting(false).accessibilityHidden(true)
   }
 }
 struct BriefView: View {
