@@ -1,6 +1,7 @@
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from avelius_contracts.access import install
 
 from .db import check_database
 
@@ -12,6 +13,7 @@ async def lifespan(app):
 
 
 app = FastAPI(title="Avelius Cases", lifespan=lifespan)
+install(app)
 
 
 @app.get("/health")

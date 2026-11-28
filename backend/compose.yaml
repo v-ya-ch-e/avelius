@@ -4,7 +4,6 @@ x-encounters-env: &encounters-env
   CASES_URL: http://cases:8000
   ADAPTER_MODE: fixture
   LOCAL_HTTP: '1'
-  DEMO_JWT_KEY: local-demo-key-aaaaaaaaaaaaaaaaaaaaaaaa
   SERVICE_TOKEN: local-service-aaaaaaaaaaaaaaaaaaaaaaaa
   ADAPTER_TOKEN: local-adapter-aaaaaaaaaaaaaaaaaaaaaaaa
   WEBHOOK_SECRET: local-webhook-aaaaaaaaaaaaaaaaaaaaaaaa
@@ -33,8 +32,8 @@ services:
     build: {context: ., dockerfile: cases/Dockerfile}
     environment:
       DATABASE_URL: postgresql+psycopg://cases:cases_local@postgres/avelius
+      ADAPTER_MODE: fixture
       LOCAL_HTTP: '1'
-      DEMO_JWT_KEY: local-demo-key-aaaaaaaaaaaaaaaaaaaaaaaa
       SERVICE_TOKEN: local-service-aaaaaaaaaaaaaaaaaaaaaaaa
     ports: ["127.0.0.1:${CASES_PORT:-58001}:8000"]
     healthcheck: *ready

@@ -1,0 +1,34 @@
+name: Backend fixture suites
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: '0.13.9'
+      - name: Install locked projects and start isolated services
+        run: |
+          for service in cases encounters; do (cd backend/$service && uv sync --frozen); done
+          docker compose -f backend/compose.yaml config --quiet
+          docker compose -f backend/compose.yaml build cases encounters
+          docker compose -f backend/compose.yaml up -d --wait postgres
+          for service in cases encounters; do
+            docker compose -f backend/compose.yaml run --rm --no-deps "$service" alembic upgrade head
+          done
+          docker compose -f backend/compose.yaml up -d --wait cases encounters worker
+          backend/test-db.sh test_ci
+      - name: Cases suite
+        working-directory: backend/cases
+        env:
+          DATABASE_URL: postgresql+psycopg://cases:cases_local@127.0.0.1:55432/test_ci
+        run: uv run --frozen pytest -q
+      - name: Encounters suite with Q1 and Q2
+        working-directory: backend/encounters
+        env:
+          DATABASE_URL: postgresql+psycopg://encounters:encounters_local@127.0.0.1:55432/test_ci
+        run: uv run --frozen pytest -q
