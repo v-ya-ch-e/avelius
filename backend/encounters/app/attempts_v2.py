@@ -230,6 +230,11 @@ def _check_capacity(session, owner, now, *, consume):
         or_(PathAttempt.phase != "ended", (PathAttempt.closure.in_(("closing", "unconfirmed")) &
                                            (PathAttempt.binding_intent_at >= possible_remote_session))),
     )
+    # A deliberately finished call cannot reattach. It still counts toward the global
+    # remote-session bound until closure is confirmed or the provider deadline passes.
+    learner_live = live.where(PathAttempt.owner_sub == owner,
+                              or_(PathAttempt.phase != "ended", PathAttempt.provider_id.is_(None),
+                                  PathAttempt.outcome.is_distinct_from("ended_by_student")))
     recent = select(func.count()).select_from(PathAttempt).where(
         PathAttempt.owner_sub == owner, PathAttempt.binding_intent_at > now - timedelta(minutes=1))
     counter_key = "voice-issuance:" + now.date().isoformat()
@@ -241,7 +246,7 @@ def _check_capacity(session, owner, now, *, consume):
     counter = session.get(PathWorkerState, counter_key)
     if ((daily_limit is not None and (daily_limit <= 0 or (counter and counter.count >= daily_limit)))
             or session.scalar(recent) >= int(os.getenv("MAX_JOINS_PER_MINUTE", 6))
-            or session.scalar(live.where(PathAttempt.owner_sub == owner)) >= int(os.getenv("MAX_SIMULTANEOUS_CALLS", 2))
+            or session.scalar(learner_live) >= int(os.getenv("MAX_SIMULTANEOUS_CALLS", 2))
             or session.scalar(live) >= int(os.getenv("MAX_GLOBAL_CALLS", 12))):
         raise SafeError(429, "join_limit", "Try joining again later.", retry_after=60)
     if not consume:

@@ -7,16 +7,15 @@ struct LearnView: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var accessMenu = false
   @State private var selectedBrief: LearningStep?
-  @State private var selectedTopic: String?
-  private var topics: [String] {
-    (session.path?.steps ?? []).reduce(into: []) { names, step in
-      if !names.contains(step.topic) { names.append(step.topic) }
-    }
+  @State private var selectedSectionID: String?
+  private var sections: [ClinicalSection] { session.path?.sections ?? [] }
+  private var sectionIndex: Int? {
+    sections.firstIndex { $0.id == selectedSectionID && $0.available }
+      ?? sections.firstIndex { $0.available && $0.completed < $0.steps.count }
+      ?? sections.lastIndex { $0.available }
   }
   private var visibleSteps: [LearningStep] {
-    let steps = session.path?.steps ?? []
-    guard let selectedTopic, topics.contains(selectedTopic) else { return steps }
-    return steps.filter { $0.topic == selectedTopic }
+    sectionIndex.map { sections[$0].steps } ?? []
   }
   @State private var previewVersion = ""
   @State private var credential = ""
@@ -82,28 +81,33 @@ struct LearnView: View {
             }
           }
         }.padding(.horizontal, Theme.inset).padding(.top, 8).padding(.bottom, Theme.inset)
-      }.scrollClipDisabled().id(selectedTopic)
-      if let path = session.path, !path.steps.isEmpty {
-        let steps = visibleSteps
-        let completed = steps.filter { $0.status == "completed" }.count
-        let sections: [String?] = [nil] + topics.map(Optional.some)
-        let index = sections.firstIndex(of: selectedTopic) ?? 0
+      }.scrollClipDisabled().id(sectionIndex.map { sections[$0].id })
+      if let index = sectionIndex {
+        let section = sections[index]
+        let next = index + 1 < sections.count ? sections[index + 1] : nil
         HStack(spacing: 10) {
-          IconControl(symbol: "chevron.backward", label: "Previous topic") {
-            selectedTopic = sections[index - 1]
-          }.disabled(index == 0).opacity(index == 0 ? 0.35 : 1)
+          IconControl(symbol: "chevron.backward", label: "Previous section") {
+            selectedSectionID = sections[index - 1].id
+          }.disabled(index == 0)
           VStack(alignment: .leading, spacing: 5) {
-            Text(sections[index] ?? "All topics").font(.subheadline.weight(.semibold))
-            Text("\(completed) of \(steps.count) cases complete").font(.caption).foregroundStyle(Theme.secondary)
+            Text(section.title).font(.headline)
+            Text("\(section.completed) of \(section.steps.count) cases complete")
+              .font(.caption).foregroundStyle(Theme.secondary)
             HStack(spacing: 4) {
-              ForEach(steps) { step in
+              ForEach(section.steps) { step in
                 Capsule().fill(step.status == "completed" ? Theme.mint : Theme.border).frame(height: 4)
               }
             }.accessibilityHidden(true)
+            if let next, !next.available {
+              Label("Next: " + next.title + " · Locked", systemImage: "lock.fill")
+                .font(.caption2).foregroundStyle(Theme.muted)
+                .accessibilityHint("Complete this section to unlock the next one.")
+            }
           }.frame(maxWidth: .infinity, alignment: .leading).accessibilityElement(children: .combine)
-          IconControl(symbol: "chevron.forward", label: "Next topic") {
-            selectedTopic = sections[index + 1]
-          }.disabled(index + 1 == sections.count).opacity(index + 1 == sections.count ? 0.35 : 1)
+          IconControl(symbol: next?.available == false ? "lock.fill" : "chevron.forward",
+                      label: next.map { ($0.available ? "Next section, " : "Locked section, ") + $0.title } ?? "Last section") {
+            selectedSectionID = next?.id
+          }.disabled(next?.available != true)
         }.padding(.horizontal, 16).padding(.vertical, 12)
           .learnerGlass(in: RoundedRectangle(cornerRadius: Theme.radius), tint: Theme.panel)
           .padding(.horizontal, Theme.inset).padding(.vertical, 6)
@@ -116,9 +120,7 @@ struct LearnView: View {
       }
     }.clipped()
       .animation(reduceMotion ? nil : .smooth(duration: 0.28), value: session.path)
-      .onChange(of: topics) { _, available in
-        if let selectedTopic, !available.contains(selectedTopic) { self.selectedTopic = nil }
-      }
+      .onChange(of: session.path?.versionId) { _, _ in selectedSectionID = nil }
       .onChange(of: session.showingPreview) { wasPreview, nowPreview in
         if wasPreview, !nowPreview, let selectedBrief {
           self.selectedBrief = session.publishedMatch(for: selectedBrief)
@@ -291,7 +293,7 @@ private struct PathRow: View {
         if !left { avatar }
       }.padding(.leading, left ? 7 : 0).padding(.trailing, left ? 0 : 13).frame(minHeight: height)
         .contentShape(Rectangle())
-    }.buttonStyle(PathPress()).background {
+    }.buttonStyle(PathPress()).opacity(step.canStart ? 1 : Theme.disabledOpacity).background {
       if !last {
         GeometryReader { g in
           let width = g.size.width

@@ -26,3 +26,5 @@ uv run --frozen --project backend/encounters python backend/tools/demo_token.py 
 The issuer requires its own `DEMO_PRIVATE_KEY`. The device keeps the short-lived bearer in its Keychain. The local release rehearsal uses the disposable fixture issuer and scripted patient. Live sign-off includes publication propagation, a spoken interruption and End on the physical iPhone, followed by a review and replay against the configured provider.
 
 [Versioned request and response examples](../backend/contracts/avelius_contracts/fixtures/v2/path.json) · [HTTP contract and errors](v2-contract.md) · [PCM and receipts](v2-media.md) · [Production release](backend-release.md) · [Presenter walkthrough](../plans_and_specs/FRONTEND_DEMO_SCOPE.md)
+
+Studio authors `clinical_area` per step. The learner groups adjacent steps by that value and uses authoritative step progress to lock the next section. A replay joins with the child attempt ID and restores only verified history preceding the selected learner action.

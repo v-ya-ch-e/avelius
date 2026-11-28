@@ -47,7 +47,11 @@ class LivePeer:
             learner = turn["speaker"] == "student"
             messages.append({"type": "message", "role": "user" if learner else "assistant",
                              "content": [{"type": "input_text" if learner else "output_text", "text": turn["text"]}]})
-        config = {"model": MODEL, "instructions": session_settings(card)["instructions"],
+        instructions = session_settings(card)["instructions"]
+        if replay:
+            instructions += ("\nResume from the supplied conversation history. Wait for the learner's next "
+                             "spoken turn before answering. Do not repeat the opening or the prior exchange.")
+        config = {"model": MODEL, "instructions": instructions,
                   "audio": {"format": {"type": "audio/pcm", "rate": SAMPLE_RATE}, "output": {"voice": card["voice"]}},
                   "input": messages, "delegation": {"type": "client"}, "store": False}
         async with asyncio.timeout(12):

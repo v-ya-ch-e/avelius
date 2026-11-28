@@ -78,6 +78,7 @@ def readiness(session, draft):
 
 def compile_step(path_id, publication_id, revision, step, case, assigned):
     identity = dict(path_id=path_id, step_id=step.id, publication_id=publication_id, title=step.title, topic=step.topic,
+                    clinical_area=step.clinical_area,
                     patient_name=assigned.name, portrait_key=assigned.portrait_key,
                     estimated_minutes=step.estimated_minutes)
     if step.mode == "practice":
@@ -147,13 +148,13 @@ def current(session, head, expected):
 
 def learner_path(session, row):
     path = v2.PublicPath.model_validate(row.snapshot["public"])
-    if any(step.topic is None for step in path.steps):
-        # Publications predating public topics still point to their immutable authored revision.
+    if any(step.topic is None or step.clinical_area is None for step in path.steps):
         revision = session.get_one(PathRevision, (row.path_id, row.draft_revision))
-        topics = {step["id"]: step["topic"] for step in revision.document["steps"]}
+        authored = {step.id: step for step in v2.PathDraft.model_validate(revision.document).steps}
         for step in path.steps:
-            if step.topic is None:
-                step.topic = topics.get(str(step.step_id))
+            source = authored[step.step_id]
+            step.topic = step.topic or source.topic
+            step.clinical_area = step.clinical_area or source.clinical_area
     return path
 
 

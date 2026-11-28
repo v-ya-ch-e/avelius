@@ -38,14 +38,17 @@ def test_one_live_session_private_card_replay_and_remote_close(monkeypatch, comm
             monkeypatch.setattr(live, "URL", f"ws://127.0.0.1:{port}/v1/live/sessions")
             monkeypatch.setenv("OPENAI_REALTIME_API_KEY", "fictional")
             async with live.open_live(SimpleNamespace(attempt_id=uuid4())) as peer:
-                history = [dict(speaker="student", text="How has your morning been?")]
+                history = [dict(speaker="student", text="How has your morning been?"),
+                           dict(speaker="patient", text="Usually.")]
                 assert await peer.configure({"voice": "coral", "name": "private-marker"}, history, True) == "live_test"
             assert peer.confirmed
         assert requests == ["/v1/live/sessions", "/v1/live/sessions/live_test/attach"]
         assert len(received) == 1 and json.dumps(received).count("private-marker") == 1
         config = received[0]["session"]
         assert config["store"] is False and config["delegation"] == {"type": "client"}
-        assert config["model"] == "gpt-live-1.1" and config["input"][0]["role"] == "user"
+        assert config["model"] == "gpt-live-1.1" and "Wait for the learner" in config["instructions"]
+        assert [(item["role"], item["content"][0]["type"]) for item in config["input"]] == [
+            ("user", "input_text"), ("assistant", "output_text")]
 
     asyncio.run(scenario())
 

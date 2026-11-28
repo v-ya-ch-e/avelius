@@ -117,7 +117,7 @@ import SwiftUI
     let key = timelineKey(encounter, revision: revision) + ".replays." + moment.id
     return defaults.stringArray(forKey: key)?.count ?? 0
   }
-  private func recordReplay(_ encounter: Encounter) {
+  func recordReplay(_ encounter: Encounter) {
     guard let parent = encounter.parent, let moment = encounter.moment,
       let revision = encounter.parentRevision
     else { return }
@@ -254,7 +254,7 @@ import SwiftUI
   }
   func start(
     _ step: LearningStep, parent: Encounter? = nil, moment: Moment? = nil, revision: Int? = nil,
-    expectedVersion: String? = nil
+    replayCue: String? = nil, expectedVersion: String? = nil
   ) {
     guard !busy, !closing else { return }
     let version =
@@ -280,7 +280,7 @@ import SwiftUI
       notice = ""
       let call = Encounter(
         id: UUID().uuidString, version: version, step: step,
-        parent: parent?.id, moment: moment, parentRevision: revision, isPreview: true,
+        parent: parent?.id, moment: moment, parentRevision: revision, replayCue: replayCue, isPreview: true,
         previewRun: PreviewRun())
       previewCalls.append(call)
       savePreviewCalls()
@@ -334,7 +334,7 @@ import SwiftUI
         }
         let encounter = Encounter(
           id: record.id, version: version, step: step, parent: parent?.id, moment: moment,
-          parentRevision: revision)
+          parentRevision: revision, replayCue: replayCue)
         if record.phase == "ended" {
           destination = .review(encounter)
           return
@@ -400,7 +400,6 @@ import SwiftUI
       destination = .review(finished)
       return
     }
-    if !interrupted { recordReplay(encounter) }
     closing = true
     startJob?.cancel()
     let active = voice
@@ -439,7 +438,7 @@ import SwiftUI
       defaults.set(current, forKey: key)
     }
   }
-  private func originalEncounter(for replay: Encounter) -> Encounter? {
+  func originalEncounter(for replay: Encounter) -> Encounter? {
     guard let id = replay.parent else { return nil }
     if replay.isPreview, let original = previewCalls.first(where: { $0.id == id }) { return original }
     return Encounter(id: id, version: replay.version, step: replay.step, isPreview: replay.isPreview)

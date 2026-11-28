@@ -114,6 +114,8 @@ class Call:
         _calls.pop(self.id, None)
         self.tasks[0].cancel()
         self.tasks[1].cancel()
+        # Hand off the sideband reader before finalization drains it for the terminal event.
+        await asyncio.gather(*self.tasks[:2], return_exceptions=True)
         async with self.lock:
             # No final receipt after shutdown can establish delivery.
             with suppress(Exception):
@@ -122,7 +124,7 @@ class Call:
                     await self.socket.close(code=1000 if reason == "ended" else 1011)
             self.socket = None
             if isinstance(self.stream, LiveStream):
-                with suppress(MediaFault, TimeoutError, OSError):
+                with suppress(Exception):
                     await self.stream.settle()
         try:
             async with asyncio.timeout(3):
