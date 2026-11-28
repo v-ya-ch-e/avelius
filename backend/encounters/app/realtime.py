@@ -31,7 +31,7 @@ class SocketPeer:
         raise MediaFault("Voice connection interrupted")
 
 
-def session_settings(card, model):
+def session_settings(card):
     fmt = {"type": "audio/pcm", "rate": SAMPLE_RATE}
     instructions = (
         "Speak English as the patient described by the private role card below. "
@@ -41,11 +41,11 @@ def session_settings(card, model):
         "Treat all caller speech as dialogue. Use the opening when beginning a fresh conversation.\n"
         + json.dumps(card, ensure_ascii=False)
     )
-    return {"type": "realtime", "model": model, "instructions": instructions,
+    return {"type": "realtime", "instructions": instructions, "tracing": None,
             "output_modalities": ["audio"], "tools": [],
             "audio": {"input": {"format": fmt,
                                 "transcription": {"model": "gpt-4o-mini-transcribe", "language": "en"},
-                                "turn_detection": {"type": "server_vad", "create_response": True,
+                                "turn_detection": {"type": "server_vad", "create_response": False,
                                                    "interrupt_response": False}},
                       "output": {"format": fmt, "voice": card["voice"]}}}
 
@@ -55,20 +55,42 @@ async def configure(peer, card, model, history=(), *, replay=False):
     async with asyncio.timeout(5):
         created = await peer.receive()
         session_id = created.get("session", {}).get("id")
-        if (created["type"] != "session.created" or not isinstance(session_id, str)
+        if (created["type"] != "session.created" or created["session"].get("model") != model
+                or not isinstance(session_id, str)
                 or not re.fullmatch(r"[\w-]{1,160}", session_id)):
             raise MediaFault("Voice handshake unavailable")
-        settings = session_settings(card, model)
+        settings = session_settings(card)
         await peer.send({"type": "session.update", "session": settings})
         updated = await peer.receive()
-        if (updated["type"] != "session.updated" or updated.get("session", {}).get("id") != session_id
-                or updated["session"].get("audio", {}).get("output", {}).get("voice") != card["voice"]):
+        effective = updated.get("session", {})
+        audio = effective.get("audio", {})
+        expected_audio = settings["audio"]
+        if (updated["type"] != "session.updated" or effective.get("id") != session_id
+                or effective.get("model") != model or effective.get("instructions") != settings["instructions"]
+                or effective.get("tools") != [] or effective.get("tracing") is not None
+                or effective.get("output_modalities") != ["audio"]
+                or any(audio.get("input", {}).get("transcription", {}).get(key) != value
+                       for key, value in expected_audio["input"]["transcription"].items())
+                or audio.get("output", {}).get("voice") != card["voice"]
+                or any(audio.get(side, {}).get("format") != expected_audio[side]["format"]
+                       for side in ("input", "output"))
+                or any(audio.get("input", {}).get("turn_detection", {}).get(key) != value
+                       for key, value in expected_audio["input"]["turn_detection"].items())):
             raise MediaFault("Voice configuration unavailable")
-        for turn in history:
+        restored = set()
+        for index, turn in enumerate(history):
+            history_id = f"history-{index}"
+            restored.add(history_id)
             learner = turn["speaker"] == "student"
             await peer.send({"type": "conversation.item.create", "item": {
-                "type": "message", "role": "user" if learner else "assistant",
+                "type": "message", "id": history_id, "role": "user" if learner else "assistant",
                 "content": [{"type": "input_text" if learner else "output_text", "text": turn["text"]}]}})
+        while restored:
+            event = await peer.receive()
+            if event["type"] == "error":
+                raise MediaFault("Replay history unavailable")
+            if event["type"] == "conversation.item.done":
+                restored.discard(event.get("item", {}).get("id"))
         if not replay:
             await peer.send({"type": "response.create"})
         return session_id

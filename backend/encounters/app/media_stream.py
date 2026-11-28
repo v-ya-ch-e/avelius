@@ -28,6 +28,7 @@ class Item:
     played: bool = False
     stopped: bool = False
     truncated: bool = False
+    stopped_at: float = 0
     played_samples: int | None = None
     final: bool = False
     version: int = 0
@@ -55,6 +56,11 @@ class Stream:
         self.seen = set()
         self.responses = set()
         self.cancelled = set()
+        self.cancel_requests = {}
+        self.trims = {}
+        self.waiting_reply = False
+        self.creating = False
+        self.cancel_next = False
         self.detached = False
         self.sequence = 0
         self.last_clock = 0
@@ -95,9 +101,29 @@ class Stream:
     async def cancel(self, response):
         if response in self.responses and response not in self.cancelled:
             self.cancelled.add(response)
-            await self.peer.send({"type": "response.cancel", "response_id": response})
+            request = f"cancel-{response}"
+            self.cancel_requests[request] = response
+            await self.peer.send({"type": "response.cancel", "response_id": response, "event_id": request})
+
+    async def reply_if_ready(self):
+        if (self.waiting_reply and not self.creating and not self.detached and not self.responses and not self.trims
+                and not any(item.stopped and not item.truncated for item in self.items.values())):
+            self.waiting_reply = False
+            self.creating = True
+            await self.peer.send({"type": "response.create"})
+
+    async def check_cutoffs(self):
+        now = time.monotonic()
+        for item in self.items.values():
+            if item.stopped and not item.truncated and now - item.stopped_at > 1:
+                await self.truncate(item, 0)
+        if any(now - issued > 3 for issued in self.trims.values()):
+            raise MediaFault("Could not reconcile interrupted speech")
 
     async def stop_pending(self, *, detach=False):
+        self.waiting_reply = False
+        if self.creating:
+            self.cancel_next = True
         for response in self.responses.copy():
             await self.cancel(response)
         for item in self.items.values():
@@ -105,6 +131,7 @@ class Stream:
                 continue
             if not item.stopped:
                 item.stopped = True
+                item.stopped_at = time.monotonic()
                 await self.publish(item, f"stop-{item.key}")
                 await self.emit({"type": "stop", "turn_id": str(item.turn_id)})
             if detach:
@@ -115,9 +142,12 @@ class Stream:
         item.stopped = item.truncated = True
         item.played_samples = samples
         await self.cancel(item.response)
+        self.trims[item.key] = time.monotonic()
         if item.sent:
             await self.peer.send({"type": "conversation.item.truncate", "item_id": item.key,
                                   "content_index": 0, "audio_end_ms": samples * 1000 // SAMPLE_RATE})
+        else:
+            await self.peer.send({"type": "conversation.item.delete", "item_id": item.key})
         await self.publish(item, f"cutoff-{item.key}")
 
     async def client(self, frame):
@@ -163,20 +193,34 @@ class Stream:
             raise MediaFault("Call limit reached")
         self.seen.add(event_id)
         if kind == "error":
+            # A tracked cancellation can cross the terminal event on the wire.
+            response = self.cancel_requests.pop(event.get("error", {}).get("event_id"), None)
+            if response and response not in self.responses:
+                return
             raise MediaFault("Voice connection interrupted")
         if kind == "response.created":
             response = identifier(event["response"]["id"])
+            self.creating = False
             self.responses.add(response)
-            if self.detached:
+            if self.detached or self.cancel_next:
+                self.cancel_next = False
                 await self.cancel(response)
+        elif kind in {"conversation.item.truncated", "conversation.item.deleted"}:
+            self.trims.pop(identifier(event["item_id"]), None)
+            await self.reply_if_ready()
         elif kind == "response.output_item.added" and event["item"].get("role") == "assistant":
             item = self.item(event["item"]["id"], "patient", event["response_id"])
             item.stopped = item.response in self.cancelled
+            if item.stopped:
+                item.stopped_at = time.monotonic()
             await self.publish(item, event_id)
         elif kind in {"input_audio_buffer.speech_started", "input_audio_buffer.committed"}:
             item = self.item(event["item_id"], "student")
             if kind.endswith("speech_started"):
                 await self.stop_pending()
+            else:
+                self.waiting_reply = True
+                await self.reply_if_ready()
             await self.publish(item, event_id)
         elif kind == "conversation.item.input_audio_transcription.completed":
             item = self.item(event["item_id"], "student")
@@ -210,8 +254,10 @@ class Stream:
                     await self.emit({"type": "audio_end", "turn_id": str(item.turn_id), "samples": item.sent})
                 elif not item.played and not item.stopped:
                     item.stopped = True
+                    item.stopped_at = time.monotonic()
                     await self.emit({"type": "stop", "turn_id": str(item.turn_id)})
                 await self.publish(item, event_id)
+            await self.reply_if_ready()
         # Session echoes, partial transcript text, diagnostics and tool events stay private.
 
     async def transcribed(self, item, event, event_id):

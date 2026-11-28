@@ -29,7 +29,7 @@ class FixturePeer:
         self.script = EXAM if binding.mode == "exam" else {1: MARA, 2: LEYLA}.get(binding.case_id.int, ())
         self.index = sum(t["speaker"] == "student" for t in getattr(binding, "playback_history", []))
         self.configured = False
-        self.emit("session.created", session={"id": self.id})
+        self.emit("session.created", session={"id": self.id, "model": "fixture"})
 
     def emit(self, kind, **data):
         try:
@@ -57,14 +57,18 @@ class FixturePeer:
             if self.configured:
                 raise MediaFault("Duplicate private configuration")
             self.configured = True
-            self.emit("session.updated", session={"id": self.id, **event["session"]})
+            self.emit("session.updated", session={"id": self.id, "model": "fixture", **event["session"]})
+        elif kind == "conversation.item.create":
+            self.emit("conversation.item.done", item={"id": event["item"]["id"]})
         elif kind == "response.create":
-            self.patient(0, self.card["opening"])
+            self.patient(self.index, self.script[self.index - 1][1] if self.index else self.card["opening"])
+        elif kind in {"conversation.item.truncate", "conversation.item.delete"}:
+            ack = "conversation.item.truncated" if kind.endswith("truncate") else "conversation.item.deleted"
+            self.emit(ack, item_id=event["item_id"])
         elif kind == "input_audio_buffer.append" and self.index < len(self.script):
-            student, patient = self.script[self.index]
+            student, _ = self.script[self.index]
             self.index += 1
             item = f"s_{self.index}"
             self.emit("input_audio_buffer.speech_started", item_id=item)
             self.emit("input_audio_buffer.committed", item_id=item)
             self.emit("conversation.item.input_audio_transcription.completed", item_id=item, transcript=student)
-            self.patient(self.index, patient)

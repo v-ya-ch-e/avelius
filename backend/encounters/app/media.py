@@ -81,6 +81,8 @@ class Call:
         while True:
             await asyncio.sleep(0.5)
             epoch = self.epoch
+            async with self.lock:
+                await self.stream.check_cutoffs()
             if time.monotonic() >= self.deadline:
                 raise MediaFault("Call limit reached")
             if self.detached_until and time.monotonic() >= self.detached_until:
