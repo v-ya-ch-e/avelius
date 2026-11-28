@@ -7,6 +7,8 @@
 - [Populated upgrade and rollback rehearsal](v2-upgrade.md)
 - [Authentication and response conventions](access.md)
 - [Local PostgreSQL, services and worker](../backend/README.md)
+- [Studio browser contracts and service dependencies](studio-contracts.md)
+- [Studio acceptance and release verification](studio-verification.md)
 - [Case Studio, publication, Practice and version resolution](cases.md)
 - [Start, access, join, End and job retention](attempts.md)
 - [Voice configuration, disclosure and provider limits](voice.md)
@@ -20,4 +22,4 @@ Start with the [AWS setup handoff](HUMAN_DEPLOYMENT.md) for account access and t
 
 [First production provisioning and DNS cutover](first-provisioning.md)
 
-[Standalone backend release and frontend connection](backend-release.md)
+[Case Studio and API production release](backend-release.md)

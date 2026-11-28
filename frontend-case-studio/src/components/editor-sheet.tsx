@@ -1,0 +1,122 @@
+"use client"
+
+import { useEffect, useState, type ReactNode } from "react"
+import { Button } from "@/components/ui/button"
+import {
+  Sheet,
+  SheetBody,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
+
+type EditorProps = {
+  title: string
+  saveLabel: string
+  dirty: boolean
+  busy: boolean
+  children: ReactNode
+  onCancel: () => void
+  onSave: () => void
+  returnFocus?: HTMLElement | null
+}
+export function EditorSheet({
+  title,
+  saveLabel,
+  dirty,
+  busy,
+  children,
+  onCancel,
+  onSave,
+  returnFocus,
+}: EditorProps) {
+  const [discard, setDiscard] = useState(false)
+  useEffect(() => {
+    if (!dirty) return
+    function guard(event: BeforeUnloadEvent) {
+      event.preventDefault()
+      event.returnValue = true
+    }
+    window.addEventListener("beforeunload", guard)
+    const navigation = (window as Window & { navigation?: EventTarget }).navigation
+    function navigate(event: Event) {
+      if (!event.cancelable) return
+      if (!window.confirm("Discard your unsaved changes and leave this editor?")) event.preventDefault()
+      else onCancel()
+    }
+    navigation?.addEventListener("navigate", navigate)
+    return () => {
+      window.removeEventListener("beforeunload", guard)
+      navigation?.removeEventListener("navigate", navigate)
+    }
+  }, [dirty, onCancel])
+  function close() {
+    if (busy) return
+    if (dirty) setDiscard(true)
+    else onCancel()
+  }
+  return (
+    <Sheet
+      open
+      onOpenChange={(open) => {
+        if (!open) close()
+      }}
+    >
+      <SheetContent
+        showCloseButton={false}
+        onCloseAutoFocus={(event) => {
+          if (returnFocus?.isConnected) {
+            event.preventDefault()
+            returnFocus.focus()
+          }
+        }}
+      >
+        <SheetHeader>
+          <SheetTitle>{title}</SheetTitle>
+          <SheetDescription className="sr-only">Edit the fields and save your changes.</SheetDescription>
+        </SheetHeader>
+        <form
+          className="flex min-h-0 flex-1 flex-col"
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (!busy) onSave()
+          }}
+        >
+          <SheetBody>{children}</SheetBody>
+          <SheetFooter>
+            <Button type="button" variant="outline" onClick={close} disabled={busy}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={busy}>
+              {busy ? "Saving…" : saveLabel}
+            </Button>
+          </SheetFooter>
+        </form>
+        <AlertDialog open={discard} onOpenChange={setDiscard}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Discard changes?</AlertDialogTitle>
+              <AlertDialogDescription>Your edits have not been saved.</AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Keep editing</AlertDialogCancel>
+              <AlertDialogAction onClick={onCancel}>Discard changes</AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      </SheetContent>
+    </Sheet>
+  )
+}

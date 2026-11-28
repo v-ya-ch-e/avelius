@@ -11,6 +11,8 @@ Each pull request targeting `main` and each push to `main` gets one workflow. Th
 | CI workflow or its selector | All available checks |
 | Markdown only | Change detection only |
 
-An automatic backend deployment requires a main push that changes the production service images or the files installed with the release. The deploy job waits for every selected check. The [release runbook](../../docs/backend-release.md) covers activation and recovery.
+An integrated deployment requires a main push that changes production inputs and successful service, infrastructure, Studio, candidate and available iOS checks. Candidate jobs operate on the exact images built in the preceding jobs. The [release runbook](../../docs/backend-release.md) covers activation and recovery.
 
-Select **Actions → Avelius CI → Run workflow** for a full check of the selected branch. Selecting `main` also requests a production release.
+Select **Actions → Avelius CI → Run workflow** for a full check of the selected branch. Manual runs exercise verification.
+
+The Case Studio job installs the package's pinned Node and locked dependencies, runs lint, types and component tests, and extracts the static export from the candidate Caddy image for browser tests. The candidate job then probes the same image with isolated TLS, Cases, Encounters, PostgreSQL and worker services and exercises the W10 browser journey and rollback. Changes to the Studio package and candidate ingress select this job.
