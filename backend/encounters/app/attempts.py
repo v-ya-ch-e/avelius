@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from . import cases_client
 from .db import transaction
-from .models import Attempt, Review
+from .models import Attempt
 
 router = APIRouter()
 StartKey = Annotated[UUID, Header(alias="Idempotency-Key")]
@@ -100,8 +100,5 @@ def detail(attempt_id: UUID, claims: Claims = Depends(user_auth)):
     with transaction() as session:
         # Read the two rows under the attempt lock used to publish a revision.
         attempt = get_attempt(session, attempt_id, claims, lock=True)
-        review = None
-        if attempt.review_status == "available":
-            current = session.get(Review, (attempt_id, attempt.transcript_revision))
-            review = current.content if current else None
-        return {"attempt": project(attempt), "review": review}
+        from .review import current_review
+        return {"attempt": project(attempt), "review": current_review(session, attempt)}
