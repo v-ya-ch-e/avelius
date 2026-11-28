@@ -1,5 +1,4 @@
-import { WorkspaceEntry } from "@/app/workspace-entry"
-
+import { CharactersRoute } from "../workspace-entry"
 export default function Page() {
-  return <WorkspaceEntry title="Characters" />
+  return <CharactersRoute />
 }

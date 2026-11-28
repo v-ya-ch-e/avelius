@@ -1,5 +1,9 @@
-import { WorkspaceEntry } from "@/app/workspace-entry"
-
+import { Suspense } from "react"
+import { AttemptsRoute } from "./attempts-route"
 export default function Page() {
-  return <WorkspaceEntry title="Attempts" />
+  return (
+    <Suspense fallback={<p role="status">Loading evidence…</p>}>
+      <AttemptsRoute />
+    </Suspense>
+  )
 }
