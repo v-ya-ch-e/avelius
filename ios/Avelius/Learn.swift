@@ -12,11 +12,10 @@ struct LearnView: View {
     VStack(spacing: 0) {
       HStack(spacing: 10) {
         Artwork(name: "wordmark").frame(width: 120, height: 20)
-          .accessibilityHidden(false).accessibilityLabel("Avelius")
+          .padding(.horizontal, 12).frame(height: 44)
+          .learnerGlass(in: Capsule(), tint: Theme.panel.opacity(0.55))
+          .accessibilityElement(children: .ignore).accessibilityLabel("Avelios")
         Spacer()
-        if session.showingPreview {
-          Text("Sample path").font(.caption.weight(.medium)).foregroundStyle(Theme.mint)
-        }
         Button {
           accessMenu = true
         } label: {
@@ -29,9 +28,7 @@ struct LearnView: View {
           }.frame(width: 44, height: 44).learnerGlass(
             in: Circle(), tint: Theme.border, interactive: true)
         }.buttonStyle(.plain).accessibilityLabel("Learner account")
-      }.padding(.horizontal, 12).padding(.vertical, 5)
-        .learnerGlass(in: RoundedRectangle(cornerRadius: 24), tint: Theme.panel.opacity(0.52))
-        .padding(.horizontal, 12).padding(.vertical, 4)
+      }.padding(.horizontal, 12).padding(.vertical, 9)
         .background {
           LinearGradient(
             colors: [Theme.bg, Theme.bg.opacity(0.68), .clear], startPoint: .top, endPoint: .bottom)
