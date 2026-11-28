@@ -11,3 +11,19 @@ Follow the [first provisioning runbook](../docs/first-provisioning.md) for chang
 [initialize_database.py](initialize_database.py) sets up and checks the separate runtime and migration logins over a TLS-verified tunnel. The first provisioning runbook includes the invocation.
 
 [Backend-only release](../docs/backend-release.md) covers the API proxy, Compose runtime, GitHub OIDC role and SSM activation.
+
+## Studio candidate
+
+Build the pinned Node export and final Caddy image with `docker build -t avelius-studio:test frontend-case-studio` from the repository root. Supply that image under `FRONTEND_IMAGE` to [the unified manifest](compose.yaml). The release must set all three image references by digest. Its public ports, database roles, private resolver, certificate volumes and Compose project match the API-only predecessor. The [candidate proxy](Caddyfile) serves fixed pages, export navigation files and hashed assets with their respective cache rules.
+
+For disposable development with Docker Compose 2.24.4 or newer, start a separate project. The script builds any missing candidate images, migrates both schemas, seeds the fictional path, and starts both APIs and the worker. Specify prebuilt `CASES_IMAGE`, `ENCOUNTERS_IMAGE` and `FRONTEND_IMAGE` to reuse exact candidates. Direct service ports stay inside the project. Each project has separate TLS and database volumes. Use another `STUDIO_PORT` for simultaneous stacks.
+
+```sh
+export STUDIO_PORT=58443
+deploy/studio-stack.sh studio-local
+deploy/studio-routing.sh studio-local
+```
+
+Open `https://studio.localhost:58443` with the disposable CA at `/tmp/studio-local-studio-ca.crt` trusted in the test browser. Use scoped short-lived credentials from the [fixture issuer](../backend/tools/README.md). The same public CA verifies private Cases resolution through port 8443. The routing check covers the exported pages, a navigation file and hashed chunk, missing resources, legacy cache clearing, v1/v2 scoped API reads, the private resolver, and worker heartbeat. To discard this project's fixture data, run `deploy/studio-stack.sh studio-local down`.
+
+[studio.fixture.env](studio.fixture.env) supplies disposable interpolation values for `docker compose --env-file deploy/studio.fixture.env -f deploy/compose.yaml config --quiet`. The backend-first release continues to use [its existing manifest](api.compose.yaml) while the complete Studio release gate is qualified.

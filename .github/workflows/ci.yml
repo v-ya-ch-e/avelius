@@ -131,20 +131,47 @@ jobs:
     needs: changes
     if: needs.changes.outputs.studio == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     defaults:
       run:
-        working-directory: frontend
+        working-directory: frontend-case-studio
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version-file: frontend-case-studio/.nvmrc
           cache: npm
-          cache-dependency-path: frontend/package-lock.json
+          cache-dependency-path: frontend-case-studio/package-lock.json
       - run: npm ci
-      - run: npm run build
-      - run: npx playwright install --with-deps chromium
-      - run: npm test
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run test:unit
+      - run: npx playwright install --with-deps chromium --only-shell
+      - name: Build and extract the candidate export
+        run: |
+          docker build -t "tested-frontend:$GITHUB_SHA" .
+          id=$(docker create "tested-frontend:$GITHUB_SHA")
+          trap 'docker rm "$id" >/dev/null' EXIT
+          docker cp "$id:/srv/studio" out
+      - run: npm run test:e2e
+      - name: Verify the candidate with HTTPS and disposable services
+        working-directory: .
+        env:
+          FRONTEND_IMAGE: tested-frontend:${{ github.sha }}
+        run: |
+          docker compose --env-file deploy/studio.fixture.env -f deploy/compose.yaml config --quiet
+          docker compose --env-file deploy/studio.fixture.env -f deploy/compose.yaml run --rm --no-deps frontend caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+          trap 'deploy/studio-stack.sh studio-ci down' EXIT
+          deploy/studio-stack.sh studio-ci
+          deploy/studio-routing.sh studio-ci
+      - name: Verify the legacy Studio when present
+        if: hashFiles('frontend/package-lock.json') != ''
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+          npx playwright install --with-deps chromium
+          npm test
   iphone:
     needs: changes
     if: needs.changes.outputs.iphone == 'true'

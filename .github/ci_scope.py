@@ -26,7 +26,10 @@ def scope(paths, manual=False):
     return {
         "test": workflow or release or database_setup or any(path.startswith("backend/") for path in paths),
         "infrastructure": workflow or release or any(path.startswith("deploy/") for path in paths),
-        "studio": any(path.startswith("frontend/") for path in paths) or (shared_client and Path("frontend").is_dir()),
+        "studio": any(path.startswith(("frontend/", "frontend-case-studio/")) or path in {
+            "deploy/Caddyfile", "deploy/compose.yaml", "deploy/studio.dev.compose.yaml",
+            "deploy/studio-stack.sh", "deploy/studio-routing.sh", "deploy/studio.fixture.env",
+        } for path in paths) or (shared_client and (Path("frontend").is_dir() or Path("frontend-case-studio").is_dir())),
         "iphone": any(path.startswith("ios/") for path in paths) or (shared_client and Path("ios").is_dir()),
         "release": release,
     }

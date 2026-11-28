@@ -15,6 +15,8 @@ class ComponentSelection(unittest.TestCase):
         for paths, expected in [
             (["README.md", "backend/cases/app/README.MD", "deploy/README.md", "frontend/README.md"], set()),
             (["frontend/src/main.tsx", "ios/README.md"], {"studio"}),
+            (["frontend-case-studio/src/app/page.tsx"], {"studio"}),
+            (["deploy/Caddyfile"], {"infrastructure", "studio"}),
             (["ios/Avelius.xcodeproj/project.pbxproj"], {"iphone"}),
             (["design/assets/icon.png"], {"studio", "iphone"}),
             (["backend/contracts/avelius_contracts/models.py"], release | {"studio", "iphone"}),
