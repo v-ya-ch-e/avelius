@@ -53,8 +53,10 @@ The foundation is one complete loop. An educator publishes a case in Case Studio
 - Use GitHub Actions for CI and deployment. Once deployment configuration and workflows exist, update them in the same change whenever build inputs, runtime versions, environment variables, migrations, service dependencies, or entry points change. Each deployment must support every feature intended for that environment.
 - Keep builds reproducible using the project's checked-in dependency manifests and lockfiles. Supply secrets through the deployment environment or GitHub Actions secrets. Keep CI checks meaningful and verify deployment with the relevant smoke flow when an environment is available. Report when deployment could not be verified.
 
-## Documentation to keep current
+## Specifications, documentation, and plans
 
 - Keep a brief `README.md` in every project subfolder. Create it when you add a subfolder or find it missing in a folder you change. Update it when the folder's purpose, entry points, or local commands change. Git metadata, installed dependencies, and generated build output are outside this rule.
 - Put durable project constraints in `AGENTS.md`, global requirements and scope in `SPEC.md`, and operational details in `docs/`. Update the relevant documentation in the same change as behavior or configuration. Keep common setup and verification commands in the root `README.md` as they become available.
+- Keep the [backend specification](plans_and_specs/BACKEND_SPEC.md) and the [deployment specification](plans_and_specs/DEPLOYMENT_SPEC.md) in sync with the current backend and end-to-end deployment implementations. Check the relevant specification when changing either implementation, and update affected requirements in the same change. Specifications describe only intended outcomes and constraints. Put implementation details, setup instructions, and operational procedures in `docs/`.
 - Document critical endpoints in `docs/` with their purpose, access requirements, request and response examples, errors, and relevant versioning, retry, or idempotency behavior. Keep examples consistent with the implementation and use fictional data.
+- Delete implementation plans and their references once the planned work is complete and the plans are no longer needed.
