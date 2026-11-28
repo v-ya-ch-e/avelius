@@ -21,7 +21,7 @@ export const workspace = workspaceSchema.parse({
   paths: [saved, incomplete].map(d => ({
     path_id: d.path_id, title: d.draft.title, description: d.current_publication_id ? "Patient interview practice" : "Teach-back after an appointment",
     practice_count: d.draft.steps.filter(s => s.mode === "practice").length,
-    exam_count: 1, status: d.current_publication_id ? "Published" : "Draft",
+    exam_count: 1, status: d.current_publication_id ? "published" : "draft",
   })),
 });
 export const emptyWorkspace = workspaceSchema.parse({...workspace, current_path_id:null, paths:[]});

@@ -35,7 +35,7 @@ export const stepSchema = z.object({
   difficulty_override: difficultySchema.nullable(), objectives: z.array(objectiveSchema).max(16),
 });
 export const pathDraftSchema = z.object({
-  schema_version: z.literal(2), title: label,
+  schema_version: z.literal(2), title: label, description: z.string().max(1000).default(""),
   cases: z.array(caseSchema).max(24), steps: z.array(stepSchema).max(32),
 });
 export const draftViewSchema = z.object({
@@ -103,11 +103,17 @@ export const statsSchema = z.object({
 // Studio view contracts. The handoff records which transports implement these views.
 export const pathSummarySchema = z.object({
   path_id: id, title: label, description: z.string(), practice_count: count, exam_count: count,
-  status: z.enum(["Draft", "Published"]),
+  status: z.enum(["draft", "published"]),
 });
 export const workspaceSchema = z.object({
   educator_id: label, display_name: label, current_path_id: id.nullable(), paths: z.array(pathSummarySchema),
 });
+export const assetsSchema = z.object({
+  voices: z.array(z.object({key: voiceSchema, label})),
+  portraits: z.array(z.object({key: label, label})),
+  attitudes: z.array(attitudeSchema), difficulties: z.array(difficultySchema),
+});
+export type Assets = z.infer<typeof assetsSchema>;
 export const attemptPageSchema = z.object({attempts: z.array(attemptSchema), next_cursor: z.string().nullable()});
 export type Character = z.infer<typeof characterSchema>;
 export type Difficulty = z.infer<typeof difficultySchema>;
