@@ -1,0 +1,450 @@
+import AVFAudio
+import SwiftUI
+
+@MainActor final class Session: ObservableObject {
+  @Published private(set) var api: API
+  @Published var destination: Destination = .learn
+  @Published var path: LearningPath?
+  @Published private(set) var showingPreview = true
+  @Published var pathError = ""
+  @Published var loaded = false
+  @Published var notice = ""
+  @Published var busy = false
+  @Published var changedBrief = false
+  @Published var voice = Voice()
+  private var briefVersion = ""
+  private var startJob: Task<Void, Never>?
+  private var closing = false
+  private var sendingEnds = false
+  private let defaults: UserDefaults
+  private var previewCalls: [Encounter]
+  private static let previewKey = "preview.calls." + OfflinePreview.versionId
+  private var publishedKey: String { "learn.path." + api.storageScope }
+
+  init(api: API = API(access: LearnerAccess.load()), defaults: UserDefaults = .standard) {
+    self.api = api
+    self.defaults = defaults
+    previewCalls =
+      defaults.data(forKey: Self.previewKey).flatMap {
+        try? JSONDecoder().decode([Encounter].self, from: $0)
+      } ?? []
+    // After a process exit the last revealed turn is the last observed activity.
+    let unfinished = previewCalls.indices.filter { previewCalls[$0].previewRun?.durationMs == nil }
+    for i in unfinished {
+      let elapsed = previewCalls[i].previewRun?.offsets.last ?? 0
+      previewCalls[i].previewRun?.durationMs = elapsed
+      previewCalls[i].previewRun?.interrupted = true
+    }
+    if !unfinished.isEmpty { savePreviewCalls() }
+    if api.access == nil, let data = defaults.data(forKey: publishedKey),
+      let published = try? JSONDecoder().decode(LearningPath.self, from: data)
+    {
+      path = published
+      showingPreview = false
+    } else {
+      path = previewPath()
+    }
+  }
+
+  private func savePreviewCalls() {
+    defaults.set(try? JSONEncoder().encode(previewCalls), forKey: Self.previewKey)
+  }
+
+  private func previewPath() -> LearningPath {
+    let originals = previewCalls.filter { !$0.isReplay && $0.previewRun?.durationMs != nil }
+    var foundNext = false
+    let steps = OfflinePreview.cases.map { scenario in
+      var step = scenario.step
+      let calls = originals.filter { $0.step.id == step.id }
+      step.latestAttemptId = calls.last?.id
+      if calls.contains(where: {
+        $0.previewRun?.interrupted == false
+          && $0.previewRun?.offsets.count == scenario.dialogue.count
+      }) {
+        step.status = "completed"
+      } else if !foundNext {
+        step.status = "current"
+        foundNext = true
+      } else {
+        step.status = "upcoming"
+      }
+      return step
+    }
+    return LearningPath(
+      versionId: OfflinePreview.versionId, title: "Conversation skills", steps: steps)
+  }
+
+  func openLastAttempt(_ step: LearningStep) {
+    guard let id = step.latestAttemptId else { return }
+    if showingPreview {
+      if let call = previewCalls.first(where: { $0.id == id }) { destination = .review(call) }
+    } else {
+      destination = .review(Encounter(id: id, version: path?.versionId ?? "", step: step))
+    }
+  }
+
+  func advancePreview(_ encounter: Encounter) {
+    guard case .call(let active) = destination, active.id == encounter.id,
+      let i = previewCalls.firstIndex(where: { $0.id == active.id }),
+      let scenario = OfflinePreview.scenario(for: active.step), var run = active.previewRun,
+      run.durationMs == nil,
+      scenario.firstLine(for: active) + run.offsets.count < scenario.dialogue.count
+    else { return }
+    run.offsets.append(run.elapsed())
+    previewCalls[i].previewRun = run
+    savePreviewCalls()
+    destination = .call(previewCalls[i])
+  }
+
+  private func timelineKey(_ encounter: Encounter, revision: Int) -> String {
+    "timeline." + api.storageScope + "." + encounter.version + "." + encounter.id + "."
+      + String(revision)
+  }
+  func lastMoment(_ encounter: Encounter, revision: Int) -> String? {
+    defaults.string(forKey: timelineKey(encounter, revision: revision))
+  }
+  func selectMoment(_ id: String, in encounter: Encounter, revision: Int) {
+    defaults.set(id, forKey: timelineKey(encounter, revision: revision))
+  }
+  func replayCount(_ moment: Moment, in encounter: Encounter, revision: Int) -> Int {
+    if encounter.isPreview {
+      return previewCalls.filter { call in
+        call.parent == encounter.id && call.version == encounter.version
+          && call.parentRevision == revision
+          && call.moment?.id == moment.id && call.previewRun?.durationMs != nil
+          && call.previewRun?.interrupted == false
+      }.count
+    }
+    let key = timelineKey(encounter, revision: revision) + ".replays." + moment.id
+    return defaults.stringArray(forKey: key)?.count ?? 0
+  }
+  private func recordReplay(_ encounter: Encounter) {
+    guard let parent = encounter.parent, let moment = encounter.moment,
+      let revision = encounter.parentRevision
+    else { return }
+    let original = Encounter(id: parent, version: encounter.version, step: encounter.step)
+    let key = timelineKey(original, revision: revision) + ".replays." + moment.id
+    var children = defaults.stringArray(forKey: key) ?? []
+    if !children.contains(encounter.id) {
+      children.append(encounter.id)
+      defaults.set(children, forKey: key)
+    }
+  }
+  var shouldRefreshPath: Bool {
+    switch destination {
+    case .learn, .brief: return true
+    case .call(let e), .review(let e): return e.isPreview
+    }
+  }
+  func learn() {
+    briefVersion = ""
+    destination = .learn
+    notice = ""
+    changedBrief = false
+  }
+  func brief(_ step: LearningStep) {
+    briefVersion = path?.versionId ?? ""
+    changedBrief = false
+    notice = ""
+    destination = .brief(step.id)
+  }
+  func refresh() async throws {
+    let source = api
+    let next: LearningPath?
+    do { next = try await source.learningPath() } catch {
+      if source.access != nil, source.access?.token == api.access?.token,
+        let failure = error as? ClientError, [401, 403, 404].contains(failure.status)
+      {
+        defaults.removeObject(forKey: publishedKey)
+        path = previewPath()
+        showingPreview = true
+        notice =
+          failure.status == 404
+          ? "No published path is available for this learner yet."
+          : "Update the live credential in your learner account."
+      }
+      throw error
+    }
+    guard source.access?.token == api.access?.token && source.storageScope == api.storageScope
+    else { return }
+    try Task.checkCancellation()
+    try applyPath(next)
+  }
+  private func applyPath(_ next: LearningPath?) throws {
+    let previous = path
+    let wasPreview = showingPreview
+    showingPreview = next == nil
+    let displayed = next ?? previewPath()
+    if previous != displayed {
+      path = displayed
+      if api.access == nil, let next { defaults.set(try JSONEncoder().encode(next), forKey: publishedKey) }
+    }
+    if next == nil && !wasPreview { defaults.removeObject(forKey: publishedKey) }
+    pathError = ""
+    if case .brief(let id) = destination {
+      if let step = displayed.steps.first(where: { $0.id == id }) {
+        if displayed.versionId != briefVersion || wasPreview != showingPreview {
+          changedBrief = true
+          destination = .brief(step.id)
+        }
+      } else if wasPreview, !showingPreview,
+        let old = previous?.steps.first(where: { $0.id == id }),
+        let replacement = publishedMatch(for: old)
+      {
+        destination = .brief(replacement.id)
+        changedBrief = true
+      } else {
+        learn()
+        notice = "The path has changed. Choose a case from the updated path."
+      }
+    }
+    loaded = true
+  }
+  func connectLearner(token: String, pathID: String) async throws {
+    let access = try LearnerAccess(
+      token: token, path: pathID.trimmingCharacters(in: .whitespacesAndNewlines))
+    let candidate = api.withAccess(access)
+    let next: LearningPath?
+    do { next = try await candidate.learningPath() } catch let error as ClientError where error.status == 404 {
+      next = nil
+    }
+    try Task.checkCancellation()
+    try LearnerAccess.save(access)
+    api = candidate
+    path = previewPath()
+    showingPreview = true
+    try applyPath(next)
+    notice = next == nil ? "Waiting for a publication on this learner’s path." : ""
+  }
+  func disconnectLearner() throws {
+    try LearnerAccess.save(nil)
+    defaults.removeObject(forKey: publishedKey)
+    api = api.withAccess(nil)
+    path = previewPath()
+    showingPreview = true
+    pathError = ""
+    learn()
+  }
+  func publishedMatch(for preview: LearningStep) -> LearningStep? {
+    let matches = path?.steps.filter {
+      $0.kind == preview.kind && $0.patientName == preview.patientName
+    }
+    return matches?.count == 1 ? matches?.first : nil
+  }
+  func acknowledge() {
+    briefVersion = path?.versionId ?? ""
+    changedBrief = false
+    notice = ""
+  }
+  func start(
+    _ step: LearningStep, parent: Encounter? = nil, moment: Moment? = nil, revision: Int? = nil,
+    expectedVersion: String? = nil
+  ) {
+    guard !busy, !closing else { return }
+    let version =
+      parent?.version ?? expectedVersion
+      ?? (briefVersion.isEmpty ? path?.versionId ?? "" : briefVersion)
+    guard
+      parent != nil
+        || (version == path?.versionId && !changedBrief && step.canStart
+          && path?.steps.contains(where: { $0.id == step.id }) == true)
+    else {
+      changedBrief = true
+      return
+    }
+    if parent?.isPreview ?? showingPreview {
+      guard let scenario = OfflinePreview.scenario(for: step) else { return }
+      if let parent {
+        guard !parent.isReplay, !step.isExam, revision == 1, let moment,
+          scenario.exampleReview(for: parent).review?.moments.contains(where: { $0.id == moment.id }
+          ) == true
+        else { return }
+        selectMoment(moment.id, in: parent, revision: 1)
+      }
+      notice = ""
+      let call = Encounter(
+        id: UUID().uuidString, version: version, step: step,
+        parent: parent?.id, moment: moment, parentRevision: revision, isPreview: true,
+        previewRun: PreviewRun())
+      previewCalls.append(call)
+      savePreviewCalls()
+      destination = .call(call)
+      return
+    }
+    busy = true
+    notice = ""
+    startJob = Task {
+      defer {
+        busy = false
+        startJob = nil
+      }
+      guard await AVAudioApplication.requestRecordPermission() else {
+        notice = "Microphone access is off. Enable it in Settings to start."
+        return
+      }
+      guard !Task.isCancelled else { return }
+      let route: String
+      let body: [String: Any]
+      if let parent, let moment, let revision {
+        route = "attempts/" + parent.id + "/replays"
+        body = [
+          "moment_id": moment.id,
+          api.access == nil ? "transcript_revision" : "expected_revision": revision,
+        ]
+      } else if let access = api.access {
+        route = "attempts"
+        body = ["path_id": access.pathID, "step_id": step.id, "expected_publication_id": version]
+      } else {
+        route = "learn/steps/" + step.id + "/attempts"
+        body = ["expected_version_id": version]
+      }
+      let operation =
+        "start." + api.storageScope + "." + route + "." + step.id + "." + version + "."
+        + (moment?.id ?? "") + "."
+        + String(revision ?? 0)
+      let key = defaults.string(forKey: operation) ?? UUID().uuidString
+      defaults.set(key, forKey: operation)
+      do {
+        let record = try await api.fetch(route, Attempt.self, method: "POST", body: body, key: key)
+        defaults.removeObject(forKey: operation)
+        let encounter = Encounter(
+          id: record.id, version: version, step: step, parent: parent?.id, moment: moment,
+          parentRevision: revision)
+        if record.phase == "ended" {
+          destination = .review(encounter)
+          return
+        }
+        rememberEnd(record.id, reason: "interrupted")
+        voice = Voice()
+        destination = .call(encounter)
+        do { try await voice.connect(api: api, encounter: encounter) } catch {
+          if !Task.isCancelled {
+            voice.silence()
+            voice.interrupted = true
+            voice.message = error.localizedDescription
+          }
+        }
+      } catch {
+        notice = error.localizedDescription
+        if let issue = error as? ClientError, (400..<500).contains(issue.status),
+          issue.status != 429
+        {
+          defaults.removeObject(forKey: operation)
+        }
+        if (error as? ClientError)?.status == 409 && parent == nil {
+          try? await refresh()
+          changedBrief = true
+        }
+      }
+    }
+  }
+  func retryConnection(_ encounter: Encounter) {
+    guard !encounter.isPreview, !busy, !closing else { return }
+    busy = true
+    startJob = Task {
+      defer {
+        busy = false
+        startJob = nil
+      }
+      let previous = voice
+      await previous.stop()
+      guard !Task.isCancelled else { return }
+      voice = Voice()
+      do { try await voice.connect(api: api, encounter: encounter, continuing: previous) } catch {
+        if !Task.isCancelled {
+          voice.silence()
+          voice.interrupted = true
+          voice.message = error.localizedDescription
+        }
+      }
+    }
+  }
+  func finish(_ encounter: Encounter, interrupted: Bool = false) {
+    guard !closing else { return }
+    if encounter.isPreview {
+      guard let i = previewCalls.firstIndex(where: { $0.id == encounter.id }),
+        var run = previewCalls[i].previewRun,
+        run.durationMs == nil
+      else { return }
+      run.durationMs = run.elapsed()
+      run.interrupted = interrupted
+      previewCalls[i].previewRun = run
+      let finished = previewCalls[i]
+      savePreviewCalls()
+      if showingPreview { path = previewPath() }
+      destination = .review(finished)
+      return
+    }
+    if !interrupted { recordReplay(encounter) }
+    closing = true
+    startJob?.cancel()
+    let active = voice
+    active.silence()
+    rememberEnd(encounter.id, reason: interrupted ? "interrupted" : "ended_by_student")
+    destination = .review(encounter)
+    Task {
+      async let shutdown: Void = active.stop()
+      // Allow the connected receipt to reach the server before a very short call ends.
+      try? await Task.sleep(for: .milliseconds(250))
+      await flushEnds()
+      await shutdown
+      closing = false
+    }
+  }
+  private func rememberEnd(_ id: String, reason: String) {
+    let key = "end." + api.storageScope
+    var commands = defaults.dictionary(forKey: key) as? [String: String] ?? [:]
+    commands[id] = reason
+    defaults.set(commands, forKey: key)
+  }
+  func flushEnds() async {
+    guard !sendingEnds else { return }
+    sendingEnds = true
+    defer { sendingEnds = false }
+    let client = api
+    let key = "end." + client.storageScope
+    let commands = defaults.dictionary(forKey: key) as? [String: String] ?? [:]
+    for (id, reason) in commands {
+      if case .call(let active) = destination, active.id == id { continue }
+      do {
+        try await client.data("attempts/" + id + "/end", method: "POST", body: ["reason": reason])
+      } catch { if (error as? ClientError)?.status != 404 { continue } }
+      var current = defaults.dictionary(forKey: key) as? [String: String] ?? [:]
+      current.removeValue(forKey: id)
+      defaults.set(current, forKey: key)
+    }
+  }
+  func original(_ replay: Encounter) {
+    guard let id = replay.parent else {
+      learn()
+      return
+    }
+    if replay.isPreview, let original = previewCalls.first(where: { $0.id == id }) {
+      destination = .review(original)
+      return
+    }
+    destination = .review(
+      Encounter(id: id, version: replay.version, step: replay.step, isPreview: replay.isPreview))
+  }
+}
+
+@MainActor func pollVisible(
+  _ update: @escaping @MainActor () async throws -> Void,
+  failed: @escaping @MainActor (Error) -> Void
+) async {
+  var delay = 1
+  while !Task.isCancelled {
+    let tick = ContinuousClock.now
+    do {
+      try await update()
+      delay = 1
+    } catch {
+      if Task.isCancelled { return }
+      failed(error)
+      delay = min(8, delay * 2)
+    }
+    do { try await ContinuousClock().sleep(until: tick.advanced(by: .seconds(delay))) } catch {
+      return
+    }
+  }
+}

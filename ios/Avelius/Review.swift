@@ -1,0 +1,534 @@
+import SwiftUI
+
+private enum ReviewSheet: String, Identifiable {
+  case rating, actions, timeline, transcript
+  var id: String { rawValue }
+}
+struct CurrentReview {
+  var attempt: Attempt?
+  var review: Assessment?
+  var transcript: Transcript?
+  mutating func apply(_ detail: AttemptDetail) {
+    let revision = detail.attempt.transcriptRevision
+    if transcript?.revision != revision { transcript = nil }
+    attempt = detail.attempt
+    review = detail.review?.transcriptRevision == revision ? detail.review : nil
+  }
+}
+struct ReviewView: View {
+  @EnvironmentObject var session: Session
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.scenePhase) private var phase
+  @Environment(\.dynamicTypeSize) private var typeSize
+  let encounter: Encounter
+  @State private var current = CurrentReview()
+  init(encounter: Encounter) {
+    self.encounter = encounter
+    if encounter.isPreview, let example = OfflinePreview.scenario(for: encounter.step) {
+      let result = example.exampleReview(for: encounter)
+      _current = State(initialValue: result)
+    }
+  }
+  @State private var receivedTranscript = false
+  private var visibleTurns: [SpokenTurn] {
+    if let transcript { return transcript.turns }
+    return receivedTranscript ? [] : session.voice.provisionalTranscript(for: encounter.id)
+  }
+  private var attempt: Attempt? { current.attempt }
+  private var review: Assessment? { current.review }
+  private var transcript: Transcript? { current.transcript }
+  @State private var sheet: ReviewSheet?
+  @State private var evidenceTurn: String?
+  @State private var selected: String?
+  @State private var error = ""
+  private var moments: [Moment] { review?.moments.sorted { $0.atMs < $1.atMs } ?? [] }
+  private var focused: Moment? {
+    let saved = review.flatMap { session.lastMoment(encounter, revision: $0.transcriptRevision) }
+    return moments.first { $0.id == (selected ?? saved) } ?? moments.first
+  }
+  private func select(_ moment: Moment) {
+    selected = moment.id
+    if let review {
+      session.selectMoment(moment.id, in: encounter, revision: review.transcriptRevision)
+    }
+  }
+  private func refresh() async throws {
+    let api = session.api
+    let detail = try await api.fetch("attempts/" + encounter.id, AttemptDetail.self)
+    try Task.checkCancellation()
+    let rev = detail.attempt.transcriptRevision
+    if attempt?.transcriptRevision != rev {
+      selected = nil
+      evidenceTurn = nil
+    }
+    let statusChanged = attempt?.transcriptStatus != detail.attempt.transcriptStatus
+    current.apply(detail)
+    if transcript == nil || statusChanged || detail.attempt.transcriptStatus != "complete" {
+      do {
+        let result = try await api.fetch(
+          "attempts/" + encounter.id + "/transcript?revision=" + String(rev), Transcript.self)
+        try Task.checkCancellation()
+        if result.revision == rev {
+          receivedTranscript = true
+          current.transcript = result
+        }
+      } catch {
+        if (error as? ClientError)?.status == 409 {
+          current.review = nil
+          selected = nil
+        }
+        throw error
+      }
+    }
+    error = ""
+  }
+  private func durationText(_ ms: Int) -> String {
+    let seconds = max(0, ms / 1000)
+    return seconds >= 60 ? "\(seconds / 60) min \(seconds % 60) sec" : "\(seconds) sec"
+  }
+
+  var body: some View {
+    VStack(spacing: 0) {
+      ScrollView {
+        VStack(alignment: .leading, spacing: 16) {
+          VStack(alignment: .leading, spacing: 12) {
+            IconControl(symbol: "chevron.left", label: backTitle, action: goBack)
+            Text(
+              encounter.step.isExam
+                ? "Exam summary" : encounter.isReplay ? "Replay summary" : "Call summary"
+            ).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+            HStack(spacing: 12) {
+              Portrait(step: encounter.step, size: 50)
+              VStack(alignment: .leading, spacing: 2) {
+                Text(attempt?.patientName ?? encounter.step.patientName).font(.headline)
+                Text(
+                  (attempt.map { durationText($0.durationMs) + " · " } ?? "") + encounter.heading
+                    + (encounter.isPreview ? " · Example" : "")
+                ).font(.subheadline).foregroundStyle(Theme.secondary)
+              }
+            }
+          }
+          Problem(text: error)
+          Problem(text: session.notice)
+          if attempt?.outcome == "interrupted" {
+            Text("Call interrupted").foregroundStyle(Theme.muted)
+          }
+          if let moment = encounter.moment, encounter.isReplay {
+            VStack(alignment: .leading, spacing: 6) {
+              Text("Replayed moment · " + clockText(moment.atMs)).font(.caption.bold())
+                .foregroundStyle(Theme.mint)
+              Text(moment.title).font(.headline)
+            }.panel()
+          }
+          if let review, !encounter.isPreview || review.rating != nil {
+            Button {
+              sheet = .rating
+            } label: {
+              ratingCard(review, disclosure: true)
+            }.buttonStyle(.plain).padding(.top, 8)
+            if encounter.step.isExam {
+              VStack(alignment: .leading, spacing: 8) {
+                Text("Exam feedback").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                VStack(alignment: .leading, spacing: 12) {
+                  Text(review.summary)
+                  if let next = review.nextStep, !next.isEmpty {
+                    Text(next).foregroundStyle(Theme.secondary)
+                  }
+                }.fixedSize(horizontal: false, vertical: true).panel()
+              }
+            }
+          } else if !(encounter.isPreview && encounter.isReplay) {
+            VStack(alignment: .leading, spacing: 12) {
+              Text(statusTitle).font(.headline)
+              if attempt?.reviewStatus == "failed" {
+                Button("Retry feedback") {
+                  Task {
+                    do {
+                      try await session.api.data(
+                        "attempts/" + encounter.id + "/review/retry", method: "POST", body: [:])
+                      try await refresh()
+                    } catch { self.error = error.localizedDescription }
+                  }
+                }
+              }
+            }.panel()
+          }
+          reviewItems
+          if attempt?.transcriptStatus == "partial" {
+            Text("Only part of this conversation was available.").font(.footnote).foregroundStyle(
+              Theme.muted)
+          }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, Theme.inset)
+        .padding(.top, 6)
+        .padding(.bottom, 12)
+      }
+      VStack(spacing: 8) {
+        if encounter.isReplay, let parent = encounter.parent, let moment = encounter.moment {
+          ActionButton(title: "Retry this moment") {
+            let original = Encounter(
+              id: parent, version: encounter.version, step: encounter.step,
+              isPreview: encounter.isPreview)
+            session.start(
+              encounter.step, parent: original, moment: moment, revision: encounter.parentRevision)
+          }.disabled(session.busy)
+        } else if !encounter.step.isExam && (!encounter.isPreview || session.showingPreview),
+          let currentStep = session.path?.steps.first(where: {
+            $0.id == encounter.step.id && $0.canStart
+          })
+        {
+          ActionButton(title: "Practice again") { session.brief(currentStep) }
+        }
+        ActionButton(title: backTitle, primary: false, action: goBack)
+      }
+      .padding(.horizontal, Theme.inset)
+      .padding(.vertical, 8)
+    }.animation(
+      reduceMotion ? nil : .smooth(duration: 0.25), value: current.review?.transcriptRevision
+    ).task(id: phase) {
+      guard phase == .active, !encounter.isPreview else { return }
+      await pollVisible({ try await refresh() }, failed: { error = $0.localizedDescription })
+    }
+    .sheet(item: $sheet) { item in
+      FittedSheet {
+        HStack(alignment: .center) {
+          Text(
+            item == .rating
+              ? (encounter.step.isExam ? "Exam rating" : "Overall rating")
+              : item == .actions
+                ? "Expected actions" : item == .timeline ? "Call timeline" : "Full transcript"
+          )
+          .font(Theme.sheetTitle)
+          Spacer()
+          SheetClose { sheet = nil }
+        }.padding(.horizontal, Theme.inset).padding(.top, 22).padding(.bottom, 10)
+      } content: {
+        VStack(alignment: .leading, spacing: item == .transcript ? 7 : 18) { sheetContent(item) }
+          .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Theme.inset)
+          .padding(.bottom, 16)
+      } footer: {
+        if item == .timeline, let m = focused, let review,
+          transcript?.turns.contains(where: { $0.id == m.excerpt.turnId }) == true
+        {
+          ActionButton(title: "Retry selected moment") {
+            sheet = nil
+            session.start(
+              encounter.step, parent: encounter, moment: m, revision: review.transcriptRevision)
+          }.disabled(session.busy).padding(.horizontal, Theme.inset).padding(.bottom, 10)
+        }
+      }
+    }
+  }
+  private var backTitle: String {
+    encounter.isReplay ? "Back to original summary" : "Back to learning path"
+  }
+  private func goBack() {
+    if encounter.isReplay { session.original(encounter) } else { session.learn() }
+  }
+  @ViewBuilder private var reviewItems: some View {
+    let practice = !encounter.step.isExam && !encounter.isReplay
+    let hasObjectives = practice && !(review?.objectives.isEmpty ?? true)
+    let hasTimeline = practice && (hasObjectives || !moments.isEmpty)
+    let count = visibleTurns.count
+    if hasTimeline || count > 0 {
+      VStack(alignment: .leading, spacing: 8) {
+        if hasTimeline {
+          Text("Review your call").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+        }
+        VStack(spacing: 0) {
+          if hasObjectives {
+            reviewLink(
+              "Expected actions", "See how you did against the objectives", "checklist", .actions,
+              divider: true)
+          }
+          if hasTimeline {
+            reviewLink(
+              "Call timeline", "Review and retry key moments", "clock", .timeline,
+              divider: count > 0)
+          }
+          if count > 0 {
+            reviewLink(
+              "Full transcript", count == 1 ? "1 turn" : "\(count) turns", "text.bubble",
+              .transcript)
+          }
+        }.panel(inset: 0)
+      }
+    }
+  }
+  private var statusTitle: String {
+    if encounter.isPreview, let scenario = OfflinePreview.scenario(for: encounter.step) {
+      return "You reached " + String(visibleTurns.count) + " of " + String(scenario.dialogue.count)
+        + " sample turns. Finish the conversation to see its example rating."
+    }
+    return switch attempt?.reviewStatus {
+    case "failed": "Feedback could not be prepared."
+    case "unavailable": "There is insufficient evidence for feedback."
+    default: "Preparing your feedback…"
+    }
+  }
+  private func ratingCard(_ result: Assessment, disclosure: Bool = false) -> some View {
+    VStack(alignment: .leading, spacing: 8) {
+      if disclosure {
+        HStack {
+          Text("Overall rating").font(.subheadline)
+          Spacer()
+          Image(systemName: "chevron.right")
+        }.foregroundStyle(Theme.secondary)
+      } else if !encounter.step.isExam {
+        Text(encounter.step.patientName + " · " + encounter.heading).font(
+          .subheadline.weight(.semibold)
+        ).foregroundStyle(Theme.secondary)
+      }
+      ratingScores(result)
+      let count = result.objectives.filter { $0.status == "demonstrated" }.count
+      let total = result.objectives.filter { $0.status != "cannot_assess" }.count
+      let unit = encounter.step.isExam ? "criteria" : "objectives"
+      Text("\(count) of \(total) \(unit) fully demonstrated").font(.subheadline).foregroundStyle(
+        Theme.secondary)
+      if !encounter.step.isExam && !result.objectives.isEmpty {
+        HStack(spacing: 3) {
+          ForEach(result.objectives) { o in Capsule().fill(resultColor(o.status)).frame(height: 9) }
+        }
+        ForEach(
+          ["demonstrated", "partly_demonstrated", "not_observed", "cannot_assess"], id: \.self
+        ) { s in
+          let n = result.objectives.filter { $0.status == s }.count
+          if n > 0 {
+            HStack {
+              Circle().fill(resultColor(s)).frame(width: 8, height: 8)
+              Text(s.replacingOccurrences(of: "_", with: " ").capitalizedSentence)
+              Spacer()
+              Text(String(n))
+            }.font(.caption)
+          }
+        }
+      }
+    }.panel()
+  }
+  private func ratingScores(_ result: Assessment) -> some View {
+    let scores =
+      typeSize.isAccessibilitySize
+      ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+      : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
+    return scores {
+      Text(result.rating?.label ?? "Objective evidence").font(.title.bold())
+        .frame(maxWidth: .infinity, alignment: .leading)
+      if let rating = result.rating {
+        VStack(alignment: typeSize.isAccessibilitySize ? .leading : .trailing, spacing: 1) {
+          Text(String(rating.percent) + "%").font(.title.bold()).foregroundStyle(Theme.secondary)
+          if !encounter.step.isExam {
+            Text("Objective score").font(.caption).foregroundStyle(Theme.muted)
+          }
+        }
+      }
+    }
+  }
+  private func resultColor(_ s: String) -> Color {
+    switch s {
+    case "demonstrated": Theme.mint
+    case "partly_demonstrated": Theme.secondary
+    case "not_observed": Theme.color("amber")
+    default: Theme.muted
+    }
+  }
+  private func reviewLink(
+    _ title: String, _ subtitle: String, _ symbol: String, _ target: ReviewSheet,
+    divider: Bool = false
+  ) -> some View {
+    Button {
+      if target == .transcript { evidenceTurn = nil }
+      sheet = target
+    } label: {
+      HStack(spacing: 12) {
+        Image(systemName: symbol).frame(width: 36, height: 36)
+          .background(Theme.surface, in: Circle()).accessibilityHidden(true)
+        VStack(alignment: .leading, spacing: 2) {
+          Text(title).font(.headline)
+          Text(subtitle).font(.caption).foregroundStyle(Theme.secondary)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        Image(systemName: "chevron.right").font(.subheadline.weight(.semibold))
+          .foregroundStyle(Theme.secondary).accessibilityHidden(true)
+      }
+      .padding(.vertical, 8)
+      .frame(minHeight: 58)
+      .padding(.horizontal, 18)
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .overlay(alignment: .bottom) {
+      if divider { Divider().padding(.leading, 18 + 36 + 12).padding(.trailing, 18) }
+    }
+  }
+  @ViewBuilder private func sheetContent(_ item: ReviewSheet) -> some View {
+    if item == .transcript {
+      if let id = evidenceTurn, let turns = transcript?.turns,
+        let i = turns.firstIndex(where: { $0.id == id })
+      {
+        ForEach(Array(turns[max(0, i - 1)...min(turns.count - 1, i + 1)])) { turn in turnView(turn)
+        }
+        Button("Show full transcript") { evidenceTurn = nil }
+      } else {
+        if !encounter.isPreview && !receivedTranscript && !visibleTurns.isEmpty {
+          Text("On-device captions · awaiting transcript").font(.footnote).foregroundStyle(
+            Theme.muted)
+        }
+        ForEach(visibleTurns) { turn in turnView(turn) }
+      }
+    } else if let review {
+      switch item {
+      case .rating:
+        ratingCard(review)
+        if encounter.step.isExam {
+          objectiveRows(review, showEvidence: false)
+        }
+        VStack(alignment: .leading, spacing: 12) {
+          Text("How the score is calculated").font(.headline)
+          Text(
+            "Each demonstrated objective earns 1 point, partly demonstrated earns ½, and not observed earns 0. Unassessable objectives are excluded."
+          )
+          .foregroundStyle(Theme.secondary)
+          let assessable = review.objectives.filter { $0.status != "cannot_assess" }
+          if !assessable.isEmpty {
+            let points = assessable.reduce(0.0) {
+              $0 + ($1.status == "demonstrated" ? 1 : $1.status == "partly_demonstrated" ? 0.5 : 0)
+            }
+            Text(String(format: "This call earned %g out of %d points.", points, assessable.count))
+              .font(.subheadline.weight(.semibold))
+          }
+        }.panel()
+      case .actions:
+        Text("How your call matched the practice objectives.").font(.subheadline).foregroundStyle(
+          Theme.secondary)
+        objectiveRows(review, showEvidence: true)
+      case .timeline:
+        Text("Choose a moment to review or retry.").font(.subheadline).foregroundStyle(
+          Theme.secondary)
+        if moments.isEmpty {
+          Text("No assessable moments in this call.")
+        } else {
+          VStack(spacing: 0) {
+            ForEach(moments) { m in
+              let active = focused?.id == m.id
+              Button {
+                withAnimation(reduceMotion ? nil : .smooth(duration: 0.24)) { select(m) }
+              } label: {
+                HStack(spacing: 12) {
+                  GeometryReader { g in
+                    let mid = g.size.height / 2
+                    Path { p in
+                      p.move(to: CGPoint(x: 5, y: m.id == moments.first?.id ? mid : 0))
+                      p.addLine(
+                        to: CGPoint(x: 5, y: m.id == moments.last?.id ? mid : g.size.height))
+                    }.stroke(Theme.border, lineWidth: 2)
+                    Circle().fill(active ? Theme.mint : Theme.muted).frame(width: 10, height: 10)
+                      .position(x: 5, y: mid)
+                  }.frame(width: 10)
+                  Text(clockText(m.atMs)).font(.caption.monospacedDigit().weight(.semibold))
+                    .foregroundStyle(active ? Theme.mint : Theme.secondary)
+                  VStack(alignment: .leading, spacing: 3) {
+                    Text(m.title).font(.subheadline.weight(active ? .semibold : .regular))
+                    let count = session.replayCount(
+                      m, in: encounter, revision: review.transcriptRevision)
+                    if count > 0 {
+                      Text(count == 1 ? "Replayed once" : "Replayed " + String(count) + " times")
+                        .font(.caption).foregroundStyle(Theme.mint)
+                    }
+                  }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 12)
+                }.padding(.horizontal, 12).frame(minHeight: 52)
+                  .background(
+                    active ? Theme.surface : .clear, in: RoundedRectangle(cornerRadius: 12)
+                  )
+                  .contentShape(Rectangle())
+              }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
+            }
+          }.panel()
+        }
+        if let m = focused {
+          VStack(alignment: .leading, spacing: 12) {
+            HStack {
+              Text("Selected exchange")
+              Spacer()
+              Text(clockText(m.atMs)).monospacedDigit()
+            }
+            .font(.caption.weight(.semibold)).foregroundStyle(Theme.secondary)
+            Text(m.title).font(.title3.bold())
+            if let turn = transcript?.turns.first(where: { $0.id == m.excerpt.turnId }) {
+              Text(
+                turn.speaker == "patient"
+                  ? encounter.step.patientName : encounter.isPreview ? "Sample learner" : "You"
+              ).font(
+                .caption.bold()
+              ).foregroundStyle(Theme.mint)
+              Text(m.excerpt.quote)
+              Divider()
+              Text(m.explanation).font(.callout).foregroundStyle(Theme.secondary)
+            } else {
+              Text("Updating transcript…")
+            }
+          }.panel()
+        }
+      case .transcript: EmptyView()
+      }
+    } else {
+      Text(statusTitle)
+    }
+  }
+  private func objectiveRows(_ review: Assessment, showEvidence: Bool) -> some View {
+    VStack(alignment: .leading, spacing: 12) {
+      ForEach(review.objectives) { row in
+        if row.id != review.objectives.first?.id { Divider() }
+        HStack(alignment: .top, spacing: 12) {
+          Image(
+            systemName: row.status == "demonstrated"
+              ? "checkmark.circle.fill"
+              : row.status == "partly_demonstrated" ? "circle.lefthalf.filled" : "minus.circle"
+          )
+          .foregroundStyle(resultColor(row.status)).accessibilityHidden(true)
+          VStack(alignment: .leading, spacing: 4) {
+            Text(row.label).font(.headline)
+            Text(row.statusLabel).font(.caption.weight(.semibold)).foregroundStyle(
+              resultColor(row.status))
+            if showEvidence {
+              Text(row.explanation).font(.subheadline).foregroundStyle(Theme.secondary)
+              ForEach(Array(row.evidence.enumerated()), id: \.offset) { _, evidence in
+                Button("“" + evidence.quote + "”") {
+                  if let moment = moments.first(where: { $0.excerpt.turnId == evidence.turnId })
+                    ?? moments.first(where: { $0.turnIds.contains(evidence.turnId) })
+                  {
+                    select(moment)
+                    sheet = .timeline
+                  } else {
+                    evidenceTurn = evidence.turnId
+                    sheet = .transcript
+                  }
+                }.font(.footnote).foregroundStyle(Theme.mint).multilineTextAlignment(.leading)
+              }
+            }
+          }
+        }
+      }
+    }.panel()
+  }
+  private func turnView(_ turn: SpokenTurn) -> some View {
+    let patient = turn.speaker == "patient"
+    return VStack(alignment: .leading, spacing: 5) {
+      HStack(alignment: .firstTextBaseline, spacing: 6) {
+        Text(patient ? encounter.step.patientName : encounter.isPreview ? "Sample learner" : "You")
+          .font(.caption.weight(.semibold))
+          .foregroundStyle(patient ? Theme.mint : Theme.secondary)
+        Spacer()
+        Text(clockText(turn.startMs)).monospacedDigit().font(.caption2).foregroundStyle(Theme.muted)
+      }
+      Text(turn.text).font(.callout).fixedSize(horizontal: false, vertical: true)
+      if turn.interrupted || turn.finality != "final" {
+        Text(turn.interrupted ? "Interrupted" : "Provisional").font(.caption).foregroundStyle(
+          Theme.muted)
+      }
+    }.padding(.horizontal, 12).padding(.vertical, 9).frame(maxWidth: .infinity, alignment: .leading)
+      .background(patient ? Theme.surface : Theme.bg, in: RoundedRectangle(cornerRadius: 13))
+      .accessibilityElement(children: .combine)
+  }
+}

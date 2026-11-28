@@ -1,0 +1,26 @@
+# Frontend and backend handoff
+
+Case Studio and the native learner use the HTTPS origin `https://doubleu.team`. Studio needs an educator grant on the selected path and referenced characters. The iPhone accepts a learner grant for that path from **Learn → profile → Learner account**. Its bundled five-patient path is available immediately. Live Learn displays the steps and order the educator actually published.
+
+| Screen | Request and behavior |
+| --- | --- |
+| Studio editor | Read or update `/v2/studio/paths/{path}/draft`. Send the editable document and base revision. Preserve edits on failed saves. The character catalogue under `/v2/studio/characters` supplies versioned assignments. |
+| Studio preview and publish | Read `/preview?draft_revision=N` or POST `{"draft_revision":1}` to `/publications` under the Studio path. A successful publication returns its immutable ID. |
+| Learn and brief | GET `/v2/paths/{path}`, then GET `/v2/paths/{path}/progress?publication_id=P`. Match the ordered step IDs and publication before displaying progress. The path includes learner-safe briefs. An active exam omits its rubric. Reconfirm the brief after a new publication. |
+| Start and join | POST `/v2/attempts` with `path_id`, `step_id`, `expected_publication_id` and an Idempotency-Key. POST `/v2/attempts/{a}/join` for a one-use ticket and relative media path. The backend owns the private provider session. |
+| Call and End | Connect to the returned WSS path using `avelius.media.v2`. The iPhone sends the ticket in the first frame, waits for ready, sends PCM and reads patient audio, captions and interruptions. Confirmed End stops local audio, opens the summary and retries POST `/v2/attempts/{a}/end` with `{"reason":"ended_by_student"}`. |
+| Summary and timeline | GET `/v2/attempts/{a}` and `/v2/attempts/{a}/transcript?revision=N`. Show feedback only when its transcript revision matches. Match evidence to stable turn IDs. Completed exams expose assessment and next-step feedback. |
+| Replay | POST `/v2/attempts/{a}/replays` with the selected `moment_id`, `expected_revision` and a fresh Idempotency-Key. The child has its own summary and links back to its parent. A superseded checkpoint returns 409. |
+| Educator inspection | Read attempts and stats under `/v2/studio/paths/{path}/steps/{step}` with the publication ID. The inspected attempt and evaluated revision must match the learner result. |
+
+The backend owns admission, path and character grants, the publication, voice binding and grading policy. The frontend owns visible-screen polling, the audio route, playout receipts, local End, and the offline preview. The path and review poll once per second while visible and back off during outages. Preview attempts stay local. The issuer sets the lifetime of a production credential from 1 to 60 minutes. Run this on the team's configured issuer machine and enter the result in Learner account.
+
+```sh
+uv run --frozen --project backend/encounters python backend/tools/demo_token.py \
+  --subject ios-test-01 --role learner \
+  --path 00000000-0000-0000-0000-0000000003e8 --minutes 60
+```
+
+The issuer requires its own `DEMO_PRIVATE_KEY`. The device keeps the short-lived bearer in its Keychain. The local release rehearsal uses the disposable fixture issuer and scripted patient. Live sign-off includes publication propagation, a spoken interruption and End on the physical iPhone, followed by a review and replay against the configured provider.
+
+[Versioned request and response examples](../backend/contracts/avelius_contracts/fixtures/v2/path.json) · [HTTP contract and errors](v2-contract.md) · [PCM and receipts](v2-media.md) · [Production release](backend-release.md) · [Presenter walkthrough](../plans_and_specs/FRONTEND_DEMO_SCOPE.md)

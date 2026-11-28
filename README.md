@@ -10,6 +10,10 @@ The integration tests start isolated services. Run the v1 compatibility and publ
 
 [API contracts](docs/README.md) · [Project specifications](plans_and_specs/README.md)
 
+## Demo clients
+
+Case Studio uses an educator grant. The [native iPhone app](ios/README.md) uses a learner grant for the same published path at `https://doubleu.team/v2/`. [Demo rehearsal](plans_and_specs/FRONTEND_DEMO_SCOPE.md) · [Frontend/backend handoff](docs/frontend-backend-handoff.md)
+
 [Production infrastructure setup](docs/first-provisioning.md)
 
 [Production Studio and API release](docs/backend-release.md)

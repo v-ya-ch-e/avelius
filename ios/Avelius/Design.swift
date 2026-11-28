@@ -1,0 +1,214 @@
+import SwiftUI
+
+private struct DesignTokens: Decodable {
+  let color: [String: String]
+  let radius, space: [String: CGFloat]
+}
+enum Theme {
+  private static let tokens: DesignTokens = {
+    guard let url = Bundle.main.url(forResource: "tokens", withExtension: "json"),
+      let data = try? Data(contentsOf: url),
+      let value = try? JSONDecoder().decode(DesignTokens.self, from: data)
+    else {
+      preconditionFailure("Missing shared design tokens")
+    }
+    return value
+  }()
+  static func color(_ key: String) -> Color {
+    let value = UInt32(tokens.color[key]!.dropFirst(), radix: 16)!
+    return Color(
+      red: Double((value >> 16) & 255) / 255, green: Double((value >> 8) & 255) / 255,
+      blue: Double(value & 255) / 255)
+  }
+  static let bg = color("background"), panel = color("panel"), surface = color("surface"),
+    border = color("border"), text = color("text"), secondary = color("secondary"),
+    muted = color("muted"), mint = color("accent"), danger = color("danger")
+  static let sheetTitle = Font.headline.weight(.semibold)
+  static let radius = tokens.radius["panel"]!, inset = tokens.space["large"]!
+}
+struct Artwork: View {
+  let name: String
+  private static let images = NSCache<NSString, UIImage>()
+  private var image: UIImage? {
+    if let existing = Self.images.object(forKey: name as NSString) { return existing }
+    guard
+      let url = Bundle.main.url(forResource: name, withExtension: "png", subdirectory: "assets"),
+      let image = UIImage(contentsOfFile: url.path)
+    else { return nil }
+    Self.images.setObject(image, forKey: name as NSString)
+    return image
+  }
+  var body: some View {
+    if let image {
+      Image(uiImage: image).resizable().scaledToFit().accessibilityHidden(true)
+    } else {
+      Image(systemName: "person.crop.circle.fill").resizable().scaledToFit().foregroundStyle(
+        Theme.muted
+      ).accessibilityHidden(true)
+    }
+  }
+}
+struct Portrait: View {
+  let step: LearningStep
+  var size: CGFloat = 80
+  var body: some View {
+    Artwork(
+      name: ["daniel", "leyla", "mara", "jonas", "eva"].contains(step.portraitKey)
+        ? step.portraitKey : "neutral"
+    ).frame(width: size, height: size).clipShape(Circle())
+  }
+}
+/// Keep the shared controls available on devices running the original iOS 17 target.
+private struct GlassSurface<S: Shape>: ViewModifier {
+  let shape: S
+  let tint: Color?
+  let interactive: Bool
+  @Environment(\.accessibilityReduceTransparency) private var opaque
+  @ViewBuilder func body(content: Content) -> some View {
+    if opaque {
+      content.background(tint ?? Theme.surface, in: shape).background(Theme.surface, in: shape)
+        .overlay { shape.strokeBorderFallback(tint ?? Theme.border) }
+    } else if #available(iOS 26, *) {
+      content.glassEffect(.regular.tint(tint).interactive(interactive), in: shape)
+    } else {
+      content.background(.regularMaterial, in: shape)
+        .background(shape.fill(tint ?? Theme.surface))
+        .overlay { shape.strokeBorderFallback(Theme.border) }
+    }
+  }
+}
+extension Shape {
+  fileprivate func strokeBorderFallback(_ color: Color) -> some View {
+    stroke(color.opacity(0.65), lineWidth: 1).allowsHitTesting(false)
+  }
+}
+extension View {
+  func learnerGlass<S: Shape>(in shape: S, tint: Color? = nil, interactive: Bool = false)
+    -> some View
+  {
+    modifier(GlassSurface(shape: shape, tint: tint, interactive: interactive))
+  }
+  func panel(fill: Color = Theme.panel, inset: CGFloat = 18) -> some View {
+    padding(inset).frame(maxWidth: .infinity, alignment: .leading)
+      .learnerGlass(
+        in: RoundedRectangle(cornerRadius: Theme.radius), tint: fill
+      )
+      .background(fill, in: RoundedRectangle(cornerRadius: Theme.radius))
+      .overlay {
+        RoundedRectangle(cornerRadius: Theme.radius).strokeBorder(
+          Theme.border.opacity(0.8), lineWidth: 1
+        ).allowsHitTesting(false)
+      }
+  }
+}
+
+private struct SheetHeights: PreferenceKey {
+  static let defaultValue: [Int: CGFloat] = [:]
+  static func reduce(value: inout [Int: CGFloat], nextValue: () -> [Int: CGFloat]) {
+    value.merge(nextValue()) { _, new in new }
+  }
+}
+
+/// A single detent follows the intrinsic height. UIKit caps it at the available
+/// screen height, where the middle section can scroll between the pinned controls.
+struct FittedSheet<Header: View, Content: View, Footer: View>: View {
+  @ViewBuilder var header: Header
+  @ViewBuilder var content: Content
+  @ViewBuilder var footer: Footer
+  @State private var height: CGFloat = 320
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      measured(header, slot: 0)
+      ScrollView {
+        measured(content, slot: 1)
+      }.scrollBounceBehavior(.basedOnSize)
+      measured(footer, slot: 2)
+    }
+    .onPreferenceChange(SheetHeights.self) { parts in
+      let next = ceil(parts.values.reduce(0, +))
+      if next > 0 && next != height { height = next }
+    }
+    .presentationDetents([.height(height)])
+    .presentationBackground(Theme.panel)
+    .presentationDragIndicator(.visible)
+  }
+
+  private func measured<V: View>(_ view: V, slot: Int) -> some View {
+    view.frame(maxWidth: .infinity, alignment: .leading)
+      .fixedSize(horizontal: false, vertical: true)
+      .background {
+        GeometryReader { geometry in
+          Color.clear.preference(key: SheetHeights.self, value: [slot: geometry.size.height])
+        }
+      }
+  }
+}
+
+extension FittedSheet where Header == EmptyView, Footer == EmptyView {
+  init(@ViewBuilder content: () -> Content) {
+    self.init(header: { EmptyView() }, content: content, footer: { EmptyView() })
+  }
+}
+struct IconControl: View {
+  let symbol: String
+  let label: String
+  let action: () -> Void
+  var body: some View {
+    Button(action: action) {
+      Image(systemName: symbol).font(.system(size: 17, weight: .semibold))
+        .frame(width: 44, height: 44).contentShape(Circle())
+        .learnerGlass(in: Circle(), interactive: true)
+    }.buttonStyle(.plain).accessibilityLabel(label)
+  }
+}
+struct SheetClose: View {
+  let action: () -> Void
+  var body: some View { IconControl(symbol: "xmark", label: "Close", action: action) }
+}
+struct CompactGlassButton: ButtonStyle {
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label.font(.subheadline.weight(.semibold))
+      .padding(.horizontal, 16).frame(minHeight: 44)
+      .learnerGlass(in: Capsule(), interactive: true)
+      .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
+      .animation(reduceMotion ? nil : .snappy(duration: 0.18), value: configuration.isPressed)
+  }
+}
+struct PathPress: ButtonStyle {
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label.scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
+      .opacity(configuration.isPressed ? 0.85 : 1)
+      .animation(reduceMotion ? nil : .snappy(duration: 0.18), value: configuration.isPressed)
+  }
+}
+struct ActionButton: View {
+  let title: String
+  var icon: String? = nil
+  var primary = true
+  let action: () -> Void
+  @Environment(\.isEnabled) private var enabled
+  var body: some View {
+    Button(action: action) {
+      HStack(spacing: 9) {
+        if let icon { Image(systemName: icon) }
+        Text(title).fontWeight(.semibold)
+      }.frame(maxWidth: .infinity).padding(.vertical, 15).contentShape(Capsule())
+        .learnerGlass(
+          in: Capsule(), tint: primary ? Theme.color("primary").opacity(0.82) : nil,
+          interactive: true)
+    }.buttonStyle(.plain).foregroundStyle(Theme.text).opacity(enabled ? 1 : 0.48)
+  }
+}
+struct Problem: View {
+  let text: String
+  var body: some View {
+    if !text.isEmpty {
+      Text(text).font(.callout).foregroundStyle(Theme.secondary).frame(
+        maxWidth: .infinity, alignment: .leading
+      ).accessibilityLabel("Notice. " + text)
+    }
+  }
+}
