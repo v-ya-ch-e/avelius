@@ -90,6 +90,7 @@ for _ in range(2):
 def test_second_assignment_exam_preview_and_replay(path_client):
     p, s = path_client, path_client.stack
     draft, initial_pub = p.publish()
+    assert p.call(p.start(0, initial_pub), 3)["review"]["score_percent"] >= 50
     first = p.start(1, initial_pub)
     assert first["patient_name"] == "Leyla Demir"
     first_review = p.call(first, 2)["review"]
@@ -107,6 +108,7 @@ def test_second_assignment_exam_preview_and_replay(path_client):
     private_free(preview)
     assert "objectives" not in preview["steps"][-1]
     _, pub = p.publish()
+    assert p.call(p.start(0, pub), 3)["review"]["score_percent"] >= 50
     attempt = p.start(1, pub)
     assert attempt["patient_name"] == preview["steps"][0]["patient_name"]
     actor = s.c("GET", p.base + f"/steps/{STEPS[1]}/assignment", auth=p.teacher,
