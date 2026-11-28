@@ -13,3 +13,13 @@ Start and seed the local services using the [backend setup and test commands](ba
 [Production infrastructure setup](docs/first-provisioning.md)
 
 [Connect a frontend to the HTTPS API](docs/backend-release.md)
+
+[Case Studio](frontend-case-studio/README.md) uses the Node version pinned in its package. From the repository root:
+
+```sh
+cd frontend-case-studio
+npm ci
+npm run dev
+```
+
+Run `npm run lint`, `npm run typecheck`, `npm run test:unit` and `npm run build` in that directory. Install Chromium with `npx playwright install chromium --only-shell`, then run `npm run test:e2e` against the exported site.
