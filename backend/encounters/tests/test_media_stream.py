@@ -39,9 +39,9 @@ def test_fixture_stream_only_exposes_heard_words_and_has_no_grader_on_audio_path
         target = UUID(expected["turn_id"])
         await stream.client(Receipt(type="cutoff", turn_id=target, samples=20))
         await stream.client(Receipt(type="played", turn_id=target, samples=expected["samples"]))
-        assert observations[-1][-1]["delivery"] == "partial"
-        assert observations[-1][-1]["text"] == ""
-        assert observations[-1][-1]["verified_prefix_chars"] == 0
+        assert observations[-1][3]["delivery"] == "partial"
+        assert observations[-1][3]["text"] == ""
+        assert observations[-1][3]["verified_prefix_chars"] == 0
         for value in ["I missed three doses this past week.", "hidden-marker", "session.update"]:
             assert value not in json.dumps([frames, observations])
         with pytest.raises(MediaFault):

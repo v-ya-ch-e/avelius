@@ -50,7 +50,7 @@ def session_settings(card, model):
                       "output": {"format": fmt, "voice": card["voice"]}}}
 
 
-async def configure(peer, card, model, history=()):
+async def configure(peer, card, model, history=(), *, replay=False):
     """Wait for the private acknowledgement before sending any microphone samples."""
     async with asyncio.timeout(5):
         created = await peer.receive()
@@ -69,7 +69,8 @@ async def configure(peer, card, model, history=()):
             await peer.send({"type": "conversation.item.create", "item": {
                 "type": "message", "role": "user" if learner else "assistant",
                 "content": [{"type": "input_text" if learner else "output_text", "text": turn["text"]}]}})
-        await peer.send({"type": "response.create"})
+        if not replay:
+            await peer.send({"type": "response.create"})
         return session_id
 
 
@@ -115,5 +116,8 @@ async def open_peer(binding):
         yield FixturePeer(binding), "fixture"
     else:
         model = os.environ["OPENAI_REALTIME_MODEL"]
+        version = os.environ.get("AVELIUS_PROVIDER_CONFIG_VERSION")
+        if version != "realtime-en-v1/" + model or binding.provider_config_version != version:
+            raise MediaFault("Pinned voice configuration unavailable")
         async with open_realtime(os.environ["OPENAI_REALTIME_API_KEY"], model, binding.attempt_id) as peer:
             yield peer, model
