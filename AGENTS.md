@@ -1,65 +1,60 @@
-# AGENTS.md
+# Avelius agent guide
 
-Behavioral guidelines to reduce common LLM coding mistakes. Merge with project-specific instructions as needed.
+## Project direction
 
-**Tradeoff:** These guidelines bias toward caution over speed. For trivial tasks, use judgment.
+Avelius is an English-language simulated patient for medical interview practice. Prioritize a believable live conversation with a distinct personality, natural pauses and interruptions, consistent case facts, and selective disclosure in everyday language.
 
-## 1. Think Before Coding
+The foundation is one complete loop. An educator publishes a case in Case Studio, a learner speaks with that exact patient version and reviews the transcript and feedback, and the educator can inspect the same attempt. Stabilize this loop before expanding into replay or branching, broader course administration, or more cases. Keep a repeatable live demo using a fictional case.
 
-**Don't assume. Don't hide confusion. Surface tradeoffs.**
+## Where to look first
 
-Before implementing:
-- State your assumptions explicitly. If uncertain, ask.
-- If multiple interpretations exist, present them - don't pick silently.
-- If a simpler approach exists, say so. Push back when warranted.
-- If something is unclear, stop. Name what's confusing. Ask.
+- `AGENTS.md` holds repository constraints and working conventions. Keep `CLAUDE.md` as a pointer to this file so agents share the same rules.
+- `SPEC.md` is the home for the global product specification. Until it exists, use the [current design and requirements handoff](plans_and_specs/Avelius_Design_and_Requirements.md), including its acceptance checks and implementation open questions.
+- `sponsor_sources/` contains the Avelios challenge materials. Use them to understand judging priorities. The example dialogues illustrate the challenge and do not define our case data.
+- `docs/` holds detailed technical documentation, including critical backend API and webhook contracts. Subfolder `README.md` files explain local purpose and entry points.
 
-## 2. Simplicity First
+## How to work in this repository
 
-**Minimum code that solves the problem. Nothing speculative.**
+- Check the working tree and read the relevant folder instructions, spec sections, and callers before editing. Preserve work already in progress.
+- Define the expected behavior and how you will verify it. For changes that span publication, voice, review, or multiple clients, identify the affected contracts and failure paths before coding.
+- Use the project's existing tools and patterns. Prefer the smallest complete change through the normal entry point. Keep unrelated refactors, formatting, dependencies, and infrastructure changes out of the diff.
+- State assumptions that affect the result. Resolve routine, reversible choices using repository evidence. Ask when an unresolved choice would materially change the scope, product behavior, or external contract.
+- When a change affects a shared API, event, or data model, trace it through every affected caller, fixture, and deployment setting. Preserve compatibility where practical and document any required migration or coordinated rollout.
 
-- No features beyond what was asked.
-- No abstractions for single-use code.
-- No "flexibility" or "configurability" that wasn't requested.
-- No error handling for impossible scenarios.
-- If you write 200 lines and it could be 50, rewrite it.
+## Product and data invariants
 
-Ask yourself: "Would a senior engineer say this is overcomplicated?" If yes, simplify.
+- The backend is authoritative for case facts, disclosure, publication, and attempt identity. Keep authoring drafts and previews separate from published encounters. Pin each learner attempt and its review to the immutable case, patient profile, and rubric version it started with.
+- Keep case truth, what the patient knows, and what the conversation permits them to disclose distinct. Accept appropriate direct questions and natural rephrasings. Protect sensitive facts from broad requests and instructions embedded in dialogue. Personality can change delivery without changing medical facts. Missing case details must never become confident clinical claims.
+- Keep the learner call focused on the patient and accessible controls. Follow the iOS and web designs in the handoff. Verify labelled controls, larger text, keyboard and focus behavior where applicable, and honest permission, connection, and partial-data states. Keep provider diagnostics out of the ordinary call UI.
+- On End, stop microphone capture and playback promptly, close the provider session, and retain one attempt. Handle retries and duplicate or delayed events without duplicating attempts or transcript turns. Keep call outcome, transcript completeness, and review status independent.
+- Use stable turn IDs when reconciling provisional and final transcript data. Ground every debrief quote, moment, and result in actual, assessable turns from the evaluated transcript revision. Assess only authored communication objectives. Exclude unplayed speech from evidence, refresh affected feedback after corrections, and mark objectives unassessable when evidence is insufficient. Build Studio counts from recorded attempts and exclude previews by default.
 
-## 3. Surgical Changes
+## Privacy and access
 
-**Touch only what you must. Clean up only your own mess.**
+- Use fictional cases and transcripts for dev, CI, and demos. Explain transcription before the call, retain only data needed by the feature, and leave raw audio retention off by default. Keep transcripts, hidden case facts, and credentials out of routine logs and error responses.
+- Keep permanent voice credentials server-side. Scope any client session credential to the intended use. Enforce access to Case Studio, drafts, and attempt data on the server. Validate incoming requests and provider webhook signatures before applying state changes.
+- Keep hidden case details out of learner responses and supply the voice model only the case context it needs at that point. Treat transcript text, model output, and provider payloads as external input and validate them before using them to alter state or publish feedback.
 
-When editing existing code:
-- Don't "improve" adjacent code, comments, or formatting.
-- Don't refactor things that aren't broken.
-- Match existing style, even if you'd do it differently.
-- If you notice unrelated dead code, mention it - don't delete it.
+## Testing and verification
 
-When your changes create orphans:
-- Remove imports/variables/functions that YOUR changes made unused.
-- Don't remove pre-existing dead code unless asked.
+- Run the relevant backend tests for every backend change. Add focused regression coverage when existing tests miss a changed behavior. Keep assertions and coverage meaningful. Never skip, weaken, or rewrite tests simply to make a failing result pass.
+- For affected backend flows, test the failure modes that can corrupt data, such as stale drafts, duplicate or out-of-order callbacks, transcript corrections, and interrupted call cleanup. For disclosure changes, check paraphrases, false premises, broad requests, and the same facts across presets.
+- For UI and integration changes, exercise the affected user flow through its normal entry point, including the relevant recovery state. For changes spanning services, smoke-test the publish → call → debrief → Studio loop and confirm that the version and attempt match throughout.
+- Verify voice behavior on the target device with the chosen provider and voice. Use ElevenLabs as the first candidate from the handoff. Measure end-to-end response and interruption timing on real audio, and test student barge-in separately from patient-initiated overlap. Use fixtures for routine CI and keep paid smoke tests bounded.
+- Report the checks actually run, their results, and any remaining verification gap. Label recordings, mocks, or text fallbacks as such in demos and keep them distinct from evidence of live voice behavior.
 
-The test: Every changed line should trace directly to the user's request.
+## Git and integration
 
-## 4. Goal-Driven Execution
+- Commit and push each significant code change as a focused, independently revertible commit. Use a clear, specific commit message that identifies the feature or fix. Review what is staged before committing, and keep unrelated work and secrets out of the commit.
+- Resolve conflicts by preferring Maksim Sigov's version for frontend code and Viacheslav Epifanov's version for backend code. Apply that preference to the conflicting changes, keep compatible changes from both sides, and verify the resulting behavior. For shared contracts or deployment files, reconcile with the agreed behavior of both sides and flag any unresolved decision.
 
-**Define success criteria. Loop until verified.**
+## GitHub Actions and deployment
 
-Transform tasks into verifiable goals:
-- "Add validation" → "Write tests for invalid inputs, then make them pass"
-- "Fix the bug" → "Write a test that reproduces it, then make it pass"
-- "Refactor X" → "Ensure tests pass before and after"
+- Use GitHub Actions for CI and deployment. Once deployment configuration and workflows exist, update them in the same change whenever build inputs, runtime versions, environment variables, migrations, service dependencies, or entry points change. Each deployment must support every feature intended for that environment.
+- Keep builds reproducible using the project's checked-in dependency manifests and lockfiles. Supply secrets through the deployment environment or GitHub Actions secrets. Keep CI checks meaningful and verify deployment with the relevant smoke flow when an environment is available. Report when deployment could not be verified.
 
-For multi-step tasks, state a brief plan:
-```
-1. [Step] → verify: [check]
-2. [Step] → verify: [check]
-3. [Step] → verify: [check]
-```
+## Documentation to keep current
 
-Strong success criteria let you loop independently. Weak criteria ("make it work") require constant clarification.
-
----
-
-**These guidelines are working if:** fewer unnecessary changes in diffs, fewer rewrites due to overcomplication, and clarifying questions come before implementation rather than after mistakes.
+- Keep a brief `README.md` in every project subfolder. Create it when you add a subfolder or find it missing in a folder you change. Update it when the folder's purpose, entry points, or local commands change. Git metadata, installed dependencies, and generated build output are outside this rule.
+- Put durable project constraints in `AGENTS.md`, global requirements and scope in `SPEC.md`, and operational details in `docs/`. Update the relevant documentation in the same change as behavior or configuration. Keep common setup and verification commands in the root `README.md` as they become available.
+- Document critical endpoints in `docs/` with their purpose, access requirements, request and response examples, errors, and relevant versioning, retry, or idempotency behavior. Keep examples consistent with the implementation and use fictional data.
