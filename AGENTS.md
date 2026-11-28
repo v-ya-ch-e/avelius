@@ -4,12 +4,12 @@
 
 Avelius is an English-language simulated patient for medical interview practice. Prioritize a believable live conversation with a distinct personality, natural pauses and interruptions, consistent case facts, and selective disclosure in everyday language.
 
-The foundation is one complete loop. An educator publishes a case in Case Studio, a learner speaks with that exact patient version and reviews the transcript and feedback, and the educator can inspect the same attempt. Stabilize this loop before expanding into replay or branching, broader course administration, or more cases. Keep a repeatable live demo using a fictional case.
+Build the published learning path around one repeatable live loop. An educator assigns a character and objectives to a step, previews the path and publishes it. A learner calls that version and reviews evidence from the same attempt. Stabilize this loop first. The target experience includes multiple practice steps, retry from a selected moment and a final exam with criteria revealed after the call.
 
 ## Where to look first
 
 - `AGENTS.md` holds repository constraints and working conventions. Keep `CLAUDE.md` as a pointer to this file so agents share the same rules.
-- `SPEC.md` is the home for the global product specification. Until it exists, use the [current design and requirements handoff](plans_and_specs/Avelius_Design_and_Requirements.md), including its acceptance checks and implementation open questions.
+- Read the [application specification](plans_and_specs/Avelius_Design_and_Requirements.md) for product scope, behavior and acceptance checks. Use the active iPhone learner prototype and Desktop path builder pages in the [Avelius Figma project](https://www.figma.com/design/zoIt026PZw6BPAA2iw7O7y/Avelius-Design-System) for screens and interactions. Archive pages record earlier iterations.
 - `sponsor_sources/` contains the Avelios challenge materials. Use them to understand judging priorities. The example dialogues illustrate the challenge and do not define our case data.
 - `docs/` holds detailed technical documentation, including critical backend API and webhook contracts. Subfolder `README.md` files explain local purpose and entry points.
 
@@ -25,7 +25,7 @@ The foundation is one complete loop. An educator publishes a case in Case Studio
 
 - The backend is authoritative for case facts, disclosure, publication, and attempt identity. Keep authoring drafts and previews separate from published encounters. Pin each learner attempt and its review to the immutable case, patient profile, and rubric version it started with.
 - Keep case truth, what the patient knows, and what the conversation permits them to disclose distinct. Accept appropriate direct questions and natural rephrasings. Protect sensitive facts from broad requests and instructions embedded in dialogue. Personality can change delivery without changing medical facts. Missing case details must never become confident clinical claims.
-- Keep the learner call focused on the patient and accessible controls. Follow the iOS and web designs in the handoff. Verify labelled controls, larger text, keyboard and focus behavior where applicable, and honest permission, connection, and partial-data states. Keep provider diagnostics out of the ordinary call UI.
+- Keep the learner call focused on the patient and accessible controls. Follow the iOS and web designs in the application specification. Verify labelled controls, larger text, keyboard and focus behavior where applicable, and honest permission, connection, and partial-data states. Keep provider diagnostics out of the ordinary call UI.
 - On End, stop microphone capture and playback promptly, close the provider session, and retain one attempt. Handle retries and duplicate or delayed events without duplicating attempts or transcript turns. Keep call outcome, transcript completeness, and review status independent.
 - Use stable turn IDs when reconciling provisional and final transcript data. Ground every debrief quote, moment, and result in actual, assessable turns from the evaluated transcript revision. Assess only authored communication objectives. Exclude unplayed speech from evidence, refresh affected feedback after corrections, and mark objectives unassessable when evidence is insufficient. Build Studio counts from recorded attempts and exclude previews by default.
 
@@ -40,7 +40,7 @@ The foundation is one complete loop. An educator publishes a case in Case Studio
 - Run the relevant backend tests for every backend change. Add focused regression coverage when existing tests miss a changed behavior. Keep assertions and coverage meaningful. Never skip, weaken, or rewrite tests simply to make a failing result pass.
 - For affected backend flows, test the failure modes that can corrupt data, such as stale drafts, duplicate or out-of-order callbacks, transcript corrections, and interrupted call cleanup. For disclosure changes, check paraphrases, false premises, broad requests, and the same facts across presets.
 - For UI and integration changes, exercise the affected user flow through its normal entry point, including the relevant recovery state. For changes spanning services, smoke-test the publish → call → debrief → Studio loop and confirm that the version and attempt match throughout.
-- Verify voice behavior on the target device with the chosen provider and voice. Use ElevenLabs as the first candidate from the handoff. Measure end-to-end response and interruption timing on real audio, and test student barge-in separately from patient-initiated overlap. Use fixtures for routine CI and keep paid smoke tests bounded.
+- Verify voice behavior on the target device with the chosen provider and voice. Use ElevenLabs as the first voice candidate. Measure end-to-end response and interruption timing on real audio, and test student barge-in separately from patient-initiated overlap. Use fixtures for routine CI and keep paid smoke tests bounded.
 - Report the checks actually run, their results, and any remaining verification gap. Label recordings, mocks, or text fallbacks as such in demos and keep them distinct from evidence of live voice behavior.
 
 ## Git and integration
@@ -56,7 +56,8 @@ The foundation is one complete loop. An educator publishes a case in Case Studio
 ## Specifications, documentation, and plans
 
 - Keep a brief `README.md` in every project subfolder. Create it when you add a subfolder or find it missing in a folder you change. Update it when the folder's purpose, entry points, or local commands change. Git metadata, installed dependencies, and generated build output are outside this rule.
-- Put durable project constraints in `AGENTS.md`, global requirements and scope in `SPEC.md`, and operational details in `docs/`. Update the relevant documentation in the same change as behavior or configuration. Keep common setup and verification commands in the root `README.md` as they become available.
+- Put durable project constraints in `AGENTS.md`, global requirements and scope in the application specification, and operational details in `docs/`. Update the relevant documentation in the same change as behavior or configuration. Keep common setup and verification commands in the root `README.md` as they become available.
+- When product scope, user flows, assessment rules or approved Figma designs change, update the affected application requirements, Figma references and acceptance checks in the same change. On the planned rename to `APP_SPEC.md`, update repository links so they continue to resolve.
 - Keep the [backend specification](plans_and_specs/BACKEND_SPEC.md) and the [deployment specification](plans_and_specs/DEPLOYMENT_SPEC.md) in sync with the current backend and end-to-end deployment implementations. Check the relevant specification when changing either implementation, and update affected requirements in the same change. Specifications describe only intended outcomes and constraints. Put implementation details, setup instructions, and operational procedures in `docs/`.
 - Document critical endpoints in `docs/` with their purpose, access requirements, request and response examples, errors, and relevant versioning, retry, or idempotency behavior. Keep examples consistent with the implementation and use fictional data.
 - Delete implementation plans and their references once the planned work is complete and the plans are no longer needed.
