@@ -1,0 +1,71 @@
+x-service-auth: &service-auth
+  ADAPTER_MODE: fixture
+  LOCAL_HTTP: "1"
+  SERVICE_TOKEN: fixture-service-aaaaaaaaaaaaaaaaaaaaaaaa
+x-encounters: &encounters
+  <<: *service-auth
+  DATABASE_URL: postgresql+psycopg://encounters:encounters_local@postgres/avelius
+  CASES_URL: http://cases:8000
+  ADAPTER_TOKEN: fixture-adapter-aaaaaaaaaaaaaaaaaaaaaaaa
+  WEBHOOK_SECRET: fixture-webhook-aaaaaaaaaaaaaaaaaaaaaaaa
+  JOIN_ENCRYPTION_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+x-ready: &ready
+  test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+  interval: 2s
+  timeout: 4s
+  retries: 20
+services:
+  postgres:
+    image: postgres:17.12@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
+    command: [postgres, -c, log_min_error_statement=panic, -c, log_parameter_max_length_on_error=0]
+    environment:
+      POSTGRES_DB: avelius
+      POSTGRES_PASSWORD: disposable-release-fixture
+    volumes:
+      - fixture_database:/var/lib/postgresql/data
+      - ${FIXTURE_INIT_SQL:?}:/docker-entrypoint-initdb.d/10-roles.sql:ro
+    healthcheck:
+      test: [CMD, pg_isready, -U, postgres, -d, avelius]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+  cases:
+    image: ${CASES_IMAGE:?}
+    pull_policy: never
+    environment:
+      <<: *service-auth
+      DATABASE_URL: postgresql+psycopg://cases:cases_local@postgres/avelius
+    healthcheck: *ready
+  encounters:
+    image: ${ENCOUNTERS_IMAGE:?}
+    pull_policy: never
+    command: [uvicorn, app.main:app, --host, "0.0.0.0", --port, "8000", --ws, websockets, --ws-max-size, "8192", --ws-max-queue, "8", --no-access-log]
+    environment:
+      <<: *encounters
+      AVELIUS_V2_ADMISSIONS: "1"
+      AVELIUS_VOICE_MODE: fixture
+    healthcheck: *ready
+  worker:
+    image: ${ENCOUNTERS_IMAGE:?}
+    pull_policy: never
+    environment:
+      <<: *encounters
+      AVELIUS_REVIEW_MODE: fixture
+    command: [python, -m, app.worker]
+    healthcheck:
+      test: [CMD, python, -m, app.worker, --check]
+      interval: 2s
+      timeout: 4s
+      retries: 20
+  proof:
+    image: ${ENCOUNTERS_IMAGE:?}
+    profiles: [proof]
+    pull_policy: never
+    command: [python, /fixture/release_smoke.py]
+    volumes:
+      - ${FIXTURE_SMOKE_PY:?}:/fixture/release_smoke.py:ro
+networks:
+  default:
+    internal: true
+volumes:
+  fixture_database:
