@@ -234,7 +234,12 @@ def test_next_step_requires_passing_current_review(path_call):
     def start_next():
         return client.post("/v2/attempts", headers=headers | {"Idempotency-Key": str(uuid4())},
                            json=body | {"step_id": next_step})
+    def detail():
+        response = client.get(f"/v2/attempts/{first}", headers=headers)
+        assert response.status_code == 200
+        return response.json()
     assert start_next().json()["error"]["code"] == "step_locked"
+    assert detail()["passed"] is None
     with transaction() as session:
         attempt = session.get(PathAttempt, first)
         attempt.phase, attempt.outcome = "ended", "ended_by_student"
@@ -243,11 +248,15 @@ def test_next_step_requires_passing_current_review(path_call):
         content = example_v2("review") | {"score_percent": 49}
         session.add(PathReview(attempt_id=first, revision=1, content=content))
     assert start_next().status_code == 409
+    assert detail()["passed"] is False
     with transaction() as session:
         result = session.get(PathReview, (first, 1))
         result.content = result.content | {"score_percent": 50}
     admitted = start_next()
     assert admitted.status_code == 201, admitted.text
+    assert detail()["passed"] is True
     with transaction() as session:
         session.get(PathAttempt, first).transcript_revision = 2
     assert start_next().json()["error"]["code"] == "step_locked"
+    corrected = detail()
+    assert corrected["review"] is None and corrected["passed"] is None

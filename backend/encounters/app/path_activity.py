@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select, text, tuple_
 
 from . import cases_client
-from .attempts_v2 import current_review, get_attempt, not_found, passed_steps, project
+from .attempts_v2 import assessment_detail, get_attempt, not_found, passed_steps, project, step_eligibility
 from .db import transaction
 from .models_v2 import PathAttempt, TranscriptSnapshot
 from .stream_evidence import disclosures
@@ -43,15 +43,12 @@ def progress(path_id: UUID, publication_id: UUID, claims: Claims = Depends(learn
             PROGRESS, {"path": path_id, "pub": publication_id, "sub": claims.sub}
         ).mappings()}
     steps = []
-    unlocked = True
-    for step in path.steps:
-        activity = groups.get(step.step_id) or {
-            "step_id": step.step_id, "started": 0, "ended": 0, "interrupted": 0, "failed_to_start": 0,
+    for step_id, completed, can_start in step_eligibility(path.steps, passed):
+        activity = groups.get(step_id) or {
+            "step_id": step_id, "started": 0, "ended": 0, "interrupted": 0, "failed_to_start": 0,
             "latest_attempt_id": None, "in_progress_attempt_id": None, "latest_finished_attempt_id": None,
         }
-        completed = step.step_id in passed
-        steps.append(v2.StepActivity(**activity, completed=completed, can_start=unlocked))
-        unlocked = unlocked and completed
+        steps.append(v2.StepActivity(**activity, completed=completed, can_start=can_start))
     return v2.Progress(path_id=path_id, publication_id=publication_id, steps=steps)
 
 
@@ -103,7 +100,8 @@ def inspect_attempt(path_id: UUID, step_id: UUID, publication_id: UUID, attempt_
         pin = v2.EducatorPin.model_validate({name: attempt.pin[name] for name in v2.EducatorPin.model_fields})
         snapshot = session.get(TranscriptSnapshot, (attempt.id, attempt.transcript_revision))
         findings = disclosures(attempt.pin, snapshot.turns) if snapshot else []
-        return v2.StudioDetail(attempt=project(attempt), review=current_review(session, attempt),
+        detail = assessment_detail(session, attempt)
+        return v2.StudioDetail(attempt=detail.attempt, review=detail.review, passed=detail.passed,
                                pin=pin, disclosures=findings)
 
 

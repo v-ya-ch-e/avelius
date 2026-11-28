@@ -760,6 +760,7 @@
       "review_reason": null
     },
     "review": null,
+    "passed": null,
     "pin": {
       "path_id": "00000000-0000-0000-0000-0000000003e8",
       "step_id": "00000000-0000-0000-0000-0000000003e9",

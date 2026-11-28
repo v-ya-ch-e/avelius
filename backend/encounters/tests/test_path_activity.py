@@ -90,6 +90,7 @@ def test_publication_scoped_progress_studio_and_current_revision(monkeypatch):
             detail = v2.StudioDetail.model_validate(response.json())
             assert detail.pin.case_id == v2.Bundle.model_validate(pin).case_id
             assert detail.review.transcript_revision == detail.attempt.transcript_revision == 1
+            assert detail.passed is True
             assert client.get(read_url, params=page_params, headers=learner).status_code == 403
             assert "pin" not in client.get(f"/v2/attempts/{parent}", headers=learner).json()
             with transaction() as session:

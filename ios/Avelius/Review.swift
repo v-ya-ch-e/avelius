@@ -8,11 +8,13 @@ struct CurrentReview {
   var attempt: Attempt?
   var review: Assessment?
   var transcript: Transcript?
+  var passed: Bool?
   mutating func apply(_ detail: AttemptDetail) {
     let revision = detail.attempt.transcriptRevision
     if transcript?.revision != revision { transcript = nil }
     attempt = detail.attempt
     review = detail.review?.transcriptRevision == revision ? detail.review : nil
+    passed = review == nil ? nil : detail.passed
   }
 }
 struct ReviewView: View {
@@ -89,6 +91,7 @@ struct ReviewView: View {
       } catch {
         if (error as? ClientError)?.status == 409 {
           current.review = nil
+          current.passed = nil
           selected = nil
         }
         throw error
@@ -162,7 +165,7 @@ struct ReviewView: View {
             session.start(
               encounter.step, parent: original, moment: moment, revision: encounter.parentRevision, replayCue: encounter.replayCue)
           }.disabled(session.busy)
-        } else if !preparing && (!encounter.step.isExam || review?.rating?.percent ?? 0 < 50)
+        } else if !preparing && (!encounter.step.isExam || current.passed == false || review?.rating == nil)
           && (!encounter.isPreview || session.showingPreview),
           let currentStep = session.path?.steps.first(where: {
             $0.id == encounter.step.id && $0.canStart
@@ -370,9 +373,9 @@ struct ReviewView: View {
         ).foregroundStyle(Theme.secondary)
       }
       ratingScores(result)
-      if !encounter.isReplay, let rating = result.rating {
-        Label(rating.percent >= 50 && attempt?.outcome == "ended_by_student" ? "Passed" : "50% to pass",
-              systemImage: rating.percent >= 50 && attempt?.outcome == "ended_by_student" ? "checkmark.circle.fill" : "flag")
+      if let passed = current.passed {
+        Label(passed ? "Passed" : "Not passed",
+              systemImage: passed ? "checkmark.circle.fill" : "flag")
           .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.secondary)
       }
       let count = result.objectives.filter { $0.status == "demonstrated" }.count

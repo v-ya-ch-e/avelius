@@ -1,10 +1,9 @@
 import AVFoundation
 import Accelerate
 import Combine
-import ElevenLabs
 
-/// The SDK supplies decoded patient output on its serial remote audio callback.
-final class PatientAudioMeter: ConversationAudioObserver, @unchecked Sendable {
+/// Measures decoded patient output on the serial playback callback.
+final class PatientAudioMeter: @unchecked Sendable {
   var report: (@Sendable (Float, TimeInterval) -> Void)?
   private var squares: Float = 0
   private var samples = 0

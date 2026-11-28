@@ -48,7 +48,7 @@ import Foundation
   private var configurationObserver: NSObjectProtocol?
   private var interruptionObserver: NSObjectProtocol?
 
-  init(output: PatientOutput, origin: URL = URL(string: "wss://doubleu.team")!) {
+  init(output: PatientOutput, origin: URL = URL(string: "wss://\(API.host)")!) {
     self.origin = origin
     self.output = output
     meter.report = { [weak self] db, time in
@@ -60,9 +60,9 @@ import Foundation
   }
 
   func connect(_ join: JoinCredential, attempt: String) async throws {
-    guard let ticket = join.ticket, let path = join.mediaPath,
-      UUID(uuidString: attempt) != nil, path == "/v2/attempts/" + attempt + "/media",
-      let url = URL(string: path, relativeTo: origin)?.absoluteURL
+    guard join.transport == "avelius.media.v2", !join.ticket.isEmpty,
+      UUID(uuidString: attempt) != nil, join.mediaPath == "/v2/attempts/" + attempt + "/media",
+      let url = URL(string: join.mediaPath, relativeTo: origin)?.absoluteURL
     else {
       throw ClientError(message: "The voice admission is invalid.")
     }
@@ -78,7 +78,7 @@ import Foundation
     }
     defer { admissionTimeout.cancel() }
     do {
-      try await ws.send(.string(try Self.json(["type": "admit", "ticket": ticket])))
+      try await ws.send(.string(try Self.json(["type": "admit", "ticket": join.ticket])))
       let ready = try await Self.message(ws)
       try Task.checkCancellation()
       guard ready["type"] as? String == "ready", socket === ws else {

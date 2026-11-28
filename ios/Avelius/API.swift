@@ -98,19 +98,20 @@ struct PublishedPath: Decodable {
 struct PublishedProgress: Decodable {
   struct Activity: Decodable {
     let stepId: String
-    let completed, canStart: Bool?
+    let completed, canStart: Bool
     let latestFinishedAttemptId: String?
   }
   let pathId, publicationId: String
   let steps: [Activity]
 }
 struct API {
-  static let baseURL = URL(string: "https://doubleu.team/v1/")!
+  static let host = "doubleu.team"
+  private static let baseURL = URL(string: "https://\(host)/v2/")!
   let access: LearnerAccess?
   var storageScope: String {
-    guard let access else { return "doubleu.team.v1.demo" }
+    guard let access else { return Self.host + ".v1.demo" } // Preserve existing offline timeline preferences.
     let identity = Data((access.subject + "/" + access.pathID).utf8)
-    return "doubleu.team.v2."
+    return Self.host + ".v2."
       + SHA256.hash(data: identity).map { String(format: "%02x", $0) }.joined()
   }
   private static let transport = URLSession(
@@ -122,7 +123,7 @@ struct API {
   }
   func withAccess(_ access: LearnerAccess?) -> API { API(session: session, access: access) }
   func learningPath() async throws -> LearningPath? {
-    guard let access else { return try await fetch("learn/path", PathResponse.self).path }
+    guard let access else { return nil }
     let route = "paths/" + access.pathID
     let path: PublishedPath
     do { path = try await fetch(route, PublishedPath.self) }
@@ -136,20 +137,16 @@ struct API {
     else {
       throw ClientError(message: "The published path changed. Refreshing progress.")
     }
-    var previousPassed = true
     let steps = zip(path.steps, progress.steps).map { step, activity in
-      let complete = activity.completed == true
-      let unlocked = activity.canStart ?? previousPassed
-      previousPassed = previousPassed && complete
       let portrait = step.portraitKey.components(separatedBy: "-v").first ?? step.portraitKey
       return LearningStep(
         id: step.stepId, kind: step.mode, title: step.title, topic: step.topic ?? step.title,
         patientName: step.patientName, portraitKey: portrait,
         brief: [step.situation, step.task].compactMap { $0 }.joined(separator: "\n\n"),
-        status: complete ? "completed" : unlocked ? "current" : "locked", ageYears: nil,
+        status: activity.completed ? "completed" : activity.canStart ? "current" : "locked", ageYears: nil,
         estimatedMinutes: step.estimatedMinutes,
         objectives: step.mode == "exam" ? [] : step.objectives ?? [],
-        canStart: unlocked, latestAttemptId: activity.latestFinishedAttemptId, briefPresentation: nil,
+        canStart: activity.canStart, latestAttemptId: activity.latestFinishedAttemptId, briefPresentation: nil,
         clinicalArea: step.clinicalArea)
     }
     return LearningPath(versionId: publication, title: path.title, steps: steps)
@@ -168,7 +165,8 @@ struct API {
   @discardableResult func data(
     _ route: String, method: String = "GET", body: [String: Any]? = nil, key: String? = nil
   ) async throws -> Data {
-    let base = access == nil ? Self.baseURL : URL(string: "https://doubleu.team/v2/")!
+    guard let access else { throw ClientError(message: "Connect your learner account first.") }
+    let base = Self.baseURL
     guard let url = URL(string: route, relativeTo: base)?.absoluteURL, url.scheme == base.scheme,
       url.host == base.host, url.port == base.port, url.user == nil, url.password == nil,
       url.path.hasPrefix(base.path)
@@ -178,9 +176,7 @@ struct API {
     var request = URLRequest(
       url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 12)
     request.httpMethod = method
-    if let access {
-      request.setValue("Bearer " + access.token, forHTTPHeaderField: "Authorization")
-    }
+    request.setValue("Bearer " + access.token, forHTTPHeaderField: "Authorization")
     request.setValue(key, forHTTPHeaderField: "Idempotency-Key")
     if let body {
       request.setValue("application/json", forHTTPHeaderField: "Content-Type")

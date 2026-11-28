@@ -135,7 +135,7 @@ struct CallView: View {
               if encounter.isPreview {
                 sampleMuted.toggle()
               } else {
-                Task { await voice.toggleMute() }
+                voice.toggleMute()
               }
             }
             control(
@@ -149,8 +149,8 @@ struct CallView: View {
         }.padding(.horizontal, 8).padding(.bottom, 36)
       }
     }.padding(.horizontal, Theme.inset).padding(.top, 6)
-      .onChange(of: voice.started) { _, _ in voice.setNoise(noise) }.onChange(of: noise) {
-        _, value in voice.setNoise(value)
+      .onChange(of: noise, initial: true) { _, value in
+        if !encounter.isPreview { voice.setNoise(value) }
       }
       .animation(
         reduceMotion ? nil : .smooth(duration: 0.22), value: encounter.previewRun?.offsets.count

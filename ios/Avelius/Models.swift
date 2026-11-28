@@ -48,7 +48,6 @@ struct LearningStep: Codable, Identifiable, Equatable {
   var clinicalArea: String? = nil
   var isExam: Bool { kind == "exam" }
 }
-struct PathResponse: Decodable { let path: LearningPath? }
 struct Attempt: Decodable, Identifiable {
   let id, patientName, phase, transcriptStatus, reviewStatus: String
   let durationMs, transcriptRevision: Int
@@ -57,6 +56,7 @@ struct Attempt: Decodable, Identifiable {
 struct AttemptDetail: Decodable {
   let attempt: Attempt
   let review: Assessment?
+  let passed: Bool?
 }
 struct Transcript: Decodable {
   let revision: Int
@@ -90,14 +90,12 @@ extension Assessment {
       rating = Rating(
         percent: score,
         label: try data.decodeIfPresent(String.self, forKey: .rating) ?? "Objective score")
-    } else if (try? data.decode(String.self, forKey: .rating)) != nil {
-      rating = nil
     } else {
-      rating = try data.decodeIfPresent(Rating.self, forKey: .rating)
+      rating = nil
     }
   }
 }
-struct Rating: Decodable {
+struct Rating {
   let percent: Int
   let label: String
 }
@@ -116,8 +114,7 @@ struct Moment: Codable, Identifiable {
 }
 struct JoinCredential: Decodable {
   let transport: String
-  let conversationToken: String?
-  let ticket, mediaPath: String?
+  let ticket, mediaPath: String
 }
 struct Encounter: Codable {
   let id, version: String

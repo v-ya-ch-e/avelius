@@ -1,9 +1,9 @@
 """Version one wire models imported independently by each service."""
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 Text = Annotated[str, Field(max_length=4000)]
 Offset = Annotated[int, Field(ge=0, strict=True)]
@@ -145,7 +145,20 @@ class Publication(Wire):
     published_at: datetime
 
 
-class Attempt(Wire):
+class AttemptTimestamps(Wire):
+    created_at: datetime
+    started_at: datetime | None
+    ended_at: datetime | None
+
+    @field_validator("created_at", "started_at", "ended_at")
+    @classmethod
+    def normalize_utc(cls, value: datetime | None) -> datetime | None:
+        if value is None:
+            return None
+        return value.astimezone(UTC) if value.tzinfo else value.replace(tzinfo=UTC)
+
+
+class Attempt(AttemptTimestamps):
     id: UUID
     case_id: UUID
     version_id: UUID | None
@@ -154,9 +167,6 @@ class Attempt(Wire):
     patient_name: Text
     is_preview: bool
     draft_revision: Positive | None = None
-    created_at: datetime
-    started_at: datetime | None
-    ended_at: datetime | None
     duration_ms: Offset
     phase: Literal["joining", "active", "ended"]
     outcome: Literal["ended_by_student", "interrupted", "failed_to_start"] | None

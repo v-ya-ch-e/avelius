@@ -88,8 +88,10 @@ export const reviewSchema = z.object({
   criteria: z.array(objectiveSchema), score_percent: count.max(100).nullable(), rating: label.nullable(),
   demonstrated_count: count, assessable_count: count, next_step: line.nullable(),
 });
-export const detailSchema = z.object({
-  attempt: attemptSchema, review: reviewSchema.nullable(),
+export const attemptDetailSchema = z.object({
+  attempt: attemptSchema, review: reviewSchema.nullable(), passed: z.boolean().nullish(),
+});
+export const detailSchema = attemptDetailSchema.extend({
   pin: z.object({path_id: id, step_id: id, publication_id: id, draft_revision:revision,
     case_id:id, case_revision:revision, character_id:id, character_revision:revision,
     provider_config_version:label, reviewer_policy_version:label}),

@@ -8,7 +8,6 @@
 
 /* Begin PBXBuildFile section */
 		09D337D3E06E134BF2EF5B7E /* assets in Resources */ = {isa = PBXBuildFile; fileRef = 0A7985A720AE36EA3BB19E08 /* assets */; };
-		0C1AFAABC4E63C9223CC416B /* ElevenLabs in Frameworks */ = {isa = PBXBuildFile; productRef = D748380E7BE1787D93C77EA9 /* ElevenLabs */; };
 		293331DE25362A97642F8D9B /* AveliusApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAB824CBA8D92301FE73D520 /* AveliusApp.swift */; };
 		2BAEF7A7C793165902AD6821 /* Call.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9EB87320504A8EE2FB81545B /* Call.swift */; };
 		589C44671BC34CB37E2D8C34 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 3A848CA2C4C0E677A690393B /* Assets.xcassets */; };
@@ -54,7 +53,6 @@
 			buildActionMask = 2147483647;
 			files = (
 				F774CF88ADAC425A73E4739D /* Foundation.framework in Frameworks */,
-				0C1AFAABC4E63C9223CC416B /* ElevenLabs in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -134,9 +132,6 @@
 			dependencies = (
 			);
 			name = Avelius;
-			packageProductDependencies = (
-				D748380E7BE1787D93C77EA9 /* ElevenLabs */,
-			);
 			productName = Avelius;
 			productReference = 84AE270E78A16A05456F7934 /* Avelius.app */;
 			productType = "com.apple.product-type.application";
@@ -160,9 +155,6 @@
 			);
 			mainGroup = E573B76C08007BEB19C1D306;
 			minimizedProjectReferenceProxies = 0;
-			packageReferences = (
-				D592700C88C00249B67FEBD3 /* XCRemoteSwiftPackageReference "elevenlabs-swift-sdk" */,
-			);
 			preferredProjectObjectVersion = 100;
 			productRefGroup = 62DF218E78726F0620DDB25E /* Products */;
 			projectDirPath = "";
@@ -399,24 +391,6 @@
 		};
 /* End XCConfigurationList section */
 
-/* Begin XCRemoteSwiftPackageReference section */
-		D592700C88C00249B67FEBD3 /* XCRemoteSwiftPackageReference "elevenlabs-swift-sdk" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/elevenlabs/elevenlabs-swift-sdk.git";
-			requirement = {
-				kind = exactVersion;
-				version = 4.0.0;
-			};
-		};
-/* End XCRemoteSwiftPackageReference section */
-
-/* Begin XCSwiftPackageProductDependency section */
-		D748380E7BE1787D93C77EA9 /* ElevenLabs */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = D592700C88C00249B67FEBD3 /* XCRemoteSwiftPackageReference "elevenlabs-swift-sdk" */;
-			productName = ElevenLabs;
-		};
-/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 41539DB6CD6B3BE99512C4CB /* Project object */;
 }

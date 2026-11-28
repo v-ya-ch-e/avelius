@@ -10,7 +10,7 @@ from uuid import UUID, uuid4
 from avelius_contracts import v2
 from avelius_contracts.access import Claims, SafeError, educator, learner, require_path, user_auth
 from fastapi import APIRouter, Depends, Request
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 
 from . import cases_client, realtime
 from .attempts import Preview, StartKey, lock_key
@@ -20,6 +20,7 @@ from .lifecycle import seconds
 from .models_v2 import PathAttempt, PathReview, PathWorkerState, TranscriptSnapshot
 
 router = APIRouter()
+PASS_PERCENT = 50
 
 
 def require_admissions(pin=None):
@@ -71,9 +72,6 @@ def project(attempt):
     )}
     if incomplete_exam(attempt):
         fields.update(review_status="unavailable", review_reason="exam_incomplete")
-    for name in ("created_at", "started_at", "ended_at"):
-        if fields[name]:
-            fields[name] = fields[name].astimezone(UTC)
     brief = attempt.pin["brief"]
     name = (v2.UNKNOWN_PATIENT if brief["mode"] == "exam" and
             (attempt.phase != "ended" or incomplete_exam(attempt)) else brief["patient_name"])
@@ -86,15 +84,28 @@ def keyed_attempt(session, subject, key):
     return session.scalar(select(PathAttempt).where(PathAttempt.owner_sub == subject, PathAttempt.start_key == key))
 
 
+def _reviewed_original_passes():
+    return and_(PathAttempt.mode.in_(("practice", "exam")),
+                PathAttempt.phase == "ended", PathAttempt.outcome == "ended_by_student",
+                PathAttempt.review_status == "available",
+                PathReview.content["score_percent"].as_integer() >= PASS_PERCENT)
+
+
 def passed_steps(session, subject, path_id, publication_id):
     query = (select(PathAttempt.step_id).join(PathReview, (PathReview.attempt_id == PathAttempt.id)
              & (PathReview.revision == PathAttempt.transcript_revision))
              .where(PathAttempt.owner_sub == subject, PathAttempt.path_id == path_id,
-                    PathAttempt.publication_id == publication_id, PathAttempt.mode.in_(("practice", "exam")),
-                    PathAttempt.phase == "ended", PathAttempt.outcome == "ended_by_student",
-                    PathAttempt.review_status == "available", PathReview.content["score_percent"].as_integer() >= 50)
+                    PathAttempt.publication_id == publication_id, _reviewed_original_passes())
              .distinct())
     return set(session.scalars(query))
+
+
+def step_eligibility(steps, passed):
+    can_start = True
+    for step in steps:
+        completed = step.step_id in passed
+        yield step.step_id, completed, can_start
+        can_start = can_start and completed
 
 
 def create_attempt(path_id, step_id, selector, start_key, claims):
@@ -112,13 +123,13 @@ def create_attempt(path_id, step_id, selector, start_key, claims):
         if selector.expected_publication_id is not None:
             path = cases_client.published_path(path_id, selector.expected_publication_id)
             passed = passed_steps(session, claims.sub, path_id, selector.expected_publication_id)
-            for step in path.steps:
-                if step.step_id == step_id:
-                    break
-                if step.step_id not in passed:
-                    raise SafeError(409, "step_locked", "Score at least 50% on each preceding case to unlock this one.")
-            else:
+            can_start = next((allowed for candidate, _, allowed in step_eligibility(path.steps, passed)
+                              if candidate == step_id), None)
+            if can_start is None:
                 raise not_found()
+            if not can_start:
+                raise SafeError(409, "step_locked",
+                                f"Score at least {PASS_PERCENT}% on each preceding case to unlock this one.")
         attempt = PathAttempt(owner_sub=claims.sub, start_key=start_key, path_id=path_id, step_id=step_id,
                               publication_id=pin.publication_id, draft_revision=pin.draft_revision,
                               mode=pin.brief.mode if pin.publication_id else "preview", pin=pin.model_dump(mode="json"))
@@ -139,18 +150,33 @@ def preview(path_id: UUID, step_id: UUID, body: Preview, start_key: StartKey,
     return create_attempt(path_id, step_id, v2.Resolve(draft_revision=body.draft_revision), start_key, claims)
 
 
-def current_review(session, attempt):
+def _evaluated_review(session, attempt):
     if attempt.phase != "ended" or attempt.review_status != "available" or incomplete_exam(attempt):
-        return None
-    result = session.get(PathReview, (attempt.id, attempt.transcript_revision))
-    return v2.Review.model_validate(result.content) if result else None
+        return None, None
+    result = session.execute(select(PathReview.content, _reviewed_original_passes())
+        .join(PathAttempt, PathAttempt.id == PathReview.attempt_id)
+        .where(PathReview.attempt_id == attempt.id, PathReview.revision == attempt.transcript_revision)).one_or_none()
+    if result is None:
+        return None, None
+    review = v2.Review.model_validate(result[0])
+    passed = bool(result[1]) if attempt.mode in {"practice", "exam"} and review.score_percent is not None else None
+    return review, passed
+
+
+def current_review(session, attempt):
+    return _evaluated_review(session, attempt)[0]
+
+
+def assessment_detail(session, attempt):
+    review, passed = _evaluated_review(session, attempt)
+    return v2.Detail(attempt=project(attempt), review=review, passed=passed)
 
 
 @router.get("/v2/attempts/{attempt_id}")
 def detail(attempt_id: UUID, claims: Claims = Depends(user_auth)) -> v2.Detail:
     with transaction() as session:
         attempt = get_attempt(session, attempt_id, claims, lock=True)
-        return v2.Detail(attempt=project(attempt), review=current_review(session, attempt))
+        return assessment_detail(session, attempt)
 
 
 def _finish(session, attempt, reason, now):

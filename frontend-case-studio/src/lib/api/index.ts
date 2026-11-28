@@ -1,6 +1,6 @@
 import { z } from "zod";
 import {
-  assetsSchema, assignmentSchema, attemptPageSchema, characterSchema, detailSchema, draftViewSchema,
+  assetsSchema, assignmentSchema, attemptDetailSchema, attemptPageSchema, characterSchema, detailSchema, draftViewSchema,
   pathDraftSchema, publicationSchema, publicPathSchema, statsSchema, transcriptSchema, workspaceSchema,
   type Character, type DraftView, type PathDraft, type Publication, type Workspace,
 } from "../contracts";
@@ -315,7 +315,7 @@ class EducatorClient {
     if (before.attempt.review_status !== "failed") throw new StudioError(409, "review_ineligible", [], undefined,
       undefined, "Refresh the current assessment before requesting another review.");
     const result = await this.scoped(scope.pathId,()=>this.transport.json("/v2/attempts/" + resourceId(attemptId) + "/review/retry",
-      detailSchema.omit({pin:true}), signal, "POST"));
+      attemptDetailSchema, signal, "POST"));
     requireMatch(result.attempt.id === attemptId && inScope(result.attempt, scope));
     return this.detail(scope, attemptId, signal);
   }

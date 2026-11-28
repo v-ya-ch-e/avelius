@@ -5,7 +5,7 @@ import SwiftUI
   @Published private(set) var api: API
   @Published var destination: Destination = .learn
   @Published var path: LearningPath?
-  @Published private(set) var showingPreview = true
+  var showingPreview: Bool { api.access == nil }
   @Published var pathError = ""
   @Published var loaded = false
   @Published var notice = ""
@@ -20,7 +20,6 @@ import SwiftUI
   private let defaults: UserDefaults
   private var previewCalls: [Encounter]
   private static let previewKey = "preview.calls." + OfflinePreview.versionId
-  private var publishedKey: String { "learn.path." + api.storageScope }
 
   init(api: API = API(access: LearnerAccess.load()), defaults: UserDefaults = .standard) {
     self.api = api
@@ -37,16 +36,7 @@ import SwiftUI
       previewCalls[i].previewRun?.interrupted = true
     }
     if !unfinished.isEmpty { savePreviewCalls() }
-    if api.access != nil {
-      showingPreview = false
-    } else if let data = defaults.data(forKey: publishedKey),
-      let published = try? JSONDecoder().decode(LearningPath.self, from: data)
-    {
-      path = published
-      showingPreview = false
-    } else {
-      path = previewPath()
-    }
+    if showingPreview { path = previewPath() }
   }
 
   private func savePreviewCalls() {
@@ -60,10 +50,7 @@ import SwiftUI
       var step = scenario.step
       let calls = originals.filter { $0.step.id == step.id }
       step.latestAttemptId = calls.last?.id
-      let completed = calls.contains { call in
-        guard call.previewRun?.interrupted == false else { return false }
-        return (scenario.exampleReview(for: call).review?.rating?.percent ?? 0) >= 50
-      }
+      let completed = calls.contains { scenario.exampleReview(for: $0).passed == true }
       step.canStart = previousPassed
       step.status = completed ? "completed" : previousPassed ? "current" : "locked"
       previousPassed = previousPassed && completed
@@ -130,6 +117,7 @@ import SwiftUI
     }
   }
   var shouldRefreshPath: Bool {
+    guard !showingPreview else { return false }
     switch destination {
     case .learn, .brief: return true
     case .call(let e), .review(let e): return e.isPreview
@@ -172,14 +160,13 @@ import SwiftUI
   }
   func refresh() async throws {
     let source = api
+    guard let access = source.access else { return }
     let next: LearningPath?
     do { next = try await source.learningPath() } catch {
-      if source.access != nil, source.access?.token == api.access?.token,
+      if access.token == api.access?.token, source.storageScope == api.storageScope,
         let failure = error as? ClientError, [401, 403].contains(failure.status)
       {
-        defaults.removeObject(forKey: publishedKey)
         path = nil
-        showingPreview = false
         loaded = true
         if case .brief = destination { learn() }
         throw ClientError(message: "Update the live credential in your learner account.", status: failure.status)
@@ -189,26 +176,19 @@ import SwiftUI
     guard source.access?.token == api.access?.token && source.storageScope == api.storageScope
     else { return }
     try Task.checkCancellation()
-    try applyPath(next)
+    applyPath(next)
   }
-  private func applyPath(_ next: LearningPath?) throws {
+  private func applyPath(_ next: LearningPath?, fromPreview: Bool = false) {
     let previous = path
-    let wasPreview = showingPreview
-    showingPreview = next == nil && api.access == nil
-    let displayed = showingPreview ? previewPath() : next
-    if previous != displayed {
-      path = displayed
-      if api.access == nil, let next { defaults.set(try JSONEncoder().encode(next), forKey: publishedKey) }
-    }
-    if next == nil && previous != nil && !wasPreview { defaults.removeObject(forKey: publishedKey) }
+    if previous != next { path = next }
     pathError = ""
     if case .brief(let id) = destination {
-      if let displayed, let step = displayed.steps.first(where: { $0.id == id }) {
-        if displayed.versionId != briefVersion || wasPreview != showingPreview {
+      if let next, let step = next.steps.first(where: { $0.id == id }) {
+        if next.versionId != briefVersion || fromPreview {
           changedBrief = true
           destination = .brief(step.id)
         }
-      } else if wasPreview, !showingPreview,
+      } else if fromPreview,
         let old = previous?.steps.first(where: { $0.id == id }),
         let replacement = publishedMatch(for: old)
       {
@@ -228,16 +208,15 @@ import SwiftUI
     let next = try await candidate.learningPath()
     try Task.checkCancellation()
     try LearnerAccess.save(access)
+    let fromPreview = showingPreview
     api = candidate
-    try applyPath(next)
+    applyPath(next, fromPreview: fromPreview)
     notice = ""
   }
   func disconnectLearner() throws {
     try LearnerAccess.save(nil)
-    defaults.removeObject(forKey: publishedKey)
     api = api.withAccess(nil)
     path = previewPath()
-    showingPreview = true
     pathError = ""
     learn()
   }
@@ -287,6 +266,8 @@ import SwiftUI
       destination = .call(call)
       return
     }
+    let source = api
+    guard let access = source.access else { return }
     busy = true
     dismissedStart = false
     notice = ""
@@ -299,25 +280,19 @@ import SwiftUI
         if !dismissedStart { notice = "Microphone access is off. Enable it in Settings to start." }
         return
       }
-      guard !Task.isCancelled, !dismissedStart else { return }
-      let source = api
+      guard !Task.isCancelled, !dismissedStart, access.token == api.access?.token,
+        source.storageScope == api.storageScope else { return }
       let route: String
       let body: [String: Any]
       if let parent, let moment, let revision {
         route = "attempts/" + parent.id + "/replays"
-        body = [
-          "moment_id": moment.id,
-          api.access == nil ? "transcript_revision" : "expected_revision": revision,
-        ]
-      } else if let access = api.access {
+        body = ["moment_id": moment.id, "expected_revision": revision]
+      } else {
         route = "attempts"
         body = ["path_id": access.pathID, "step_id": step.id, "expected_publication_id": version]
-      } else {
-        route = "learn/steps/" + step.id + "/attempts"
-        body = ["expected_version_id": version]
       }
       let operation =
-        "start." + api.storageScope + "." + route + "." + step.id + "." + version + "."
+        "start." + source.storageScope + "." + route + "." + step.id + "." + version + "."
         + (moment?.id ?? "") + "."
         + String(revision ?? 0)
       let key = defaults.string(forKey: operation) ?? UUID().uuidString
@@ -325,7 +300,7 @@ import SwiftUI
       do {
         let record = try await source.fetch(route, Attempt.self, method: "POST", body: body, key: key)
         defaults.removeObject(forKey: operation)
-        if dismissedStart {
+        if dismissedStart || access.token != api.access?.token || source.storageScope != api.storageScope {
           if record.phase != "ended" {
             rememberEnd(record.id, reason: "interrupted", scope: source.storageScope)
             await flushEnds()
@@ -342,13 +317,7 @@ import SwiftUI
         rememberEnd(record.id, reason: "interrupted")
         voice = Voice()
         destination = .call(encounter)
-        do { try await voice.connect(api: api, encounter: encounter) } catch {
-          if !Task.isCancelled {
-            voice.silence()
-            voice.interrupted = true
-            voice.message = error.localizedDescription
-          }
-        }
+        await voice.connect(api: source, encounter: encounter)
       } catch {
         if !dismissedStart { notice = error.localizedDescription }
         if let issue = error as? ClientError, (400..<500).contains(issue.status),
@@ -375,13 +344,7 @@ import SwiftUI
       await previous.stop()
       guard !Task.isCancelled else { return }
       voice = Voice()
-      do { try await voice.connect(api: api, encounter: encounter, continuing: previous) } catch {
-        if !Task.isCancelled {
-          voice.silence()
-          voice.interrupted = true
-          voice.message = error.localizedDescription
-        }
-      }
+      await voice.connect(api: api, encounter: encounter, continuing: previous)
     }
   }
   func finish(_ encounter: Encounter, interrupted: Bool = false) {
@@ -422,7 +385,7 @@ import SwiftUI
     defaults.set(commands, forKey: key)
   }
   func flushEnds() async {
-    guard !sendingEnds else { return }
+    guard api.access != nil, !sendingEnds else { return }
     sendingEnds = true
     defer { sendingEnds = false }
     let client = api

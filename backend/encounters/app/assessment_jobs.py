@@ -10,7 +10,7 @@ from sqlalchemy.dialects.postgresql import insert
 from avelius_contracts.access import Claims, SafeError, user_auth
 from avelius_contracts import v2
 from .assessment import AssessmentError, Sample, assess
-from .attempts_v2 import current_review, get_attempt, incomplete_exam, not_found, project
+from .attempts_v2 import assessment_detail, current_review, get_attempt, incomplete_exam, not_found
 from .db import transaction
 from .jobs import Lease, MAX_TRIES, utcnow
 from .models_v2 import PathAttempt, PathJob, PathObservation, PathReview, PathWorkerState, TranscriptSnapshot
@@ -70,7 +70,7 @@ def retry_review(attempt_id: UUID, claims: Claims = Depends(user_auth)) -> v2.De
             raise SafeError(409, "call_active", "Finish the call to review it.")
         if attempt.review_status == "failed":
             changed(session, attempt)
-        return v2.Detail(attempt=project(attempt), review=current_review(session, attempt))
+        return assessment_detail(session, attempt)
 
 
 def claim(now):

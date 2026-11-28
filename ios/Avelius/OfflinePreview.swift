@@ -161,7 +161,8 @@ struct PreviewCase {
       outcome: run.interrupted ? "interrupted" : "ended_by_student", reviewReason: nil)
     return CurrentReview(
       attempt: attempt, review: complete || !availableMoments.isEmpty ? assessment : nil,
-      transcript: Transcript(revision: 1, turns: recorded))
+      transcript: Transcript(revision: 1, turns: recorded),
+      passed: complete && !encounter.isReplay ? !run.interrupted && percent >= 50 : nil)
   }
 }
 

@@ -254,7 +254,7 @@ class Replay(Wire):
     expected_revision: Positive
 
 
-class Attempt(Wire):
+class Attempt(v1.AttemptTimestamps):
     id: UUID
     path_id: UUID
     step_id: UUID
@@ -263,9 +263,6 @@ class Attempt(Wire):
     parent_attempt_id: UUID | None
     mode: Literal["practice", "exam", "preview", "replay"]
     patient_name: Label
-    created_at: datetime
-    started_at: datetime | None
-    ended_at: datetime | None
     duration_ms: Offset
     phase: Literal["joining", "active", "ended"]
     outcome: Literal["ended_by_student", "interrupted", "failed_to_start"] | None
@@ -288,6 +285,7 @@ class Review(v1.Review):
 class Detail(Wire):
     attempt: Attempt
     review: Review | None
+    passed: bool | None = None
 
 
 class Transcript(Wire):

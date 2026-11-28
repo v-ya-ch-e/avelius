@@ -128,7 +128,8 @@ struct LearnView: View {
       }
       .sheet(item: $selectedBrief) { initial in
         if let step = session.path?.steps.first(where: { $0.id == initial.id })
-          ?? (!session.showingPreview ? session.publishedMatch(for: initial) : nil)
+          ?? (!session.showingPreview && previewVersion == OfflinePreview.versionId
+            ? session.publishedMatch(for: initial) : nil)
         {
           CaseBriefSheet(
             step: step, sample: session.showingPreview,
