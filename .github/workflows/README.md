@@ -1,7 +1,16 @@
-# Backend checks
+# Avelius CI
 
-backend.yml runs locked service suites, migrations and the cross-service HTTP gates on pushes and pull requests.
+Each pull request targeting `main` and each push to `main` gets one workflow. The first job compares the PR with its merge base or the push with its previous tip, including deleted and renamed files. It ignores Markdown. A newer revision of the same PR cancels its obsolete checks.
 
-The infrastructure job validates the CloudFormation templates against the Frankfurt resource schemas.
+| Changed files | Jobs |
+|---|---|
+| Backend services or shared backend contracts | Backend fixtures and release infrastructure checks. Shared contracts also run both available clients. |
+| Local backend tools, tests or development database | Backend fixtures |
+| Deployment configuration or scripts | Infrastructure validation. The database bootstrap and its tests also run backend fixtures. The production API manifest, proxy and activation script run the full backend release gates. |
+| Studio or iOS | Build and test the affected client. Shared design assets and tokens select both available clients. |
+| CI workflow or its selector | All available checks |
+| Markdown only | Change detection only |
 
-On main the production job publishes the tested API images and runs migrations and activation on EC2. See the [backend release runbook](../../docs/backend-release.md).
+An automatic backend deployment requires a main push that changes the production service images or the files installed with the release. The deploy job waits for every selected check. The [release runbook](../../docs/backend-release.md) covers activation and recovery.
+
+Select **Actions → Avelius CI → Run workflow** for a full check of the selected branch. Selecting `main` also requests a production release.

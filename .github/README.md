@@ -1,3 +1,3 @@
 # GitHub configuration
 
-The workflows directory contains the backend fixture CI job.
+[Workflows](workflows/README.md) describes CI checks and manual runs. The workflow and release publisher use `ci_scope.py` to identify production backend changes.

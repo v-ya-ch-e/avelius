@@ -37,8 +37,10 @@ printf '%s\n' "$PRODUCTION_ENV_FILE" > "$work/runtime.env"
 unset PRODUCTION_ENV_FILE
 version=$(aws s3api put-object --bucket "$RELEASE_BUCKET" --key "transfers/backend/$release.env" --body "$work/runtime.env" --query VersionId --output text)
 [[ -n $version && $version != None ]]
-if [[ $(git ls-remote origin refs/heads/main | cut -f1) != "$GITHUB_SHA" ]]; then
-  echo 'A newer main revision supersedes this release.'
+git fetch --quiet --no-tags origin refs/heads/main
+release_changed=$(python3 .github/ci_scope.py --release-only "$GITHUB_SHA..FETCH_HEAD")
+if [[ $release_changed == true ]]; then
+  echo 'Newer backend release inputs on main supersede this release.'
   exit 0
 fi
 command_id=$(aws ssm send-command --instance-ids "$EC2_INSTANCE_ID" --document-name AveliusActivateBackend --parameters "release=$release" --query Command.CommandId --output text)
