@@ -122,7 +122,7 @@ struct FittedSheet<Header: View, Content: View, Footer: View>: View {
       measured(header, slot: 0)
       ScrollView {
         measured(content, slot: 1)
-      }.scrollBounceBehavior(.basedOnSize)
+      }.scrollBounceBehavior(.basedOnSize).scrollDismissesKeyboard(.interactively)
       measured(footer, slot: 2)
     }
     .onPreferenceChange(SheetHeights.self) { parts in
@@ -132,6 +132,7 @@ struct FittedSheet<Header: View, Content: View, Footer: View>: View {
     .presentationDetents([.height(height)])
     .presentationBackground(Theme.panel)
     .presentationDragIndicator(.visible)
+    .presentationContentInteraction(.scrolls)
   }
 
   private func measured<V: View>(_ view: V, slot: Int) -> some View {
@@ -145,11 +146,6 @@ struct FittedSheet<Header: View, Content: View, Footer: View>: View {
   }
 }
 
-extension FittedSheet where Header == EmptyView, Footer == EmptyView {
-  init(@ViewBuilder content: () -> Content) {
-    self.init(header: { EmptyView() }, content: content, footer: { EmptyView() })
-  }
-}
 struct IconControl: View {
   let symbol: String
   let label: String

@@ -15,6 +15,8 @@ struct CallView: View {
   private var showCaptions: Bool { encounter.isPreview ? sampleCaptions : captions }
   @State private var details = false
   @State private var ending = false
+  @State private var width: CGFloat = 0
+  @Environment(\.layoutDirection) private var direction
   @Environment(\.scenePhase) private var phase
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   var body: some View {
@@ -160,6 +162,18 @@ struct CallView: View {
         session.finish(encounter, interrupted: true)
       }
     }
+      .contentShape(Rectangle())
+      .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+      .simultaneousGesture(
+        DragGesture(minimumDistance: 20).onEnded { drag in
+          let rtl = direction == .rightToLeft
+          let edge = rtl ? width - drag.startLocation.x : drag.startLocation.x
+          let distance = drag.translation.width * (rtl ? -1 : 1)
+          if edge <= 24, distance >= 72, distance > 2 * abs(drag.translation.height) {
+            ending = true
+          }
+        })
+      .accessibilityAction(.escape) { ending = true }
       .alert("End this call?", isPresented: $ending) {
         Button("Keep talking", role: .cancel) {}
         Button("End call", role: .destructive) {

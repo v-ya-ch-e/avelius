@@ -126,12 +126,13 @@ struct LearnView: View {
       }
       .sheet(isPresented: $accessMenu) {
         FittedSheet {
+          HStack {
+            Text("Learner workspace").font(Theme.sheetTitle)
+            Spacer()
+            SheetClose { accessMenu = false }
+          }.padding(.horizontal, Theme.inset).padding(.top, 16).padding(.bottom, 8)
+        } content: {
           VStack(alignment: .leading, spacing: 14) {
-            HStack {
-              Text("Learner workspace").font(Theme.sheetTitle)
-              Spacer()
-              SheetClose { accessMenu = false }
-            }
             if let access = session.api.access {
               Text("Connected to doubleu.team").font(.headline)
               Text(access.pathID).font(.caption.monospaced()).foregroundStyle(Theme.secondary)
@@ -151,18 +152,20 @@ struct LearnView: View {
               .textInputAutocapitalization(.never).autocorrectionDisabled().textFieldStyle(
                 .roundedBorder)
             Problem(text: accessIssue)
-            ActionButton(title: signingIn ? "Connecting…" : "Connect to live path") {
-              signingIn = true
-              Task {
-                defer { signingIn = false }
-                do {
-                  try await session.connectLearner(token: credential, pathID: pathID)
-                  credential = ""
-                  accessMenu = false
-                } catch { accessIssue = error.localizedDescription }
-              }
-            }.disabled(credential.isEmpty || signingIn)
-          }.padding(Theme.inset)
+          }.padding(.horizontal, Theme.inset)
+        } footer: {
+          ActionButton(title: signingIn ? "Connecting…" : "Connect to live path") {
+            signingIn = true
+            Task {
+              defer { signingIn = false }
+              do {
+                try await session.connectLearner(token: credential, pathID: pathID)
+                credential = ""
+                accessMenu = false
+              } catch { accessIssue = error.localizedDescription }
+            }
+          }.disabled(credential.isEmpty || signingIn)
+            .padding(.horizontal, Theme.inset).padding(.vertical, 12)
         }.onDisappear {
           credential = ""
           accessIssue = ""
@@ -273,7 +276,7 @@ private struct PathRow: View {
           }.stroke(completed ? Theme.mint.opacity(0.5) : Theme.border, lineWidth: 4)
         }.allowsHitTesting(false)
       }
-    }.accessibilityElement(children: .combine)
+    }.accessibilityElement(children: .combine).accessibilityIdentifier("learn-step-" + step.id)
   }
   var avatar: some View {
     Portrait(step: step, size: 80).padding(4).background(Theme.bg, in: Circle()).overlay(
@@ -297,7 +300,6 @@ struct BriefView: View {
     VStack(spacing: 0) {
       ScrollView {
         VStack(alignment: .leading, spacing: 24) {
-          BackControl { session.learn() }.disabled(session.busy)
           Text("Before the call").font(.largeTitle.bold())
           VStack(alignment: .leading, spacing: 16) {
             Label(step.topic, systemImage: "graduationcap").font(
@@ -365,16 +367,18 @@ struct BriefView: View {
       }.padding(.horizontal, Theme.inset).padding(.bottom, 8)
     }.sheet(isPresented: $permission) {
       FittedSheet {
-        VStack(alignment: .leading, spacing: 15) {
-          HStack {
-            Image(systemName: "mic.fill").font(.title).foregroundStyle(Theme.mint)
-            Spacer()
-            SheetClose { permission = false }
-          }
+        HStack {
+          Image(systemName: "mic.fill").foregroundStyle(Theme.mint)
           Text("Enable your microphone").font(Theme.sheetTitle)
-          Text(
-            "Use your voice to speak with the simulated patient. Your conversation is transcribed for feedback. You can mute at any time."
-          ).foregroundStyle(Theme.secondary)
+          Spacer()
+          SheetClose { permission = false }
+        }.padding(.horizontal, Theme.inset).padding(.top, 16).padding(.bottom, 8)
+      } content: {
+        Text(
+          "Use your voice to speak with the simulated patient. Your conversation is transcribed for feedback. You can mute at any time."
+        ).foregroundStyle(Theme.secondary).padding(.horizontal, Theme.inset)
+      } footer: {
+        VStack(spacing: 4) {
           ActionButton(title: "Allow microphone") {
             acknowledged = true
             permission = false

@@ -213,6 +213,26 @@ private final class HTTPContract: URLProtocol {
     XCTAssertEqual(original.id, "original")
     XCTAssertFalse(original.isReplay)
   }
+  func testInteractivePopPreservesOriginalSummaryAndIgnoresStaleGesture() throws {
+    let model = testSession()
+    let step = try XCTUnwrap(model.path?.steps.first)
+    let replay = Encounter(id: "retry", version: "one", step: step, parent: "original")
+    model.destination = .review(replay)
+    let history = model.pages
+    XCTAssertEqual(history.count, 2)
+    model.pop(to: history)
+    guard case .review(let stillOpen) = model.destination else { return XCTFail("Lost replay") }
+    XCTAssertEqual(stillOpen.id, replay.id)
+    model.pop(to: Array(history.dropLast()))
+    guard case .review(let parent) = model.destination else { return XCTFail("Lost original") }
+    XCTAssertEqual(parent.id, "original")
+    model.pop(to: [])
+    guard case .learn = model.destination else { return XCTFail("Expected learning path") }
+    model.destination = .call(replay)
+    model.pop(to: [])
+    guard case .call = model.destination else { return XCTFail("Ended a call without confirmation") }
+  }
+
   func testStopPollingWhenScreenCloses() async throws {
     let tick = expectation(description: "foreground refresh")
     var calls = 0

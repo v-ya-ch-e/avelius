@@ -11,3 +11,5 @@ Live calls use a one-use admission and a WebSocket to the API origin. The native
 For simulator builds use `xcodebuild -project Avelius.xcodeproj -scheme Avelius -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build`.
 
 iOS 26 and later use native Liquid Glass controls. Sheets fit their content at a single height and scroll when large text or long transcripts need more space. Earlier versions use system material, and Reduce Transparency selects opaque control backgrounds. Reduce Motion keeps speech feedback visible through brightness while freezing the looping gradient and suppressing orb expansion and directional transitions.
+
+Briefs and summaries use the system back button and interactive back gesture. Swipe down to dismiss a sheet. On the call screen, a leading-edge swipe or VoiceOver escape opens the End confirmation.

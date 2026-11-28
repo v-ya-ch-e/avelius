@@ -52,6 +52,16 @@
                ReferencedContainer = "container:Avelius.xcodeproj">
             </BuildableReference>
          </TestableReference>
+         <TestableReference
+            skipped = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "240A597E767B61D5F733CE54"
+               BuildableName = "AveliusUITests.xctest"
+               BlueprintName = "AveliusUITests"
+               ReferencedContainer = "container:Avelius.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
       </Testables>
    </TestAction>
    <LaunchAction

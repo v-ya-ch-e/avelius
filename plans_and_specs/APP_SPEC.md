@@ -21,6 +21,8 @@ A publication fixes the order, step identities, case facts, character configurat
 
 ## Learner path and case brief
 
+Back stays in the native navigation bar while full-page briefs and summaries scroll. The leading-edge swipe and Back button return to the same destination. A replay returns to its original result. Leaving an active call requires confirming End. Sheet close controls stay visible while long content scrolls.
+
 **Learn** presents a connected path of portraits. Each milestone identifies the lesson, patient, estimated duration and state in text. Completed, Up next, Upcoming and Exam have distinct treatments. Calculate progress from the learner’s recorded activity. The prototype opens briefs for completed and upcoming cases as well as the current one. A milestone’s appearance alone does not establish an access lock or passing threshold. [Learn](https://www.figma.com/design/zoIt026PZw6BPAA2iw7O7y/Avelius-Design-System?node-id=73-5)
 
 | Example milestone | Character | Brief or task |
