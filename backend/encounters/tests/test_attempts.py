@@ -157,3 +157,44 @@ def test_service_client_validates_pin_objectives_and_errors(monkeypatch):
         with pytest.raises(SafeError) as ex:
             cases_client.resolve(case, selector)
         assert ex.value.status == expected and "fixture-sentinel" not in ex.value.message
+
+
+def test_private_service_requests_bypass_inherited_proxy(monkeypatch):
+    import json
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from threading import Thread
+
+    received = []
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            received.append((self.server.server_port, self.headers.get("Authorization")))
+            body = json.dumps(example("objectives")).encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as origin, ThreadingHTTPServer(("127.0.0.1", 0), Handler) as proxy:
+        servers = [origin, proxy]
+        threads = [Thread(target=server.serve_forever, daemon=True) for server in servers]
+        for thread in threads:
+            thread.start()
+        try:
+            proxy_url = f"http://127.0.0.1:{proxy.server_port}"
+            for variable in ("HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"):
+                monkeypatch.setenv(variable, proxy_url)
+            for variable in ("NO_PROXY", "no_proxy"):
+                monkeypatch.delenv(variable, raising=False)
+            monkeypatch.setenv("CASES_URL", f"http://127.0.0.1:{origin.server_port}")
+            monkeypatch.setenv("SERVICE_TOKEN", "fixture-origin-only")
+            result = cases_client.objectives(UUID(BASE["case_id"]), UUID(BASE["expected_version_id"]))
+            assert result.model_dump(mode="json") == example("objectives")
+            assert received == [(origin.server_port, "Bearer fixture-origin-only")]
+        finally:
+            for server in servers:
+                server.shutdown()
+            for thread in threads:
+                thread.join(timeout=2)

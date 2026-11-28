@@ -17,7 +17,7 @@ def _exchange(method, path, schema, payload=None):
         raise unavailable
     try:
         res = httpx.request(method, base + path, json=payload, headers={"Authorization": f"Bearer {token}"},
-                            timeout=3.0, follow_redirects=False)
+                            timeout=3.0, follow_redirects=False, trust_env=False)
         if res.status_code == 404:
             raise SafeError(404, "not_found", "Resource not found.")
         if res.status_code == 409:
