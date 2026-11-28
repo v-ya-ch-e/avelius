@@ -50,7 +50,7 @@ def test_publication_scoped_progress_studio_and_current_revision(monkeypatch):
             active = make(session)
             make(session, outcome="failed_to_start", started=False, transcript_status="unavailable")
             make(session, mode="preview", publication=None)
-            make(session, mode="replay", parent_attempt_id=parent, moment_id=uuid4(), parent_revision=1)
+            make(session, mode="replay", parent_attempt_id=parent, moment_id=uuid4(), parent_revision=1, checkpoint_turn_id=uuid4())
             review = example_v2("review")
             session.add(PathReview(attempt_id=parent, revision=1, content=review))
 
