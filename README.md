@@ -9,3 +9,7 @@ Start and seed the local services using the [backend setup and test commands](ba
 ```
 
 [API contracts](docs/README.md) · [Project specifications](plans_and_specs/README.md)
+
+## Demo clients
+
+Run the [educator Case Studio](frontend/README.md) and the [iPhone learner app](ios/README.md) against the same deployed HTTPS origin. The first screen accepts a team-issued token for the appropriate role. [Demo rehearsal](plans_and_specs/FRONTEND_DEMO_SCOPE.md) · [Frontend/backend handoff](docs/frontend-backend-handoff.md)
