@@ -11,7 +11,7 @@ from app.voice import AmbiguousIssue, Binding, ElevenLabsAdapter, FixtureAdapter
 
 NOW = datetime(2026, 11, 28, tzinfo=UTC)
 CID = "conv_fictional_mara"
-BRIDGE = "https://fictional.example/internal/voice/completions"
+BRIDGE = "https://fictional.example/internal/v1/voice/chat/completions"
 SOCKET_URL = f"wss://api.elevenlabs.io/v1/convai/conversation?conversation_signature=fixture&conversation_id={CID}"
 
 
@@ -35,6 +35,12 @@ def provider(bundle):
                                                "prompt": {"llm": "custom-llm",
                                                           "backup_llm_config": {"preference": "disabled"},
                                                           "custom_llm": {"url": BRIDGE, "api_key": {"secret_id": "ref"}}}}}}
+    # Fictional system metadata exercises binding. A native revision variable is unverified.
+    agent["conversation_config"]["agent"]["prompt"]["custom_llm"]["request_headers"] = {
+        "X-Conversation-ID": {"variable_name": "system__conversation_id"},
+        "X-Source-Turn-Key": {"variable_name": "system__fixture_source_key"},
+        "X-Source-Revision": {"variable_name": "system__fixture_source_revision"},
+    }
     replies = {"agents/agent_private": agent, "conversation/token": {"token": "one-use", "conversation_id": CID},
                "conversation/get-signed-url": {"signed_url": SOCKET_URL},
                "conversations/" + CID: {"conversation_id": CID, "status": "done", "transcript": [
@@ -83,6 +89,12 @@ def test_private_issue(provider, bundle, client, mode, value):
     (("conversation_config", "agent", "first_message"), "Different opening"),
     (("conversation_config", "agent", "prompt", "custom_llm", "url"), "https://wrong.example"),
     (("conversation_config", "agent", "prompt", "backup_llm_config"), {"preference": "default"}),
+    (("conversation_config", "agent", "prompt", "custom_llm", "request_headers"), {}),
+    (("conversation_config", "agent", "prompt", "custom_llm", "request_headers", "X-Conversation-ID"),
+     {"variable_name": "system__user_id"}),
+    (("conversation_config", "agent", "prompt", "custom_llm", "request_headers", "X-Source-Revision"), "1"),
+    (("conversation_config", "agent", "prompt", "custom_llm", "request_headers", "X-Source-Turn-Key"),
+     {"variable_name": "system__user_id"}),
     (("version_id",), "new_version"),
 ])
 def test_changed_settings_block_issuance(provider, bundle, parts, replacement):

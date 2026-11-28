@@ -94,6 +94,25 @@ def _disabled(value):
     return value is False or value is None
 
 
+def _trusted_turn_headers(llm):
+    mappings = {k.lower(): value for k, value in llm.get("request_headers", {}).items()}
+    if mappings.get("x-conversation-id") != {"variable_name": "system__conversation_id"}:
+        return False
+    # A fixed header or client-init variable cannot distinguish retries from new utterances.
+    # The operator still has to establish actual key/revision semantics in the bounded probe.
+    for header in ("x-source-turn-key", "x-source-revision"):
+        setting = mappings.get(header)
+        variable = setting.get("variable_name") if isinstance(setting, dict) else None
+        if not isinstance(variable, str) or not variable.startswith("system__"):
+            return False
+        if variable in {"system__user_id", "system__conversation_id", "system__conversation_history",
+                        "system__initiator_id", "system__call_duration_secs"} or variable.startswith("system__time"):
+            return False
+    if mappings["x-source-turn-key"] == mappings["x-source-revision"]:
+        return False
+    return True
+
+
 def _retention(platform, days):
     privacy = platform.get("privacy", {})
     hooks = platform.get("workspace_overrides", {}).get("webhooks", {})
@@ -157,6 +176,7 @@ class ElevenLabsAdapter:
                 and prompt["llm"] == "custom-llm"
                 and prompt.get("backup_llm_config", {}).get("preference") == "disabled"
                 and llm["url"] == binding.turn_bridge_url
+                and _trusted_turn_headers(llm)
                 and (llm.get("api_key") or llm.get("auth_connection"))
                 and platform["auth"]["enable_auth"] is True
                 and _disabled(platform["overrides"])
