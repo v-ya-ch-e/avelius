@@ -12,7 +12,7 @@ Follow the [first provisioning runbook](../docs/first-provisioning.md) for chang
 
 For the Studio and API release, see the instructions for qualifying the three candidate images, configuring GitHub OIDC, activating through SSM and restoring the previous release. [Release and recovery runbook](../docs/backend-release.md)
 
-[prove-api.sh](prove-api.sh) verifies the candidate image pair against isolated fictional data before activation finishes. It takes the release images.env path. The release bundle includes [fixture.compose.yaml](fixture.compose.yaml), [release_smoke.py](release_smoke.py) and the PostgreSQL fixture initialization SQL.
+[prove-api.sh](prove-api.sh) runs the optional isolated backend acceptance check using fictional data and an image manifest. The manual workflow uses [fixture.compose.yaml](fixture.compose.yaml), [release_smoke.py](release_smoke.py) and the PostgreSQL initialization SQL.
 
 ## Studio candidate
 
@@ -32,7 +32,7 @@ Open `https://studio.localhost:58443` with the disposable CA at `/tmp/studio-loc
 
 ## Release qualification
 
-`studio-candidate-smoke.sh` runs the production candidate at a local TLS origin using private fixture data. It expects tested `CASES_IMAGE`, `ENCOUNTERS_IMAGE` and `FRONTEND_IMAGE` plus the verification-only `STUDIO_SMOKE_IMAGE` (built with `studio-smoke.Dockerfile` against the frontend package) and `STUDIO_POSTGRES_IMAGE` (built from `backend/postgres`). The browser container joins the disposable frontend’s network namespace to verify the same Caddy TLS listener from CI and EC2. Worker, relay and assessor use deterministic local fixtures. This job's browser entry point is `playwright.service.config.ts`.
+`studio-candidate-smoke.sh` runs the production candidate at a local TLS origin using private fixture data. It expects tested `CASES_IMAGE`, `ENCOUNTERS_IMAGE` and `FRONTEND_IMAGE` plus the verification-only `STUDIO_SMOKE_IMAGE` (built with `studio-smoke.Dockerfile` against the frontend package) and `STUDIO_POSTGRES_IMAGE` (built from `backend/postgres`). The browser container joins the disposable frontend’s network namespace to verify the same Caddy TLS listener on the manual acceptance runner. Worker, relay and assessor use deterministic local fixtures. This job's browser entry point is `playwright.service.config.ts`.
 
 With the same image variables set, run `deploy/test-studio-rollback.sh` from the root to exercise a failed migration and a failed post-start smoke in a separate Compose project. The test checks the original release pointer, TLS service and worker readiness after restoring each predecessor format. `ROLLBACK_PORT` defaults to 58444. [Production release inputs and activation](../docs/backend-release.md)
 

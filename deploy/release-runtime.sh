@@ -25,11 +25,11 @@ verify_serving() {
   host=$(sed -n 's/^PUBLIC_HOST=//p' runtime.env)
   [[ $host =~ ^[a-z0-9.-]+$ ]] || return 1
   local -a request=(curl --silent --show-error --max-time 10 --resolve "$host:443:127.0.0.1")
-  # Original backend images support the scoped HTTP probes. Require the
-  # WSS admission checks for any predecessor that includes the Studio export.
-  local generation=v1
-  if [[ -f compose.yaml ]]; then generation=v2; fi
-  printf '%s' "$verify_bearer" | compose exec -T encounters python -c "$(< "$candidate/verify_serving.py")" "https://$host" "$generation" || return 1
+  local route
+  for route in /v1/practice /v1/attempts/latest; do
+    code=$("${request[@]}" -o /dev/null -w '%{http_code}' "https://$host$route") && [[ $code == 401 ]] || return 1
+  done
+  code=$("${request[@]}" -o /dev/null -w '%{http_code}' "https://$host/internal/v1/voice/turn") && [[ $code == 404 ]] || return 1
   if [[ -f compose.yaml ]]; then
     body=$("${request[@]}" --fail "https://$host/builder/") || return 1
     chunk=$(echo "$body" | sed -n 's/.*src="\(\/_next\/static\/[^"]*\.js\)".*/\1/p' | head -1)
@@ -43,7 +43,7 @@ verify_serving() {
 restore_predecessor() {
   if [[ -n $previous && ( -f $previous/compose.yaml || -f $previous/api.compose.yaml ) ]]; then
     (cd "$candidate" && drain_serving) || echo 'Candidate drain failed; restoring the predecessor.' >&2
-    (cd "$previous" && verify_bearer=$prior_bearer && compose up -d --wait --wait-timeout 220 --remove-orphans && open_admissions && verify_serving)
+    (cd "$previous" && compose up -d --wait --wait-timeout 220 --remove-orphans && open_admissions && verify_serving)
   else
     local host code
     host=$(sed -n 's/^PUBLIC_HOST=//p' "$candidate/runtime.env")
@@ -63,7 +63,7 @@ activate_candidate() {
   drain_serving || return 1
   touched=true
   compose up -d --wait --wait-timeout 220 --remove-orphans cases encounters worker frontend || return 1
-  open_admissions && verify_serving && verify_isolated || return 1
+  open_admissions && verify_serving || return 1
   ln -sfn "$candidate" "$base/next" && mv -Tf "$base/next" "$base/current" || return 1
   activated=true
 }

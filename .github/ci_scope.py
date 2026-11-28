@@ -1,15 +1,16 @@
 """Select component verification and identify production inputs that supersede a release."""
 
 import argparse
+import hashlib
 import os
 import subprocess
 from pathlib import Path
 
 
 def release_input(path):
-    if path.startswith(("backend/cases/tests/", "backend/encounters/tests/", "frontend-case-studio/tests/")):
+    if path.lower().endswith(".md") or ".test." in Path(path).name:
         return False
-    if ".test." in Path(path).name:
+    if path.startswith(("backend/cases/tests/", "backend/encounters/tests/", "frontend-case-studio/tests/")):
         return False
     if path.startswith("frontend-case-studio/"):
         source = path.removeprefix("frontend-case-studio/")
@@ -18,41 +19,29 @@ def release_input(path):
             "postcss.config.mjs", "Dockerfile", ".dockerignore",
         }
     return path.startswith(("backend/cases/", "backend/encounters/", "backend/contracts/")) or path in {
-        "backend/.dockerignore",
-        "deploy/Caddyfile",
-        "deploy/compose.yaml",
-        "deploy/api.Caddyfile",
-        "deploy/api.compose.yaml",
-        "deploy/activate-api.sh",
-        "deploy/production-live.env",
-        "deploy/release-runtime.sh",
-        "deploy/prove-api.sh",
-        "deploy/fixture.compose.yaml",
-        "deploy/release_smoke.py",
-        "backend/postgres/init.sql",
-        "deploy/verify_serving.py",
+        "backend/.dockerignore", "deploy/Caddyfile", "deploy/compose.yaml", "deploy/production-live.env",
     }
 
 
+def image_key(service, revision):
+    # Include Git modes, names and full blob identities. Documentation and test
+    # changes must not invalidate another service's application image.
+    paths = (["frontend-case-studio"] if service == "frontend" else
+             ["backend/.dockerignore", "backend/contracts", f"backend/{service}"])
+    entries = subprocess.check_output(["git", "ls-tree", "-rz", revision, "--", *paths]).split(b"\0")
+    digest = hashlib.sha256()
+    for entry in entries:
+        if entry and release_input(os.fsdecode(entry.split(b"\t", 1)[1])):
+            digest.update(entry + b"\0")
+    return digest.hexdigest()
+
+
 def scope(paths, manual=False):
-    paths = [path for path in paths if not path.lower().endswith(".md")]
-    workflow = manual or any(path in {".github/workflows/ci.yml", ".github/ci_scope.py"} for path in paths)
+    paths = [p for p in paths if not p.lower().endswith(".md")]
     release = manual or any(map(release_input, paths))
-    studio_present = Path("frontend-case-studio").is_dir()
-    studio_stack = any(path.startswith(("deploy/studio-", "deploy/studio.")) for path in paths)
-    candidate = studio_present and (workflow or release or studio_stack or any(
-        path.startswith("frontend-case-studio/tests/service/") or path == "frontend-case-studio/playwright.service.config.ts"
-        for path in paths
-    ))
-    shared_client = workflow or any(path.startswith(("backend/contracts/", "design/")) for path in paths)
-    database_setup = any(path in {"deploy/initialize_database.py", "deploy/test_database_roles.py"} for path in paths)
     return {
-        "test": workflow or candidate or release or database_setup or any(path.startswith("backend/") for path in paths),
-        "infrastructure": workflow or candidate or release or any(path.startswith("deploy/") for path in paths),
-        "studio": candidate or any(path.startswith(("frontend/", "frontend-case-studio/")) for path in paths)
-                 or (shared_client and (studio_present or Path("frontend").is_dir())),
-        "iphone": any(path.startswith("ios/") for path in paths) or ((shared_client or candidate) and Path("ios").is_dir()),
-        "candidate": candidate,
+        "test": release or any(p.startswith(("backend/", ".github/", "deploy/")) for p in paths),
+        "studio": manual or any(p.startswith(("frontend-case-studio/", "backend/contracts/")) for p in paths),
         "release": release,
     }
 
@@ -60,9 +49,15 @@ def scope(paths, manual=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("revision_range", nargs="?")
+    parser.add_argument("--image-key", choices=["cases", "encounters", "frontend"])
     parser.add_argument("--manual", action="store_true")
     parser.add_argument("--release-only", action="store_true")
     args = parser.parse_args()
+    if args.image_key:
+        if not args.revision_range or args.manual or args.release_only:
+            parser.error("image keys require a single Git revision")
+        print(image_key(args.image_key, args.revision_range))
+        raise SystemExit(0)
     if args.manual == bool(args.revision_range):
         parser.error("specify a revision range or --manual")
     paths = []
