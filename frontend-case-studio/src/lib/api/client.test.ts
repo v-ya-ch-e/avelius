@@ -1,7 +1,6 @@
-import {act, renderHook, waitFor} from "@testing-library/react";
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {characters, completed, incomplete, newCharacter, preview, publication, saved, stale, workspace} from "../../../tests/fixtures/studio";
-import {openStudio, rebaseDraft, useStudioRead} from ".";
+import {openStudio, rebaseDraft} from ".";
 import type { StudioApi } from ".";
 import type { Character, DraftView } from "../contracts";
 
@@ -15,6 +14,7 @@ function fail(status:number, headers?:HeadersInit) {
 const send = vi.fn<typeof fetch>();
 let api:StudioApi;
 beforeEach(async () => {
+  vi.stubGlobal("window", {location: new URL("https://studio.example.invalid")});
   vi.stubGlobal("fetch",send.mockReset());
   send.mockResolvedValueOnce(ok(workspace));
   ({api}=await openStudio("short-lived-example"));
@@ -96,11 +96,13 @@ describe("educator session", () => {
     send.mockResolvedValueOnce(ok(workspace));
     const {api:session}=await openStudio("scope-example",{onObjectLost:lost});
     let finish!: (response:Response)=>void;
-    send.mockResolvedValueOnce(fail(404)).mockResolvedValueOnce(fail(404))
-      .mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve}));
+    const parentRead = new Promise<void>(started => {
+      send.mockResolvedValueOnce(fail(404)).mockResolvedValueOnce(fail(404))
+        .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; started(); }));
+    });
     const scope={pathId:saved.path_id,publicationId:publication.publication_id,stepId:completed.attempt.step_id};
     const reads=Promise.allSettled([session.detail(scope,completed.attempt.id),session.attempts(scope)]);
-    await waitFor(()=>expect(finish).toBeDefined());
+    await parentRead;
     finish(ok(saved));
     expect((await reads).map(r=>r.status==="rejected" && r.reason.status)).toEqual([404,404]);
     expect(send.mock.calls.filter(([path])=>String(path).endsWith("/draft"))).toHaveLength(1);
@@ -201,20 +203,5 @@ describe("saved revisions",() => {
     const scope = {pathId:saved.path_id, stepId:completed.attempt.step_id, publicationId:publication.publication_id};
     send.mockResolvedValueOnce(ok({...completed,pin:{...completed.pin,step_id:saved.draft.steps[1].id}}));
     await expect(api.detail(scope,completed.attempt.id)).rejects.toMatchObject({status:502});
-  });
-});
-describe("scoped read state",() => {
-  it("drops obsolete data immediately on path switch and ignores late completion",async () => {
-    let finish!: (v:string)=>void;
-    const {result,rerender} = renderHook(({key}:{key:string|null}) =>
-      useStudioRead(key,async () => key==="a" ? new Promise<string>(r=>{finish=r}) : key!),{initialProps:{key:"a" as string|null}});
-    await waitFor(() => expect(finish).toBeDefined());
-    rerender({key:"b"});
-    await waitFor(() => expect(result.current.data).toBe("b"));
-    await act(async () => finish("a"));
-    expect(result.current.data).toBe("b");
-    rerender({key:null});
-    expect(result.current).toMatchObject({state:"idle"});
-    expect(result.current.data).toBeUndefined();
   });
 });

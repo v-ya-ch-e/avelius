@@ -83,11 +83,11 @@ The header status describes the saved working version. Show **Published** when i
 
 ## Frontend and service contract
 
-These are capabilities required by the screens. The current Cases service implements authenticated **single-case v1** authoring and publication. The separate [web demo client at revision 41b67f9](https://github.com/v-ya-ch-e/avelius/tree/41b67f9375711c5503bd47261466f19c31dec600/frontend) has reusable React/TypeScript views, Radix dialogs, Google Sans and Playwright coverage. Its single-path demo adapter assumes token-free access and local draft preview. Production Studio requires scoped educator access, revision-aware paths and learner-safe server projections. [Current case API](../docs/cases.md) · [Target HTTP contract](BACKEND_SPEC.md#3-http-contract)
+Studio uses the authenticated v2 contract for workspace discovery, draft authoring, publication and evidence. [Studio API](../docs/studio-contracts.md)
 
 | Frontend operation | Data or guarantee required from the target service |
 |---|---|
-| Enter workspace / choose path | Cases supplies the authorized current path if one exists and a catalogue with stable path ID, title, description, structure counts and working/publication status. Path discovery is a required contract addition. The current v2 specification defines per-path reads and leaves catalogue transport open. |
+| Enter workspace / choose path | Cases supplies the authorized current path if one exists and a catalogue with stable path ID, title, description, structure counts and working/publication status. The catalogue is served at `GET /v2/studio/paths`. |
 | Load, save or reorder draft | `GET/PUT /v2/studio/paths/{path}/draft` returns the authoritative revision, publication relationship, ordered steps with IDs, assignments, rubric references and readiness issues. Supply the base revision on save. Support case and rubric edits for different lessons. |
 | List and edit characters | `/v2/studio/characters` supports list/create and `/v2/studio/characters/{id}` supports read/update with revision checks. Supply authorized voice and portrait choices and indicate when a referenced revision has changed. Exact asset catalogue delivery is an integration detail. |
 | Preview / publish | `GET /v2/studio/paths/{path}/preview` returns the saved revision’s learner-safe path and briefs. `POST/GET /v2/studio/paths/{path}/publications` confirms or looks up the immutable result. Return the path ID, publication ID and source revision so the UI can reconcile response loss. |
@@ -121,9 +121,7 @@ Use page 06 at its 1440 px reference width for visual comparison. The shell uses
 - Support keyboard operation of navigation, the account menu, path and step rows, move buttons, portrait and difficulty choices, sheets and dialogs. Give icon-only controls contextual names such as **Edit Mara Weber**. Expose selected, expanded, busy and disabled states. Preserve a visible focus indicator and adequate text contrast.
 - Move focus into the opened sheet or dialog, contain it while modal and restore it to the opener or saved row on close. Escape follows the cancel/dismiss path and protects dirty edits. Announce saves, move results and field errors to assistive technology. Use text or an accessible state for every badge and check. Respect reduced motion.
 
-## Acceptance through the educator workflow
-
-Use fictional cases and two educator sessions for concurrency checks. Run browser flows through visible controls. Use service-backed checks for publication, access, preview isolation and evidence. Prototype transitions and intercepted browser fixtures verify presentation only.
+## Expected educator journeys
 
 | Check | Passing observation |
 |---|---|
@@ -137,4 +135,4 @@ Use fictional cases and two educator sessions for concurrency checks. Run browse
 | Verify exam boundaries and evidence recovery | Inspect learner-facing exam responses before and during a call. Criteria first appear in the completed exam review. Check a partial transcript, a late correction and an unavailable review. The educator sees the current cited turns and assessable denominator. Zero attempts, previews and replays have distinct count behavior. |
 | Verify access and accessibility | Exercise a learner session, another educator’s out-of-scope object and an expired session. Complete selection, character editing, step and exam editing, reordering, preview and publish with keyboard only and at larger text. Check focus recovery, field labels, live announcements and reduced motion. |
 
-The first live acceptance milestone is one published Mara encounter with its traceable debrief. The wider path requires the second authored case, reusable characters and final-exam checks. Progress across repeat attempts, exam eligibility and rating-band thresholds remain product decisions in the application specification. The frontend consumes the agreed policy from the service. [Application acceptance checks](APP_SPEC.md#acceptance-checks)
+The first live acceptance milestone is one published Mara encounter with its traceable debrief. The wider path requires the second authored case, reusable characters and final-exam checks. The frontend uses the server’s progress and exam policy. [Application acceptance checks](APP_SPEC.md#acceptance-checks)

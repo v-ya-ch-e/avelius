@@ -37,11 +37,9 @@ Build the published learning path around one repeatable live loop. An educator a
 
 ## Testing and verification
 
-- Run the relevant backend tests for every backend change. Add focused regression coverage when existing tests miss a changed behavior. Keep assertions and coverage meaningful. Never skip, weaken, or rewrite tests simply to make a failing result pass.
-- For affected backend flows, test the failure modes that can corrupt data, such as stale drafts, duplicate or out-of-order callbacks, transcript corrections, and interrupted call cleanup. For disclosure changes, check paraphrases, false premises, broad requests, and the same facts across presets.
-- For UI and integration changes, exercise the affected user flow through its normal entry point, including the relevant recovery state. For changes spanning services, smoke-test the publish → call → debrief → Studio loop and confirm that the version and attempt match throughout.
-- Verify voice behavior on the target device with the chosen provider and voice. Use OpenAI GPT-Live for live speech and OpenAI Responses for asynchronous assessment. Measure end-to-end response and interruption timing on real audio, and test student barge-in separately from patient-initiated overlap. Use fixtures for routine CI and keep paid smoke tests bounded.
-- Report the checks actually run, their results, and any remaining verification gap. Label recordings, mocks, or text fallbacks as such in demos and keep them distinct from evidence of live voice behavior.
+- Keep automated verification static or fast and in-process. Run the affected checks described in the [CI guide](.github/workflows/README.md). Backend tests may use disposable PostgreSQL and fictional fixtures. Add focused regressions for changed behavior and keep existing fast coverage meaningful.
+- Exercise failure paths that can corrupt data, including stale drafts, duplicate events, transcript corrections and interrupted call cleanup. Test disclosure paraphrases, false premises and broad requests when changing disclosure behavior.
+- Report the checks that ran, their results and any verification gaps. Label scripted samples as examples. Keep the demo's actual audio observations distinct from automated verification.
 
 ## Git and integration
 
@@ -51,7 +49,7 @@ Build the published learning path around one repeatable live loop. An educator a
 ## GitHub Actions and deployment
 
 - Use GitHub Actions for CI and deployment. Once deployment configuration and workflows exist, update them in the same change whenever build inputs, runtime versions, environment variables, migrations, service dependencies, or entry points change. Each deployment must support every feature intended for that environment.
-- Keep builds reproducible using the project's checked-in dependency manifests and lockfiles. Supply secrets through the deployment environment or GitHub Actions secrets. Keep CI checks meaningful and verify deployment with the relevant smoke flow when an environment is available. Report when deployment could not be verified.
+- Keep builds reproducible using the project's checked-in dependency manifests and lockfiles. Supply secrets through the deployment environment or GitHub Actions secrets. Keep CI checks meaningful and verify the running deployment with the documented read-only checks when an environment is available. Report when deployment could not be verified.
 
 ## Specifications, documentation, and plans
 

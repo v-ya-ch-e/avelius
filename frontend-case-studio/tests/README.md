@@ -1,3 +1,3 @@
-# Frontend verification
+# Studio tests
 
-Run npm run test:unit for Testing Library and Vitest checks. setup.ts configures DOM assertions. Keep fictional vectors and browser helpers in this tree.
+Run `npm run test:unit` from the Studio directory. Vitest runs API and contract checks in Node using fictional fixtures.

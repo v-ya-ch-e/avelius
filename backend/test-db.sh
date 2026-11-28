@@ -8,8 +8,12 @@ case "$db" in
 esac
 case "$db" in *[!a-z0-9_]*) exit 2 ;; esac
 cd "$(dirname "$0")"
-docker compose -f compose.yaml exec -T postgres createdb -U postgres "$db"
-docker compose -f compose.yaml exec -T postgres psql -v ON_ERROR_STOP=1 -U postgres -d "$db" <<SQL
+export PGHOST="${PGHOST:-127.0.0.1}"
+export PGPORT="${PGPORT:-${POSTGRES_PORT:-55432}}"
+export PGUSER="${PGUSER:-postgres}"
+export PGPASSWORD="${PGPASSWORD:-admin_local}"
+createdb "$db"
+psql -v ON_ERROR_STOP=1 -d "$db" <<SQL
 REVOKE ALL ON DATABASE "$db" FROM PUBLIC;
 GRANT CONNECT ON DATABASE "$db" TO cases, encounters;
 REVOKE ALL ON SCHEMA public FROM PUBLIC;
@@ -17,5 +21,5 @@ CREATE SCHEMA cases AUTHORIZATION cases;
 CREATE SCHEMA encounters AUTHORIZATION encounters;
 SQL
 for service in cases encounters; do
-    (cd "$service" && DATABASE_URL="postgresql+psycopg://${service}:${service}_local@127.0.0.1:${POSTGRES_PORT:-55432}/$db" uv run --frozen alembic upgrade head)
+    (cd "$service" && DATABASE_URL="postgresql+psycopg://${service}:${service}_local@$PGHOST:$PGPORT/$db" uv run --frozen alembic upgrade head)
 done

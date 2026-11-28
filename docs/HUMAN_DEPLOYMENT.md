@@ -1,6 +1,6 @@
 # What I need from you to set up AWS
 
-You can set up temporary CLI access now. The [first provisioning runbook](first-provisioning.md) deploys the production infrastructure and its execution role after the region and spending range are agreed. [Implementation plan](../plans_and_specs/DEPLOYMENT_PLAN.md)
+You can set up temporary CLI access now. The [first provisioning runbook](first-provisioning.md) deploys the production infrastructure and its execution role after the region and spending range are agreed.
 
 1. **Choose the destination.** Share the AWS account ID, region, public hostname, monthly spending range and alert contact. Mention any existing VPC or DNS zone to reuse and any required retention period. I can propose sizes and show you estimated charges before provisioning.
 2. **Sign in from the terminal that will run the commands.** For a personal account, use your existing AWS Console sign-in with AWS CLI v2.32.0 or later. If the SSO wizard is asking for a start URL, press Ctrl+C. Check the CLI version, then start a browser login. Choose the profile's default AWS region if prompted. [AWS CLI browser login](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sign-in.html)

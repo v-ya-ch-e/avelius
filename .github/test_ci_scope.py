@@ -9,12 +9,12 @@ class ComponentSelection(unittest.TestCase):
         for paths, expected in (
             (["README.md", "backend/contracts/README.MD", "deploy/README.md"], set()),
             (["backend/cases/app/main.py"], {"test", "release"}),
-            (["backend/encounters/tests/test_media_tls.py"], {"test"}),
+            (["backend/encounters/tests/test_path_activity.py"], {"test"}),
             (["backend/contracts/avelius_contracts/v2.py"], {"test", "studio", "release"}),
             (["deploy/compose.yaml", "deploy/production-live.env"], {"test", "release"}),
             (["frontend-case-studio/src/app/layout.tsx"], {"test", "studio", "release"}),
             (["frontend-case-studio/src/app/layout.test.tsx"], {"studio"}),
-            (["ios/Avelius/Session.swift"], set()),
+            (["ios/Avelius/Session.swift"], {"iphone"}),
             (["deploy/activate-api.sh", ".github/workflows/ci.yml"], {"test"}),
         ):
             with self.subTest(paths=paths):

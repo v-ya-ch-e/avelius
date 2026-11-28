@@ -6,4 +6,4 @@ Pass an AbortSignal to reads and mutations tied to a route or editor. For React 
 
 Save drafts against the DraftView originally opened. Save a character with its stable ID and opened revision; re-use the ID when retrying creation. Save and publication return acknowledged records and reconcile an ambiguous write by looking up its content, revision or publication intent. Keep the open input for errors. On a conflict, load the latest head and call `rebaseDraft` to produce a proposed merge and conflicting field paths. Present it for review before a new save. Validation fields use server JSON pointers. A 429 supplies a retryAt timestamp and the client enforces that interval on the throttled operation. Evidence methods require the complete historical path, step and publication scope.
 
-The [wire handoff](../../../../docs/studio-contracts.md) lists service ownership and transport availability. Unit tests in this folder use synthetic replies with the C0/A1 fixtures.
+The [wire handoff](../../../../docs/studio-contracts.md) lists service ownership and transport availability. Unit tests in this folder use sample responses from the shared wire examples.

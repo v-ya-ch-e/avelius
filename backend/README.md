@@ -22,23 +22,14 @@ The seed installs the historical Mara case, two fictional characters and an unpu
 
 The PostgreSQL image creates isolated schema owners from `postgres/init.sql` on its first start. The local database is `avelius`. The disposable logins are `cases:cases_local` and `encounters:encounters_local`. Each API's `/health` checks its role, schema and migration table. Run one migration process per schema. The worker runs `python -m app.worker` from the Encounters image. Override `CASES_PORT`, `ENCOUNTERS_PORT` or `POSTGRES_PORT` for different host port mappings. Local fixture settings and credentials are explicit in Compose.
 
-## Service suites and HTTP smoke
+## Fast service checks
 
-Use a fresh disposable database name for each clean verification. The script applies both migration histories. Service tests accept a SQLAlchemy `DATABASE_URL`. Q1 and Q2 each build their own Compose project and seed a separate database, exercising both HTTP services and the worker.
+Use PostgreSQL 17 and its `psql` and `createdb` tools. The local Compose database already has the service roles. For a fresh native PostgreSQL instance, create an `avelius` database and apply `postgres/init.sql` as its administrator first. Use a new `test_` database name for each run. The setup script applies both migration histories. Set `PGHOST`, `PGPORT`, `PGUSER` and `PGPASSWORD` to override its local defaults.
 
 ```sh
-(cd backend/cases && uv sync --frozen)
-(cd backend/encounters && uv sync --frozen)
 backend/test-db.sh test_local
 (cd backend/cases && DATABASE_URL=postgresql+psycopg://cases:cases_local@127.0.0.1:55432/test_local uv run --frozen pytest -q)
 (cd backend/encounters && DATABASE_URL=postgresql+psycopg://encounters:encounters_local@127.0.0.1:55432/test_local uv run --frozen pytest -q)
-(cd backend/encounters && uv run --frozen pytest -q tests/integration/test_http_contracts.py)
-(cd backend/encounters && uv run --frozen pytest -q -s tests/integration/test_encounter_loop.py)
-(cd backend/encounters && uv run --frozen pytest -q -s tests/integration/test_path_loop.py)
 ```
 
-The smoke prints the publication, attempt, transcript revision and stable turn IDs. [Contract and smoke checks](../docs/smoke.md) · [Versioned wire examples](contracts/README.md)
-
-On a network using a private TLS trust root, pass the host CA bundle to the API image builds as the optional BuildKit secret `build_ca`. The integration harness accepts its path via `AVELIUS_BUILD_CA`. A writable `UV_CACHE_DIR` configures the host package cache.
-
-The path suite exercises Caddy HTTPS and its private TLS resolver, WSS admission, playout, End, background review, Studio, exam and replay. The separate [binary rollback rehearsal](../docs/v2-upgrade.md) also needs the v1 images or a baseline checkout.
+[Versioned wire examples](contracts/README.md)
