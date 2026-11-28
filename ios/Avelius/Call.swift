@@ -7,6 +7,7 @@ struct CallView: View {
   @ObservedObject var voice: Voice
   @AppStorage("captions") private var captions = true
   @AppStorage("callNoise") private var noise = false
+  @StateObject private var sampleSpeech = SampleSpeech()
   @State private var sampleLine = 0
   @State private var sampleMuted = false
   @State private var sampleCaptions = true
@@ -23,12 +24,7 @@ struct CallView: View {
         Text(encounter.heading).font(.headline)
         HStack {
           Spacer()
-          Button {
-            details = true
-          } label: {
-            Image(systemName: "info.circle").font(.title3).frame(width: 44, height: 44).background(
-              Theme.surface, in: Circle())
-          }.accessibilityLabel("Call details")
+          IconControl(symbol: "info.circle", label: "Call details") { details = true }
         }
       }
       ScrollView {
@@ -37,9 +33,11 @@ struct CallView: View {
             .padding(.top, 18)
           Text(encounter.isPreview ? "Sample call · microphone off" : "Simulated patient")
             .foregroundStyle(Theme.secondary)
-          Artwork(name: "orb").frame(width: 168, height: 168).clipShape(Circle()).scaleEffect(
-            reduceMotion ? 1 : 1 + CGFloat(voice.level) * 0.035
-          ).opacity(voice.interrupted ? 0.55 : 1).padding(.top, 32).padding(.bottom, 38)
+          PatientOrb(
+            output: encounter.isPreview ? sampleSpeech.output : voice.output,
+            interrupted: voice.interrupted
+          )
+          .padding(.top, 32).padding(.bottom, 38)
           if encounter.isPreview, let scenario = OfflinePreview.scenario(for: encounter.step) {
             let lines = scenario.turns
             let offset =
@@ -54,9 +52,33 @@ struct CallView: View {
                 (line.speaker == "patient" ? encounter.step.patientName : "Sample learner") + " · "
                   + line.text
               )
-              .font(.callout).foregroundStyle(Theme.secondary)
+              .font(.callout).foregroundStyle(Theme.secondary).contentTransition(.opacity)
             }
-            Button("Next sample line") { sampleLine += 1 }
+            HStack(spacing: 12) {
+              if line.speaker == "patient" {
+                IconControl(
+                  symbol: sampleSpeech.active ? "stop.fill" : "speaker.wave.2.fill",
+                  label: sampleSpeech.active ? "Stop sample voice" : "Play patient line"
+                ) {
+                  if sampleSpeech.active {
+                    sampleSpeech.stop()
+                  } else {
+                    sampleSpeech.play(line.text)
+                  }
+                }
+              }
+              Button {
+                sampleSpeech.stop()
+                sampleLine += 1
+              } label: {
+                Label("Next sample line", systemImage: "arrow.right").font(
+                  .subheadline.weight(.semibold)
+                )
+                .padding(.horizontal, 16).frame(minHeight: 44).learnerGlass(
+                  in: Capsule(), interactive: true)
+              }.buttonStyle(.plain)
+            }.padding(.top, 8)
+            Problem(text: sampleSpeech.issue)
           } else {
             if let start = voice.started {
               TimelineView(.periodic(from: .now, by: 1)) { tick in
@@ -85,20 +107,31 @@ struct CallView: View {
           }
         }.frame(maxWidth: .infinity)
       }
-      HStack(spacing: 0) {
-        control("Microphone", micMuted ? "mic.slash.fill" : "mic.fill", selected: micMuted) {
-          if encounter.isPreview { sampleMuted.toggle() } else { Task { await voice.toggleMute() } }
+      GlassControlGroup {
+        HStack(spacing: 0) {
+          control("Microphone", micMuted ? "mic.slash.fill" : "mic.fill", selected: micMuted) {
+            if encounter.isPreview {
+              sampleMuted.toggle()
+            } else {
+              Task { await voice.toggleMute() }
+            }
+          }
+          control("Captions", "captions.bubble", selected: showCaptions) {
+            if encounter.isPreview { sampleCaptions.toggle() } else { captions.toggle() }
+          }
+          control("End call", "phone.down.fill", destructive: true) { ending = true }
         }
-        control("Captions", "captions.bubble", selected: showCaptions) {
-          if encounter.isPreview { sampleCaptions.toggle() } else { captions.toggle() }
-        }
-        control("End call", "phone.down.fill", destructive: true) { ending = true }
       }.padding(.bottom, 36)
     }.padding(.horizontal, Theme.inset).padding(.top, 6)
       .onChange(of: voice.started) { _, _ in voice.setNoise(noise) }.onChange(of: noise) {
         _, value in voice.setNoise(value)
       }
+      .animation(reduceMotion ? nil : .smooth(duration: 0.22), value: sampleLine)
+      .animation(reduceMotion ? nil : .smooth(duration: 0.2), value: showCaptions)
+      .animation(reduceMotion ? nil : .smooth(duration: 0.2), value: micMuted)
+      .onDisappear { if encounter.isPreview { sampleSpeech.stop() } }
       .onChange(of: phase) { _, state in
+        if state != .active && encounter.isPreview { sampleSpeech.stop() }
         if state == .background && !encounter.isPreview {
           session.finish(encounter, interrupted: true)
         }
@@ -114,6 +147,7 @@ struct CallView: View {
       .alert("End this call?", isPresented: $ending) {
         Button("Keep talking", role: .cancel) {}
         Button("End call", role: .destructive) {
+          if encounter.isPreview { sampleSpeech.stop() }
           session.finish(encounter, interrupted: voice.interrupted)
         }
       } message: {
@@ -123,35 +157,37 @@ struct CallView: View {
             : "Your available conversation will be saved.")
       }
       .sheet(isPresented: $details) {
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: 14) {
           HStack {
             Text("Call details").font(.title.bold())
             Spacer()
-            Button("Done") { details = false }
+            SheetClose { details = false }
           }
-          HStack {
-            Portrait(step: encounter.step, size: 64)
-            VStack(alignment: .leading) {
-              Text(encounter.step.patientName).font(.headline)
-              Text(encounter.step.patientSubtitle).font(
-                .caption)
-            }
-          }
-          Text(encounter.step.title).font(.headline)
-          Text(encounter.step.brief).foregroundStyle(Theme.secondary)
-          Divider()
-          Text("Call settings").font(.headline)
-          Toggle("Realistic call noise", isOn: encounter.isPreview ? $sampleNoise : $noise)
-          Text(
-            encounter.isPreview
-              ? "Preview this setting. Sample calls use text only."
-              : noise
-                ? "Adds background noise and brief changes in clarity, like a real phone line."
-                : "Clear audio. Hear the patient without simulated line interference."
-          ).font(.callout).foregroundStyle(Theme.muted)
-        }.padding(Theme.inset).presentationDragIndicator(.visible).presentationDetents([
-          .medium, .large,
-        ]).presentationBackground(Theme.panel)
+          ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+              HStack {
+                Portrait(step: encounter.step, size: 64)
+                VStack(alignment: .leading) {
+                  Text(encounter.step.patientName).font(.headline)
+                  Text(encounter.step.patientSubtitle).font(
+                    .caption)
+                }
+              }
+              Text(encounter.step.title).font(.headline)
+              Text(encounter.step.brief).foregroundStyle(Theme.secondary)
+              Divider()
+              Text("Call settings").font(.headline)
+              Toggle("Realistic call noise", isOn: encounter.isPreview ? $sampleNoise : $noise)
+              Text(
+                encounter.isPreview
+                  ? "The live call can include background noise. Sample voice playback stays clear."
+                  : noise
+                    ? "Adds background noise and brief changes in clarity, like a real phone line."
+                    : "Clear audio. Hear the patient without simulated line interference."
+              ).font(.callout).foregroundStyle(Theme.muted)
+            }.frame(maxWidth: .infinity, alignment: .leading)
+          }.scrollBounceBehavior(.basedOnSize)
+        }.padding(Theme.inset).presentationDetents([.fraction(0.62), .large]).learnerSheet()
       }
   }
   private func control(
@@ -160,12 +196,42 @@ struct CallView: View {
   ) -> some View {
     Button(action: action) {
       VStack(spacing: 8) {
-        Image(systemName: icon).font(.title2).frame(width: 64, height: 64).background(
-          destructive
-            ? Color(red: 0.35, green: 0.12, blue: 0.19) : selected ? Theme.border : Theme.surface,
-          in: Circle())
+        Image(systemName: icon).font(.title2).contentTransition(.symbolEffect(.replace))
+          .frame(width: 64, height: 64)
+          .learnerGlass(
+            in: Circle(),
+            tint: destructive
+              ? .red.opacity(0.46) : selected ? Theme.color("primary").opacity(0.55) : nil,
+            interactive: true)
         Text(title).font(.caption.weight(.semibold))
       }.frame(maxWidth: .infinity)
-    }.buttonStyle(.plain).accessibilityValue(destructive ? "" : selected ? "On" : "Off")
+    }.buttonStyle(.plain).accessibilityValue(
+      destructive
+        ? "" : title == "Microphone" ? (selected ? "Muted" : "Unmuted") : selected ? "On" : "Off")
+  }
+}
+
+private struct GlassControlGroup<Content: View>: View {
+  @ViewBuilder var content: Content
+  @ViewBuilder var body: some View {
+    if #available(iOS 26, *) { GlassEffectContainer(spacing: 8) { content } } else { content }
+  }
+}
+struct PatientOrb: View {
+  @ObservedObject var output: PatientOutput
+  let interrupted: Bool
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  var body: some View {
+    let amount = interrupted ? 0 : output.level
+    ZStack {
+      Circle().fill(Theme.mint.opacity(0.25 * amount)).blur(radius: 16)
+        .scaleEffect(reduceMotion ? 1 : 1 + 0.24 * amount)
+      Artwork(name: "orb").clipShape(Circle())
+        .overlay(Circle().stroke(.white.opacity(0.10 + 0.34 * amount), lineWidth: 1.2))
+        .brightness(0.075 * amount)
+        .scaleEffect(reduceMotion ? 1 : 1 + 0.125 * amount)
+    }.frame(width: 168, height: 168).opacity(interrupted ? 0.55 : 1)
+      .animation(.easeOut(duration: reduceMotion ? 0.12 : 0.07), value: amount)
+      .accessibilityHidden(true)
   }
 }

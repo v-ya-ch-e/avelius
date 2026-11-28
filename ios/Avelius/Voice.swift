@@ -3,28 +3,6 @@ import Combine
 import ElevenLabs
 import Foundation
 
-private final class AudioMeter: ConversationAudioObserver, @unchecked Sendable {
-  var report: (@Sendable (Float) -> Void)?
-  // The SDK invokes this observer serially on its output audio queue.
-  private var frames = 0
-  func didReceive(_ buffer: AVAudioPCMBuffer) {
-    frames += Int(buffer.frameLength)
-    guard frames >= Int(buffer.format.sampleRate / 8) else { return }
-    frames = 0
-    var energy: Float = 0
-    let count = Int(buffer.frameLength)
-    guard count > 0 else { return }
-    if let samples = buffer.floatChannelData?[0] {
-      for i in stride(from: 0, to: count, by: 8) { energy = max(energy, abs(samples[i])) }
-    } else if let samples = buffer.int16ChannelData?[0] {
-      for i in stride(from: 0, to: count, by: 8) {
-        energy = max(energy, abs(Float(samples[i])) / 32768)
-      }
-    }
-    report?(min(1, energy))
-  }
-}
-
 private final class LineNoise {
   private let engine = AVAudioEngine()
   private let player = AVAudioPlayerNode()
@@ -70,8 +48,8 @@ struct Caption: Identifiable {
 @MainActor final class Voice: ObservableObject {
   private let client = ConversationClient()
   private let noise = LineNoise()
-  private let meter = AudioMeter()
-  @Published var level: Float = 0
+  private let meter = PatientAudioMeter()
+  let output = PatientOutput()
   private var subscriptions = Set<AnyCancellable>()
   private var api: API?
   private var attempt = ""
@@ -88,8 +66,11 @@ struct Caption: Identifiable {
   @Published var message = ""
   @Published var started: Date?
   init() {
-    meter.report = { [weak self] value in
-      Task { @MainActor in if self?.accepting == true { self?.level = value } }
+    meter.report = { [weak self] decibels, time in
+      Task { @MainActor in
+        guard let self, self.accepting, !self.interrupted else { return }
+        self.output.receive(decibels, at: time)
+      }
     }
     client.addAgentAudioObserver(meter)
     client.$chatHistory.sink { [weak self] history in self?.observe(history.compactMap(\.message)) }
@@ -98,7 +79,9 @@ struct Caption: Identifiable {
     }
     client.callbacks.onInterruption = { [weak self] _ in
       Task { @MainActor in
-        guard let self, self.accepting, let item = self.captions.last, item.speaker == "patient"
+        guard let self, self.accepting else { return }
+        self.output.reset()
+        guard let item = self.captions.last, item.speaker == "patient"
         else { return }
         self.interruptedKeys.insert(item.id)
         self.update(item.id, speaker: item.speaker, text: "", interrupted: true)
@@ -226,7 +209,7 @@ struct Caption: Identifiable {
   private func lostConnection() {
     guard accepting else { return }
     interrupted = true
-    level = 0
+    output.reset()
     noise.setEnabled(false)
     heartbeat?.cancel()
   }
@@ -240,7 +223,7 @@ struct Caption: Identifiable {
   // Silence locally before doing any remote End or finalization work.
   func silence() {
     accepting = false
-    level = 0
+    output.reset()
     noise.setEnabled(false)
     client.setAgentMuted(true)
     heartbeat?.cancel()

@@ -9,23 +9,46 @@ import SwiftUI
 struct Root: View {
   @EnvironmentObject private var session: Session
   @Environment(\.scenePhase) private var phase
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  private var screenID: String {
+    switch session.destination {
+    case .learn: return "learn"
+    case .brief(let id): return "brief-" + id
+    case .call(let e): return "call-" + e.id
+    case .review(let e): return "review-" + e.id
+    case .complete(let e): return "complete-" + e.id
+    }
+  }
   var body: some View {
     ZStack {
-      Theme.bg.ignoresSafeArea()
-      switch session.destination {
-      case .learn: LearnView()
-      case .brief(let id):
-        if let step = session.path?.steps.first(where: { $0.id == id }) {
-          BriefView(step: step)
-        } else {
-          LearnView()
+      ZStack {
+        Theme.bg
+        RadialGradient(
+          colors: [Theme.color("primary").opacity(0.18), .clear],
+          center: .topTrailing, startRadius: 0, endRadius: 440)
+      }.ignoresSafeArea()
+      Group {
+        switch session.destination {
+        case .learn: LearnView()
+        case .brief(let id):
+          if let step = session.path?.steps.first(where: { $0.id == id }) {
+            BriefView(step: step)
+          } else {
+            LearnView()
+          }
+        case .call(let encounter):
+          CallView(encounter: encounter, voice: session.voice).id(encounter.id)
+        case .review(let encounter): ReviewView(encounter: encounter).id(encounter.id)
+        case .complete(let encounter): CompletionView(encounter: encounter)
         }
-      case .call(let encounter):
-        CallView(encounter: encounter, voice: session.voice).id(encounter.id)
-      case .review(let encounter): ReviewView(encounter: encounter).id(encounter.id)
-      case .complete(let encounter): CompletionView(encounter: encounter)
       }
-    }.foregroundStyle(Theme.text).tint(Theme.mint)
+      .id(screenID)
+      .transition(
+        reduceMotion
+          ? .opacity : .opacity.combined(with: .offset(x: screenID == "learn" ? -18 : 18)))
+
+    }.animation(reduceMotion ? .easeOut(duration: 0.12) : .smooth(duration: 0.30), value: screenID)
+      .foregroundStyle(Theme.text).tint(Theme.mint)
       .task(id: phase == .active && session.shouldRefreshPath) {
         guard phase == .active, session.shouldRefreshPath else { return }
         await pollVisible(
@@ -46,10 +69,7 @@ struct Root: View {
 struct BackControl: View {
   let action: () -> Void
   var body: some View {
-    Button(action: action) {
-      Image(systemName: "chevron.left").font(.title3.weight(.medium)).frame(width: 44, height: 44)
-        .background(Theme.surface, in: Circle())
-    }.buttonStyle(.plain).accessibilityLabel("Back to learning path")
+    IconControl(symbol: "chevron.left", label: "Back to learning path", action: action)
   }
 }
 struct CompletionView: View {

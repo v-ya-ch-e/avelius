@@ -1,3 +1,5 @@
+import AVFoundation
+import Combine
 import SwiftUI
 import XCTest
 
@@ -264,7 +266,73 @@ private final class HTTPContract: URLProtocol {
     task.cancel()
     await task.value
   }
-  private func attach<V: View>(_ view: V, _ name: String) async {
+  func testOrbTracksStereoPatientOutputAndReturnsToRest() async throws {
+    let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 2))
+    let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 480))
+    buffer.frameLength = 480
+    let meter = PatientAudioMeter()
+    let output = PatientOutput()
+    let heard = expectation(description: "Audible speech reaches orb")
+    meter.report = { db, t in
+      // A peak of 0.5 on the right only, during half of the 40 ms window, has RMS 0.25.
+      XCTAssertEqual(db, 20 * log10(Float(0.25)), accuracy: 0.03)
+      Task { @MainActor in
+        output.receive(db, at: t)
+        heard.fulfill()
+      }
+    }
+    for slice in 0..<4 {
+      let samples = try XCTUnwrap(buffer.floatChannelData)
+      for i in 0..<480 {
+        samples[0][i] = 0
+        samples[1][i] = slice < 2 ? 0.5 : 0
+      }
+      meter.didReceive(buffer)
+    }
+    await fulfillment(of: [heard], timeout: 1)
+    XCTAssertGreaterThan(output.level, 0.6)
+    try await Task.sleep(for: .milliseconds(330))
+    XCTAssertEqual(output.level, 0)
+    let beforeCutoff = ProcessInfo.processInfo.systemUptime
+    output.receive(-15)
+    output.reset()
+    output.receive(-12, at: beforeCutoff)
+    XCTAssertEqual(output.level, 0)
+    output.receive(-75)
+    XCTAssertEqual(output.level, 0)
+  }
+
+  func testPreviewPatientSpeechDrivesOrbAndStops() async throws {
+    let speech = SampleSpeech()
+    defer { speech.stop() }
+    let audible = expectation(description: "Offline patient playback drives the orb")
+    let observer = speech.output.$level.filter { $0 > 0.05 }.prefix(1).sink { _ in audible.fulfill()
+    }
+    defer { observer.cancel() }
+    speech.play("Usually I take it in the morning.")
+    await fulfillment(of: [audible], timeout: 10)
+    XCTAssertTrue(speech.issue.isEmpty, speech.issue)
+    speech.stop()
+    XCTAssertFalse(speech.active)
+    XCTAssertEqual(speech.output.level, 0)
+  }
+
+  func testCaseBriefSheetAtStandardAndAccessibleTextSizes() async {
+    let step = OfflinePreview.cases[0].step
+    let sheet = CaseBriefSheet(
+      step: step, sample: true, updated: false, close: {}, lastAttempt: {}, start: {})
+    for (name, size) in [
+      ("Case sheet", DynamicTypeSize.large), ("Case sheet large text", .accessibility2),
+    ] {
+      let presented = LearnView().environmentObject(Session()).sheet(isPresented: .constant(true)) {
+        sheet.environment(\.dynamicTypeSize, size).preferredColorScheme(.dark)
+      }
+      await attach(presented, name, settle: .milliseconds(850))
+    }
+  }
+  private func attach<V: View>(_ view: V, _ name: String, settle: Duration = .milliseconds(300))
+    async
+  {
     guard
       let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first
     else { return XCTFail("Missing scene") }
@@ -279,7 +347,7 @@ private final class HTTPContract: URLProtocol {
     window.makeKeyAndVisible()
     host.view.setNeedsLayout()
     host.view.layoutIfNeeded()
-    try? await Task.sleep(for: .milliseconds(300))
+    try? await Task.sleep(for: settle)
     let format = UIGraphicsImageRendererFormat()
     format.scale = 1
     format.opaque = true

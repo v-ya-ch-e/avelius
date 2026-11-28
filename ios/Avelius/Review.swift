@@ -17,6 +17,7 @@ struct CurrentReview {
 }
 struct ReviewView: View {
   @EnvironmentObject var session: Session
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.scenePhase) private var phase
   let encounter: Encounter
   @State private var current = CurrentReview()
@@ -132,7 +133,7 @@ struct ReviewView: View {
             Button("Full transcript") {
               evidenceTurn = nil
               sheet = .transcript
-            }
+            }.buttonStyle(CompactGlassButton())
           }
           if attempt?.transcriptStatus == "partial" {
             Text("Only part of this conversation was available.").font(.footnote).foregroundStyle(
@@ -143,7 +144,9 @@ struct ReviewView: View {
       ActionButton(title: "Back to learning path", primary: false) { session.learn() }.padding(
         .horizontal, Theme.inset
       ).padding(.bottom, 8)
-    }.task(id: phase) {
+    }.animation(
+      reduceMotion ? nil : .smooth(duration: 0.25), value: current.review?.transcriptRevision
+    ).task(id: phase) {
       guard phase == .active, !encounter.isPreview else { return }
       await pollVisible({ try await refresh() }, failed: { error = $0.localizedDescription })
     }
@@ -159,8 +162,16 @@ struct ReviewView: View {
             : item == .actions
               ? "Expected actions" : item == .timeline ? "Call timeline" : "Full transcript"
         ).navigationBarTitleDisplayMode(.inline)
-        .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { sheet = nil } } }
-      }.presentationBackground(Theme.panel).presentationDragIndicator(.visible).presentationDetents(
+        .toolbar {
+          ToolbarItem(placement: .topBarTrailing) {
+            Button {
+              sheet = nil
+            } label: {
+              Image(systemName: "xmark")
+            }.accessibilityLabel("Close")
+          }
+        }
+      }.learnerSheet().presentationDetents(
         [.medium, .large])
     }
   }
@@ -301,13 +312,14 @@ struct ReviewView: View {
         if moments.isEmpty { Text("No assessable moments in this call.") }
         ForEach(moments) { m in
           Button {
-            selected = m.id
+            withAnimation(reduceMotion ? nil : .smooth(duration: 0.24)) { selected = m.id }
           } label: {
             HStack {
               Text(clockText(m.atMs)).monospacedDigit()
               Text(m.title)
               Spacer()
               Image(systemName: focused?.id == m.id ? "checkmark.circle.fill" : "circle")
+                .contentTransition(.symbolEffect(.replace))
             }
           }
         }

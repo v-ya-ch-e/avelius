@@ -27,10 +27,18 @@ enum Theme {
 }
 struct Artwork: View {
   let name: String
-  var body: some View {
-    if let url = Bundle.main.url(forResource: name, withExtension: "png", subdirectory: "assets"),
+  private static let images = NSCache<NSString, UIImage>()
+  private var image: UIImage? {
+    if let existing = Self.images.object(forKey: name as NSString) { return existing }
+    guard
+      let url = Bundle.main.url(forResource: name, withExtension: "png", subdirectory: "assets"),
       let image = UIImage(contentsOfFile: url.path)
-    {
+    else { return nil }
+    Self.images.setObject(image, forKey: name as NSString)
+    return image
+  }
+  var body: some View {
+    if let image {
       Image(uiImage: image).resizable().scaledToFit().accessibilityHidden(true)
     } else {
       Image(systemName: "person.crop.circle.fill").resizable().scaledToFit().foregroundStyle(
@@ -49,6 +57,83 @@ struct Portrait: View {
     ).frame(width: size, height: size).clipShape(Circle())
   }
 }
+/// Keep the shared controls available on devices running the original iOS 17 target.
+private struct GlassSurface<S: Shape>: ViewModifier {
+  let shape: S
+  let tint: Color?
+  let interactive: Bool
+  @Environment(\.accessibilityReduceTransparency) private var opaque
+  @ViewBuilder func body(content: Content) -> some View {
+    if opaque {
+      content.background(Theme.surface, in: shape)
+        .overlay { shape.strokeBorderFallback(tint ?? Theme.border) }
+    } else if #available(iOS 26, *) {
+      content.glassEffect(.regular.tint(tint).interactive(interactive), in: shape)
+    } else {
+      content.background(.regularMaterial, in: shape)
+        .background(shape.fill(tint ?? Theme.surface))
+        .overlay { shape.strokeBorderFallback(Theme.border) }
+    }
+  }
+}
+extension Shape {
+  fileprivate func strokeBorderFallback(_ color: Color) -> some View {
+    stroke(color.opacity(0.65), lineWidth: 1).allowsHitTesting(false)
+  }
+}
+extension View {
+  func learnerGlass<S: Shape>(in shape: S, tint: Color? = nil, interactive: Bool = false)
+    -> some View
+  {
+    modifier(GlassSurface(shape: shape, tint: tint, interactive: interactive))
+  }
+  func panel() -> some View {
+    padding(18).frame(maxWidth: .infinity, alignment: .leading)
+      .learnerGlass(
+        in: RoundedRectangle(cornerRadius: Theme.radius), tint: Theme.panel.opacity(0.38))
+  }
+  @ViewBuilder func learnerSheet() -> some View {
+    if #available(iOS 26, *) {
+      self.background(Theme.bg.opacity(0.80).ignoresSafeArea()).presentationDragIndicator(.visible)
+    } else {
+      self.presentationDragIndicator(.visible).presentationBackground(.regularMaterial)
+    }
+  }
+}
+struct IconControl: View {
+  let symbol: String
+  let label: String
+  let action: () -> Void
+  var body: some View {
+    Button(action: action) {
+      Image(systemName: symbol).font(.system(size: 17, weight: .semibold))
+        .frame(width: 44, height: 44).contentShape(Circle())
+        .learnerGlass(in: Circle(), interactive: true)
+    }.buttonStyle(.plain).accessibilityLabel(label)
+  }
+}
+struct SheetClose: View {
+  let action: () -> Void
+  var body: some View { IconControl(symbol: "xmark", label: "Close", action: action) }
+}
+struct CompactGlassButton: ButtonStyle {
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label.font(.subheadline.weight(.semibold))
+      .padding(.horizontal, 16).frame(minHeight: 44)
+      .learnerGlass(in: Capsule(), interactive: true)
+      .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
+      .animation(reduceMotion ? nil : .snappy(duration: 0.18), value: configuration.isPressed)
+  }
+}
+struct PathPress: ButtonStyle {
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label.scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
+      .opacity(configuration.isPressed ? 0.85 : 1)
+      .animation(reduceMotion ? nil : .snappy(duration: 0.18), value: configuration.isPressed)
+  }
+}
 struct ActionButton: View {
   let title: String
   var icon: String? = nil
@@ -57,19 +142,14 @@ struct ActionButton: View {
   @Environment(\.isEnabled) private var enabled
   var body: some View {
     Button(action: action) {
-      HStack {
+      HStack(spacing: 9) {
         if let icon { Image(systemName: icon) }
         Text(title).fontWeight(.semibold)
-      }.frame(maxWidth: .infinity).padding(.vertical, 15)
-    }
-    .buttonStyle(.plain).background(primary ? Theme.color("primary") : Color.clear, in: Capsule())
-    .overlay(Capsule().stroke(Theme.border)).foregroundStyle(Theme.text).opacity(enabled ? 1 : 0.48)
-  }
-}
-extension View {
-  func panel() -> some View {
-    padding(18).frame(maxWidth: .infinity, alignment: .leading).background(
-      Theme.panel, in: RoundedRectangle(cornerRadius: Theme.radius))
+      }.frame(maxWidth: .infinity).padding(.vertical, 15).contentShape(Capsule())
+        .learnerGlass(
+          in: Capsule(), tint: primary ? Theme.color("primary").opacity(0.82) : nil,
+          interactive: true)
+    }.buttonStyle(.plain).foregroundStyle(Theme.text).opacity(enabled ? 1 : 0.48)
   }
 }
 struct Problem: View {
