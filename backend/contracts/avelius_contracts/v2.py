@@ -309,3 +309,25 @@ class Stats(Wire):
     interrupted: Offset
     failed_to_start: Offset
     objectives: list[v1.Coverage]
+
+
+class EducatorPin(Wire):
+    path_id: UUID
+    step_id: UUID
+    publication_id: UUID
+    draft_revision: Positive
+    case_id: UUID
+    case_revision: Positive
+    character_id: UUID
+    character_revision: Positive
+    provider_config_version: Label
+    reviewer_policy_version: Label
+
+
+class StudioDetail(Detail):
+    pin: EducatorPin
+
+
+class AttemptPage(Wire):
+    items: list[Attempt]
+    next_cursor: str | None
