@@ -8,7 +8,7 @@ The integration tests start isolated services. Run the v1 compatibility and publ
 (cd backend/encounters && uv run --frozen pytest -q tests/integration/test_encounter_loop.py tests/integration/test_path_loop.py)
 ```
 
-[API contracts](docs/README.md) · [Project specifications](plans_and_specs/README.md)
+[API contracts](docs/README.md) · [Project specifications](plans_and_specs/README.md) · [Fast deployment and manual acceptance](.github/workflows/README.md)
 
 ## Demo clients
 

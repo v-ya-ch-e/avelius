@@ -1,20 +1,7 @@
-# Avelius CI
+# Avelius workflows
 
-Each pull request targeting `main` and each push to `main` gets one workflow. The first job compares the PR with its merge base or the push with its previous tip, including deleted and renamed files. It ignores Markdown. A newer revision of the same PR cancels its obsolete checks.
+**Avelius CI** runs fast checks on pull requests and main pushes. Markdown-only changes skip the workflow. The classifier checks release scripts and Compose syntax. A backend change runs the Python package tests against one disposable PostgreSQL database. Changes to Studio or its shared contracts also run TypeScript and component tests. iOS-only changes do not trigger a deployment.
 
-| Changed files | Jobs |
-|---|---|
-| Backend services or shared backend contracts | Backend fixtures and release infrastructure checks. Shared contracts also run both available clients. |
-| Local backend tools, tests or development database | Backend fixtures |
-| Deployment configuration or scripts | Infrastructure validation. The database bootstrap and its tests also run backend fixtures. The production API manifest, proxy, activation script and isolated release proof inputs run the full backend release gates. |
-| Studio or iOS | Build and test the affected client. Shared design assets and tokens select both available clients. |
-| CI workflow or its selector | All available checks |
-| Markdown only | Change detection only |
+A production application or Compose change on main proceeds to the protected release job. Reuse immutable ECR images for unchanged service inputs. The host runs migrations, readiness and read-only HTTPS checks. Changes confined to release tooling take effect on the next application release. Operators can use the manual `deploy` input on main to apply them earlier. [Release operations](../../docs/backend-release.md)
 
-An integrated deployment requires a main push that changes production inputs and successful service, infrastructure, Studio, candidate and available iOS checks. Candidate jobs operate on the exact images built in the preceding jobs. The [release runbook](../../docs/backend-release.md) covers activation and recovery.
-
-Select **Actions → Avelius CI → Run workflow** for a full check of the selected branch. Manual runs exercise verification.
-
-The Case Studio job installs the package's pinned Node and locked dependencies, runs lint, types and component tests, and extracts the static export from the candidate Caddy image for browser tests. The candidate job then probes the same image with isolated TLS, Cases, Encounters, PostgreSQL and worker services and exercises the W10 browser journey and rollback. Changes to the Studio package and candidate ingress select this job.
-
-On main, selecting the `live_smoke` option runs the isolated paid provider check described in the [release runbook](../../docs/backend-release.md#paid-acceptance-run).
+**Full acceptance** is an optional manual workflow for container integration, browser journeys, the iOS simulator build and rollback rehearsal. The team can check a live call directly. Selecting `live_smoke` in **Avelius CI** on main runs the separately bounded paid test. [Paid verification](../../docs/backend-release.md#paid-acceptance-run)
