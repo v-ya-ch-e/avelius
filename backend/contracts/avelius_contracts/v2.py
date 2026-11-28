@@ -324,8 +324,16 @@ class EducatorPin(Wire):
     reviewer_policy_version: Label
 
 
+class ActorDisclosure(Wire):
+    turn_id: UUID
+    fact_id: UUID | None
+    state: Literal["observed", "permitted", "early", "uncertain"]
+    trigger_turn_id: UUID | None
+
+
 class StudioDetail(Detail):
     pin: EducatorPin
+    disclosures: list[ActorDisclosure] = Field(default_factory=list)
 
 
 class AttemptPage(Wire):
