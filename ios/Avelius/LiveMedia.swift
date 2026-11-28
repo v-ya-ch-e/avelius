@@ -3,6 +3,7 @@ import Foundation
 
 /// Avelius v2 uses 24 kHz mono PCM in both directions. The server owns the provider session.
 @MainActor final class LiveMedia {
+  private static let teardownQueue = DispatchQueue(label: "app.avelius.live-audio-teardown", qos: .default)
   private let engine = AVAudioEngine()
   private let player = AVAudioPlayerNode()
   private let format = AVAudioFormat(standardFormatWithSampleRate: 24_000, channels: 1)!
@@ -15,6 +16,8 @@ import Foundation
   private var outgoing: AsyncStream<String>.Continuation?
   private var inputTap = false
   private var outputTap = false
+  private var ownsAudioSession = false
+  private var audioTeardown: Task<Void, Never>?
   private var active = false
   private var micSequence = 0
   private var speechFrames = 0
@@ -157,6 +160,7 @@ import Foundation
     try audio.setCategory(
       .playAndRecord, mode: .voiceChat, options: [.defaultToSpeaker, .allowBluetoothHFP])
     try audio.setActive(true)
+    ownsAudioSession = true
     let input = engine.inputNode
     try input.setVoiceProcessingEnabled(true)
     let native = input.outputFormat(forBus: 0)
@@ -314,15 +318,17 @@ import Foundation
     stopped.insert(id)
     send(["type": "played", "turn_id": id, "samples": total])
   }
-  private func cutoff() {
+  private func cutoff(resume: Bool = true) {
     let cursor = renderSample - Int64(player.outputPresentationLatency * 24_000)
     let pending = items
     items.removeAll()
     audioGeneration += 1
-    player.stop()
+    if resume {
+      player.stop()
+      if engine.isRunning { player.play() }
+    }
     tail = 0
     speechFrames = 0
-    if engine.isRunning { player.play() }
     output.reset()
     for (id, item) in pending {
       let samples = item.segments.reduce(item.played) { already, segment in
@@ -334,23 +340,36 @@ import Foundation
     }
   }
   func silence() {
-    if active && !items.isEmpty { cutoff() }
+    if ownsAudioSession {
+      player.volume = 0
+      if inputTap { engine.inputNode.isVoiceProcessingInputMuted = true }
+    }
+    if active && !items.isEmpty { cutoff(resume: false) }
     active = false
     capture?.cancel()
     heartbeat?.cancel()
     if let routeObserver { NotificationCenter.default.removeObserver(routeObserver); self.routeObserver = nil }
     if let configurationObserver { NotificationCenter.default.removeObserver(configurationObserver); self.configurationObserver = nil }
     if let interruptionObserver { NotificationCenter.default.removeObserver(interruptionObserver); self.interruptionObserver = nil }
-    if inputTap {
-      engine.inputNode.removeTap(onBus: 0)
+    if ownsAudioSession {
+      ownsAudioSession = false
+      let engine = engine, player = player, inputInstalled = inputTap, outputInstalled = outputTap
       inputTap = false
-    }
-    if outputTap {
-      player.removeTap(onBus: 0)
       outputTap = false
+      // Capture is gated and output is silent. Core Audio can block when releasing the I/O graph.
+      audioTeardown = Task {
+        await withCheckedContinuation { finished in
+          Self.teardownQueue.async(qos: .default, flags: .enforceQoS) {
+            if inputInstalled { engine.inputNode.removeTap(onBus: 0) }
+            if outputInstalled { player.removeTap(onBus: 0) }
+            player.stop()
+            engine.stop()
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            finished.resume()
+          }
+        }
+      }
     }
-    player.stop()
-    engine.stop()
     output.reset()
     outgoing?.finish()
   }
@@ -364,6 +383,7 @@ import Foundation
     await writer?.value
     timeout.cancel()
     close()
+    await audioTeardown?.value
   }
   func close() {
     silence()
@@ -371,7 +391,6 @@ import Foundation
     writer?.cancel()
     socket?.cancel(with: .goingAway, reason: nil)
     socket = nil
-    try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
   }
 }
 
