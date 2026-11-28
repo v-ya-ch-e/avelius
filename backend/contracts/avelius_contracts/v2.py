@@ -10,6 +10,7 @@ from .models import Offset, Positive, Wire
 
 Line = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
 Label = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=160)]
+ReviewModel = Annotated[str, StringConstraints(max_length=140, pattern=r"^[A-Za-z0-9][A-Za-z0-9._:-]*$")]
 Difficulty = Literal["introductory", "intermediate", "challenging"]
 VoiceKey = Literal["maya", "lina", "alex"]
 VOICE_CATALOGUE = {"maya": "coral", "lina": "sage", "alex": "ash"}
@@ -80,6 +81,7 @@ class Step(Wire):
     character_revision: Positive | None
     difficulty_override: Difficulty | None
     objectives: Annotated[list[Objective], Field(max_length=16)]
+    review_model: ReviewModel | None = Field(default=None, exclude_if=lambda model: model is None)
 
 
 class PathDraft(Wire):

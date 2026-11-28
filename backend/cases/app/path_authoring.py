@@ -1,8 +1,10 @@
 """Scoped character and path revisions. A single path save includes local case edits."""
+import os
 from uuid import UUID
 
 from avelius_contracts import v2
 from avelius_contracts.access import Claims, SafeError, educator, require_path
+from avelius_contracts.review_policy import REVIEW_POLICY_VERSION, allowed_review_models
 from fastapi import APIRouter, Depends, Response
 from sqlalchemy import or_, select
 from sqlalchemy.dialects.postgresql import insert
@@ -11,6 +13,10 @@ from .db import transaction
 from .models import CharacterHead, CharacterRevision, PathHead, PathPublication, PathRevision
 
 router = APIRouter()
+
+
+def default_review_policy():
+    return os.getenv("AVELIUS_REVIEWER_POLICY_VERSION", REVIEW_POLICY_VERSION)
 
 
 def missing():
@@ -37,12 +43,15 @@ def validate_draft(document):
     assert_unique(document.steps, "/draft/steps")
     assert_unique(document.cases, "/draft/cases")
     cases = {case.id: case for case in document.cases}
+    models = allowed_review_models()
     for idx, case in enumerate(document.cases):
         assert_unique(case.facts, f"/draft/cases/{idx}/facts")
         assert_unique(case.reactions, f"/draft/cases/{idx}/reactions")
     for idx, step in enumerate(document.steps):
         path = f"/draft/steps/{idx}"
         assert_unique(step.objectives, path + "/objectives")
+        if step.review_model is not None and step.review_model not in models:
+            raise issue(path + "/review_model", "Select an approved review model.")
         if (step.character_id is None) != (step.character_revision is None):
             raise issue(path + "/character_revision", "Select an exact character revision.")
         if step.case_id is not None and step.case_id not in cases:
@@ -64,7 +73,11 @@ def path_head(session, path_id, lock=False):
 
 def path_document(session, head):
     saved = session.get_one(PathRevision, (head.id, head.revision))
-    return v2.PathDraft.model_validate(saved.document)
+    draft = v2.PathDraft.model_validate(saved.document)
+    if saved.review_model_overrides:
+        for step in draft.steps:
+            step.review_model = saved.review_model_overrides.get(str(step.id))
+    return draft
 
 
 def draft_view(session, head, draft):
@@ -180,15 +193,22 @@ def save_draft(path_id: UUID, payload: v2.SaveDraft, claims: Claims = Depends(ed
                 raise stale("/base_revision", head.revision)
             previous = path_document(session, head)
             head.revision += 1
+        previous_steps = {step.id: step for step in previous.steps} if previous else {}
         for i, step in enumerate(payload.draft.steps):
+            # Older Studio clients omit the field on save. Explicit null restores the default.
+            if step.id in previous_steps and "review_model" not in step.model_fields_set:
+                step.review_model = previous_steps[step.id].review_model
             if step.character_id:
                 h = session.get(CharacterHead, step.character_id)
                 allowed_character(claims, h)
                 if h.revision != step.character_revision:
                     raise stale(f"/draft/steps/{i}/character_revision", h.revision)
         advance_case_revisions(payload.draft, previous)
+        # Preserve the draft document format for readers from the previous release.
+        document = payload.draft.model_dump(mode="json", exclude={"steps": {"__all__": {"review_model"}}})
+        overrides = {str(step.id): step.review_model for step in payload.draft.steps if step.review_model}
         session.add(PathRevision(path_id=path_id, revision=head.revision,
-                                 document=payload.draft.model_dump(mode="json"), saved_by=claims.sub))
+                                 document=document, review_model_overrides=overrides or None, saved_by=claims.sub))
         return draft_view(session, head, payload.draft)
 
 
@@ -213,8 +233,12 @@ def catalogue(claims: Claims = Depends(educator)) -> v2.Catalogue:
 
 @router.get("/v2/studio/assets")
 def available_assets(claims: Claims = Depends(educator)):
+    models = allowed_review_models()
+    policy, _, default_model = default_review_policy().partition("/")
     return {"voices": [{"key": "maya", "label": "Maya · Warm"}, {"key": "lina", "label": "Lina · Measured"},
                        {"key": "alex", "label": "Alex · Steady"}],
             "portraits": [{"key": "mara-v1", "label": "Mara Weber"}, {"key": "initials", "label": "Initials"}],
             "attitudes": ["open", "curious", "reserved", "concerned", "distracted"],
-            "difficulties": ["introductory", "intermediate", "challenging"]}
+            "difficulties": ["introductory", "intermediate", "challenging"],
+            "review_models": {"default": default_model if policy == REVIEW_POLICY_VERSION and default_model in models
+                              else None, "models": models}}

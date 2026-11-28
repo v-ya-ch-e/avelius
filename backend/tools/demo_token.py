@@ -16,11 +16,15 @@ def main():
     parser.add_argument("--case", action="append", default=[], type=UUID)
     parser.add_argument("--path", action="append", default=[], type=UUID)
     parser.add_argument("--character", action="append", default=[], type=UUID)
-    parser.add_argument("--minutes", type=int, default=30)
+    parser.add_argument("--minutes", type=int, default=30,
+                        help="Lifetime in minutes (default 30, maximum 1440).")
     parser.add_argument("--fixture", action="store_true", help="Use the disposable local issuer")
     args = parser.parse_args()
-    if not 1 <= args.minutes <= 60 or not 1 <= len(args.subject) <= 128:
-        parser.error("Provide a pseudonym of 1–128 characters and a lifetime of 1–60 minutes.")
+    if not 1 <= len(args.subject) <= 128:
+        parser.error("Provide a pseudonym of 1–128 characters.")
+    max_minutes = 24 * 60
+    if not 1 <= args.minutes <= max_minutes:
+        parser.error(f"The {args.role} token lifetime must be 1–{max_minutes} minutes.")
     if args.fixture:
         seed = bytes(range(32))
     else:

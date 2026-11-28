@@ -8,10 +8,11 @@ from uuid import UUID, uuid5
 import httpx
 from pydantic import BaseModel, ConfigDict, ValidationError
 
+from avelius_contracts.review_policy import REVIEW_POLICY_VERSION, allowed_review_models
 from avelius_contracts.v2 import Review
 
 Status = Literal["demonstrated", "partly_demonstrated", "not_observed", "cannot_assess"]
-PROMPT_VERSION = "communication-v2"
+REASONING_EFFORTS = {"gpt-6-luna": "medium", "gpt-6.2-astra": "low"}
 MAX_TURNS = 160
 MAX_INPUT_BYTES = 96000
 
@@ -50,7 +51,7 @@ class Sample:
     mode: str
     complete: bool
     case_context: tuple[str, ...] = ()
-    reviewer_policy_version: str = PROMPT_VERSION
+    reviewer_policy_version: str = REVIEW_POLICY_VERSION
     disclosures: tuple[dict, ...] = ()
 
     def assessable_turns(self):
@@ -62,12 +63,7 @@ class Sample:
 
     def payload(self):
         # Include only corroborated dialogue. Omit uncertain spans, provider controls and case truth.
-        version = PROMPT_VERSION
-        if os.getenv("AVELIUS_REVIEW_MODE") == "openai":
-            version += "/" + os.getenv("AVELIUS_REVIEW_MODEL", "")
         turns = self.assessable_turns()
-        if turns and self.reviewer_policy_version != version:
-            raise AssessmentError("unsupported_reviewer_policy")
         if len(turns) != len({t["id"] for t in turns}):
             raise AssessmentError("ambiguous_turns")
         selected = turns[:MAX_TURNS]
@@ -95,13 +91,12 @@ complete evidence. Use cannot_assess with null citations if the evidence is insu
 Never infer clinical facts, add objectives or offer medical advice."""
 
 
-def _responses(payload, instructions, client):
-    model = os.environ.get("AVELIUS_REVIEW_MODEL", "")
-    allowed = os.environ.get("AVELIUS_REVIEW_MODELS", "").split(",")
+def _responses(payload, instructions, client, model):
     key = os.environ.get("OPENAI_REVIEW_API_KEY", "")
-    if not key or not model or model not in allowed or os.getenv("AVELIUS_OPENAI_PROJECT_VERIFIED") != "1":
+    if not key or os.getenv("AVELIUS_OPENAI_PROJECT_VERIFIED") != "1":
         raise AssessmentError("review_configuration")
-    reasoning = {"reasoning": {"effort": "low"}} if model == "gpt-6.2-astra" else {}
+    effort = REASONING_EFFORTS.get(model)
+    reasoning = {"reasoning": {"effort": effort}} if effort else {}
     try:
         response = client.post("https://api.openai.com/v1/responses",
             headers={"Authorization": f"Bearer {key}"},
@@ -127,13 +122,13 @@ def _responses(payload, instructions, client):
         raise AssessmentError("invalid_review") from None
 
 
-def _adjudicate(payload, client):
-    first = _responses(payload, INSTRUCTIONS, client)
+def _adjudicate(payload, client, model):
+    first = _responses(payload, INSTRUCTIONS, client, model)
     # Check meaning as well as exact spans. A schema-valid quote can be irrelevant,
     # or a student can repeat a number that the patient already volunteered.
     second = _responses(dict(payload, proposed=first.model_dump()), INSTRUCTIONS + """
 Independently check the proposed actions and opportunities against the original turns.
-Return your own judgments and exact citations. Withhold unsupported credit.""", client)
+Return your own judgments and exact citations. Withhold unsupported credit.""", client, model)
     independent = {j.objective_id: j for j in second.results}
     if len(independent) != len(first.results) or len(independent) != len(second.results):
         raise AssessmentError("invalid_review")
@@ -153,19 +148,27 @@ Return your own judgments and exact citations. Withhold unsupported credit.""", 
 
 def assess(sample, client=None):
     payload = sample.payload()
+    mode = os.getenv("AVELIUS_REVIEW_MODE", "disabled")
     if not payload["turns"]:
         selection = Selection(results=[Judgment(objective_id=o["id"], status="cannot_assess",
                                                 action=None, opportunity=None) for o in sample.objectives])
-    elif os.getenv("AVELIUS_REVIEW_MODE", "disabled") == "fixture":
+    elif mode == "fixture":
+        if sample.reviewer_policy_version != REVIEW_POLICY_VERSION:
+            raise AssessmentError("unsupported_reviewer_policy")
         from .assessment_fixture import select_labels
         selection = select_labels(payload)
-    elif os.getenv("AVELIUS_REVIEW_MODE") == "openai":
+    elif mode == "openai":
+        policy, _, model = sample.reviewer_policy_version.partition("/")
+        if policy != REVIEW_POLICY_VERSION or not model:
+            raise AssessmentError("unsupported_reviewer_policy")
+        if model not in allowed_review_models():
+            raise AssessmentError("review_configuration")
         if client is None:
-            timeout = 22 if os.environ.get("AVELIUS_REVIEW_MODEL") == "gpt-6.2-astra" else 10
+            timeout = 22 if model in REASONING_EFFORTS else 10
             with httpx.Client(timeout=httpx.Timeout(timeout, connect=3), trust_env=False) as http:
-                selection = _adjudicate(payload, http)
+                selection = _adjudicate(payload, http, model)
         else:
-            selection = _adjudicate(payload, client)
+            selection = _adjudicate(payload, client, model)
     else:
         raise AssessmentError("review_disabled")
     return build_review(sample, payload, selection)

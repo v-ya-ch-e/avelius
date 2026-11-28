@@ -6,12 +6,13 @@ from uuid import UUID, uuid4
 from avelius_contracts import v2
 from avelius_contracts.access import Claims, SafeError, educator, learner, require_path, service_auth
 from avelius_contracts.models import FieldError, Positive, Wire
+from avelius_contracts.review_policy import REVIEW_POLICY_VERSION, allowed_review_models
 from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy import select
 
 from .db import transaction
 from .models import CharacterHead, PathPublication, PathRevision
-from .path_authoring import allowed_character, character, missing, path_document, path_head, stale
+from .path_authoring import allowed_character, character, default_review_policy, missing, path_document, path_head, stale
 from .publications import before_number, cursor_for
 
 router = APIRouter()
@@ -29,6 +30,7 @@ def publication_checks(draft, characters):
     if not any(step.mode == "practice" for step in draft.steps):
         invalid("/draft/steps", "Add at least one practice step.")
     cases = {case.id: case for case in draft.cases}
+    models = allowed_review_models()
     for idx, step in enumerate(draft.steps):
         base = f"/draft/steps/{idx}"
         case = cases.get(step.case_id)
@@ -39,6 +41,8 @@ def publication_checks(draft, characters):
             invalid(base + "/character_id", "Assign a character.")
         if not step.objectives:
             invalid(base + "/objectives", "Add observable communication criteria.")
+        if step.review_model is not None and step.review_model not in models:
+            invalid(base + "/review_model", "Select an approved review model.")
         if case and assigned and case.required_patient_name:
             if case.required_patient_name.casefold() != assigned.name.casefold():
                 invalid(base + "/character_id", "Resolve the case's required patient identity.")
@@ -93,7 +97,8 @@ def compile_step(path_id, publication_id, revision, step, case, assigned):
                      draft_revision=revision, case_id=case.id, case_revision=case.revision,
                      character_id=assigned.id, character_revision=assigned.revision, brief=brief, actor=actor,
                      assessment=assessment, provider_config_version=os.getenv("AVELIUS_PROVIDER_CONFIG_VERSION", "realtime-en-v1"),
-                     reviewer_policy_version=os.getenv("AVELIUS_REVIEWER_POLICY_VERSION", "communication-v2"))
+                     reviewer_policy_version=(f"{REVIEW_POLICY_VERSION}/{step.review_model}"
+                                              if step.review_model else default_review_policy()))
 
 
 class Snapshot(Wire):

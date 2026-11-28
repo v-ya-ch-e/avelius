@@ -15,12 +15,12 @@ If a signed-in learner sees **Waiting for publication**, open the same path in C
 | Replay | POST `/v2/attempts/{a}/replays` with the selected `moment_id`, `expected_revision` and a fresh Idempotency-Key. The child has its own summary and links back to its parent. A superseded checkpoint returns 409. |
 | Educator inspection | Read attempts and stats under `/v2/studio/paths/{path}/steps/{step}` with the publication ID. The inspected attempt and evaluated revision must match the learner result. |
 
-The backend owns admission, path and character grants, the publication, voice binding and grading policy. The frontend owns visible-screen polling, the audio route, playout receipts, local End, and the offline preview. The path and review poll once per second while visible and back off during outages. Preview attempts stay local. The issuer sets the lifetime of a production credential from 1 to 60 minutes. Run this on the team's configured issuer machine and enter the result in Learner account.
+The backend owns admission, path and character grants, the publication, voice binding and grading policy. The frontend owns visible-screen polling, the audio route, playout receipts, local End, and the offline preview. The path and review poll once per second while visible and back off during outages. Preview attempts stay local. Learner credentials default to 30 minutes. For a full day of mobile testing, the issuer can select 1,440 minutes. Run this on the team's configured issuer machine and enter the result in Learner account.
 
 ```sh
 uv run --frozen --project backend/encounters python backend/tools/demo_token.py \
   --subject ios-test-01 --role learner \
-  --path 00000000-0000-0000-0000-0000000003e8 --minutes 60
+  --path 00000000-0000-0000-0000-0000000003e8 --minutes 1440
 ```
 
 The issuer requires its own `DEMO_PRIVATE_KEY`. The device keeps the short-lived bearer in its Keychain. The local release rehearsal uses the disposable fixture issuer and scripted patient. Live sign-off includes publication propagation, a spoken interruption and End on the physical iPhone, followed by a review and replay against the configured provider.

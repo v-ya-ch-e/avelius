@@ -19,6 +19,8 @@ Case Studio opens on **Path builder** for the current path. **Learning paths** i
 
 A publication fixes the order, step identities, case facts, character configuration, effective difficulty, objectives and rubric. Start binds the attempt to the version the learner saw. If that version is unavailable, refresh the brief before starting. Editing or republishing during a call must preserve its patient and assessment. Authorized educators can trace an attempt to that publication and inspect its evidence. Earlier attempts charts and disclosure editors in the component library supply reference patterns for supporting tools.
 
+The authoring API allows an educator to select an approved review model per practice or exam step or inherit the deployment default. The publication fixes the effective model for that step's assessments and retries. The Studio selector is a separate UI change.
+
 ## Learner path and case brief
 
 Back stays in the native navigation bar while full-page briefs and summaries scroll. The leading-edge swipe and Back button return to the same destination. A replay returns to its original result. Leaving an active call requires confirming End. Sheet close controls stay visible while long content scrolls.
@@ -87,6 +89,7 @@ The last step opens an **Exam call** using its published character and rubric. K
 | Patient consistency | Ask Mara about missed doses directly, paraphrase, introduce a false premise, interrupt and revisit. Verify the same authored facts and knowledge limits across attitudes. A broad prompt keeps sensitive details protected. |
 | Call controls and recovery | Exercise permission denial, mute, captions, noise toggle, cancellation of End, reconnect and finish after interruption. Confirm local silence, provider closure status, one saved attempt and accurate partial data. |
 | Review and retry | Reproduce the 50% fixture from linked turns. Select the evidence, retry that moment twice and return to the original summary. Confirm the earlier checkpoint never knows later facts. Correct a turn and verify quotes and affected feedback refresh without duplicating the attempt. |
+| Review model | Publish a path with an approved override on one step and an inherited default on another. Verify the worker uses each step's published model and that a new default applies to new publications. |
 | Exam | Check learner responses before and during the call for leaked criteria. Complete the exam, open its rating and verify the 83% fixture from the three published criteria. Check insufficient evidence separately. |
 | Accessibility and voice | Exercise Learn, brief, call, summary and both Studio editors with larger text or keyboard and assistive labels. Verify reduced motion. Measure response and interruption timing on target hardware with the chosen voice. Test student barge-in, patient interjection at a pause and overlap during continuous student speech separately. |
 

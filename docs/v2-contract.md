@@ -7,6 +7,7 @@ The repository contains backend services and design specifications. The educator
 | Operation | Request | Response or recovery |
 |---|---|---|
 | Save Studio path | PUT `/v2/studio/paths/{path}/draft` with `base_revision` and `draft`. Use 0 when creating a new scoped path. | Saved revision and editable draft. Reorder by sending the same stable step IDs in the desired order. |
+| Select review model | Educator GET `/v2/studio/assets` for the approved models and default. Send the optional `review_model` on a step in the draft PUT. | The effective model is pinned with the published assessment policy. [Examples and errors](review.md#select-the-assessment-model) |
 | Assign a character | GET/POST `/v2/studio/characters` and GET/PUT `/v2/studio/characters/{id}`. Send the expected character revision and the new values. | Scoped catalogue or versioned character. Save its ID and revision on the step. |
 | Preview or publish | GET `/v2/studio/paths/{path}/preview?draft_revision=N`. POST `/v2/studio/paths/{path}/publications` with `{"draft_revision":1}`. | Preview is a public path with a null publication ID. Repeating a successful publication returns the existing publication. |
 | Learn | GET `/v2/paths/{path}`, then GET `/v2/paths/{path}/steps/{step}/brief?publication_id=P`. | Practice includes public objectives. Exam includes neutral instructions and omits all rubric fields. |

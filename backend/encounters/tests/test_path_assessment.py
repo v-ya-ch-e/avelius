@@ -87,7 +87,7 @@ def test_invented_evidence_rejected(damage):
 @pytest.mark.parametrize("outcome", ["ok", "limit", "refused", "incomplete", "timeout", "malformed"])
 def test_responses_wire_and_failures(monkeypatch, outcome):
     data = sample(0, [("student", "Walk me through a normal working week.")])
-    for k, v in {"AVELIUS_REVIEW_MODE": "openai", "AVELIUS_REVIEW_MODEL": "test-model",
+    for k, v in {"AVELIUS_REVIEW_MODE": "openai",
                  "AVELIUS_REVIEW_MODELS": "test-model", "OPENAI_REVIEW_API_KEY": "fictional",
                  "AVELIUS_OPENAI_PROJECT_VERIFIED": "1"}.items():
         monkeypatch.setenv(k, v)
@@ -96,6 +96,7 @@ def test_responses_wire_and_failures(monkeypatch, outcome):
     def fake(request):
         body = json.loads(request.content)
         assert body["store"] is False and body["text"]["format"]["strict"] is True
+        assert body["model"] == "test-model" and "reasoning" not in body
         calls.append(body)
         if outcome == "timeout":
             raise httpx.ReadTimeout("fixture")
@@ -114,3 +115,27 @@ def test_responses_wire_and_failures(monkeypatch, outcome):
         else:
             with pytest.raises(AssessmentError):
                 assess(data, client)
+
+
+@pytest.mark.parametrize(("model", "effort"), [("gpt-6-luna", "medium"), ("gpt-6.2-astra", "low")])
+def test_both_responses_use_the_published_model(monkeypatch, model, effort):
+    data = sample(0, [("student", "Walk me through a normal working week.")])
+    data = replace(data, reviewer_policy_version=f"communication-v2/{model}")
+    monkeypatch.setenv("AVELIUS_REVIEW_MODE", "openai")
+    monkeypatch.setenv("AVELIUS_REVIEW_MODELS", "gpt-6-luna, gpt-6.2-astra")
+    monkeypatch.setenv("OPENAI_REVIEW_API_KEY", "fictional")
+    monkeypatch.setenv("AVELIUS_OPENAI_PROJECT_VERIFIED", "1")
+    calls = []
+
+    def fake(request):
+        calls.append(json.loads(request.content))
+        part = {"type": "output_text", "text": select_labels(data.payload()).model_dump_json()}
+        return httpx.Response(200, json={"status": "completed", "output": [{"type": "message", "content": [part]}]})
+
+    with httpx.Client(transport=httpx.MockTransport(fake)) as client:
+        assert assess(data, client)["demonstrated_count"] == 1
+        assert [(body["model"], body["reasoning"]) for body in calls] == [(model, {"effort": effort})] * 2
+        monkeypatch.setenv("AVELIUS_REVIEW_MODELS", "unrelated-model")
+        with pytest.raises(AssessmentError, match="^review_configuration$"):
+            assess(data, client)
+        assert len(calls) == 2
