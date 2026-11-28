@@ -223,7 +223,7 @@ def test_publish_call_correct_review_and_inspect_studio(stack):
     # process exit must roll back the result while leaving a reclaimable job.
     with stack.db() as blocker:
         blocker.execute("LOCK TABLE reviews IN SHARE MODE")
-        stack.compose("up", "-d", "--no-build", "--no-deps", "--wait", "worker")
+        stack.up_ready("worker", options=("--no-deps",))
         wait_for(lambda: stack.scalar("""
             SELECT EXISTS(SELECT 1 FROM pg_locks
                           WHERE relation='reviews'::regclass AND mode='RowExclusiveLock' AND NOT granted)
