@@ -54,7 +54,10 @@ class Sample:
 
     def payload(self):
         # Include only corroborated dialogue. Omit uncertain spans, provider controls and case truth.
-        if self.reviewer_policy_version != PROMPT_VERSION:
+        version = PROMPT_VERSION
+        if os.getenv("AVELIUS_REVIEW_MODE") == "openai":
+            version += "/" + os.getenv("AVELIUS_REVIEW_MODEL", "")
+        if self.reviewer_policy_version != version:
             raise AssessmentError("unsupported_reviewer_policy")
         turns = [{key: t[key] for key in ("id", "speaker", "text", "start_ms")}
                  for t in self.turns if t["text"] and (

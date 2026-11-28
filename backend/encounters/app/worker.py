@@ -1,6 +1,7 @@
 import logging
 import sys
 import time
+from pathlib import Path
 
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -8,6 +9,7 @@ from . import jobs, lifecycle, retention, review
 from .db import check_database
 
 log = logging.getLogger(__name__)
+HEARTBEAT = Path("/tmp/avelius-worker-heartbeat")
 
 
 def run():
@@ -25,6 +27,7 @@ def run():
             if now >= next_purge:
                 retention.maintain()
                 next_purge = now + 30
+            HEARTBEAT.touch(mode=0o600)
             if jobs.run_once(handlers):
                 continue
         except SQLAlchemyError:
@@ -37,6 +40,8 @@ def main():
     check_database()
     if "--check" not in sys.argv:
         run()
+    elif not HEARTBEAT.exists() or time.time() - HEARTBEAT.stat().st_mtime > 90:
+        raise SystemExit("Worker heartbeat is stale")
 
 
 if __name__ == "__main__":
