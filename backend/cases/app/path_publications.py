@@ -1,0 +1,262 @@
+"""Compile and store public, actor and reviewer projections under a single path lock."""
+import os
+from typing import Annotated
+from uuid import UUID, uuid4
+
+from avelius_contracts import v2
+from avelius_contracts.access import Claims, SafeError, educator, learner, require_path, service_auth
+from avelius_contracts.models import FieldError, Positive, Wire
+from fastapi import APIRouter, Depends, Query, Response
+from sqlalchemy import select
+
+from .db import transaction
+from .models import CharacterHead, PathPublication
+from .path_authoring import allowed_character, character, missing, path_document, path_head, stale
+from .publications import before_number, cursor_for
+
+router = APIRouter()
+EXAM_TASK = "Begin a conversation with the assigned patient."
+
+
+def publication_checks(draft, characters):
+    issues = []
+
+    def invalid(path, message):
+        issues.append(FieldError(path=path, code="incomplete_assignment", message=message))
+
+    if [s.mode for s in draft.steps].count("exam") != 1 or not draft.steps or draft.steps[-1].mode != "exam":
+        invalid("/draft/steps", "Place exactly one final exam at the end.")
+    if not any(step.mode == "practice" for step in draft.steps):
+        invalid("/draft/steps", "Add at least one practice step.")
+    cases = {case.id: case for case in draft.cases}
+    for idx, step in enumerate(draft.steps):
+        base = f"/draft/steps/{idx}"
+        case = cases.get(step.case_id)
+        assigned = characters.get(step.character_id)
+        if not case:
+            invalid(base + "/case_id", "Assign an authored case.")
+        if not assigned:
+            invalid(base + "/character_id", "Assign a character.")
+        if not step.objectives:
+            invalid(base + "/objectives", "Add observable communication criteria.")
+        if case and assigned and case.required_patient_name:
+            if case.required_patient_name.casefold() != assigned.name.casefold():
+                invalid(base + "/character_id", "Resolve the case's required patient identity.")
+    for idx, case in enumerate(draft.cases):
+        for j, fact in enumerate(case.facts):
+            if fact.disclosure != "opening" and not fact.approaches:
+                invalid(f"/draft/cases/{idx}/facts/{j}/approaches", "Describe an appropriate approach.")
+    return issues
+
+
+def assignments(session, draft, *, lock=False, claims=None):
+    ids = {s.character_id for s in draft.steps if s.character_id}
+    query = select(CharacterHead).where(CharacterHead.id.in_(ids)).order_by(CharacterHead.id)
+    heads = {h.id: h for h in session.scalars(query.with_for_update() if lock else query)}
+    characters = {}
+    changed = []
+    for idx, step in enumerate(draft.steps):
+        head = heads.get(step.character_id)
+        if head:
+            if claims:
+                allowed_character(claims, head)
+            if step.character_revision != head.revision:
+                changed.append((f"/draft/steps/{idx}/character_revision", head.revision))
+            characters[head.id] = character(session, head.id, head.revision)
+    return characters, changed
+
+
+def readiness(session, draft):
+    characters, changed = assignments(session, draft)
+    return [FieldError(path=path, code="stale", message="Review the latest character revision.")
+            for path, _ in changed] + publication_checks(draft, characters)
+
+
+def compile_step(path_id, publication_id, revision, step, case, assigned):
+    identity = dict(path_id=path_id, step_id=step.id, publication_id=publication_id, title=step.title,
+                    patient_name=assigned.name, portrait_key=assigned.portrait_key,
+                    estimated_minutes=step.estimated_minutes)
+    if step.mode == "practice":
+        brief = v2.PracticeBrief(**identity, mode="practice", task=step.task, situation=case.public_situation,
+                                 objectives=[o.public_focus for o in step.objectives])
+    else:
+        brief = v2.ExamBrief(**identity, mode="exam", task=EXAM_TASK)
+    facts = [v2.ActorFact(**fact.model_dump(include=set(v2.ActorFact.model_fields))) for fact in case.facts]
+    actor = v2.ActorCard(name=assigned.name, voice=v2.VOICE_CATALOGUE[assigned.voice_key], attitude=assigned.attitude,
+                         delivery=assigned.delivery, difficulty=step.difficulty_override or assigned.default_difficulty,
+                         opening=case.opening, situation=case.situation, facts=facts, reactions=case.reactions,
+                         missing_detail_reply=case.missing_detail_reply)
+    assessment = v2.Assessment(objectives=step.objectives, case_context=[
+        *(f.clinician_truth for f in case.facts), *(r.trigger + " " + r.response for r in case.reactions)
+    ])
+    return v2.Bundle(schema_version=2, path_id=path_id, publication_id=publication_id, step_id=step.id,
+                     draft_revision=revision, case_id=case.id, case_revision=case.revision,
+                     character_id=assigned.id, character_revision=assigned.revision, brief=brief, actor=actor,
+                     assessment=assessment, provider_config_version=os.getenv("AVELIUS_PROVIDER_CONFIG_VERSION", "realtime-en-v1"),
+                     reviewer_policy_version=os.getenv("AVELIUS_REVIEWER_POLICY_VERSION", "communication-v2"))
+
+
+class Snapshot(Wire):
+    public: v2.PublicPath
+    assignments: dict[UUID, v2.Bundle]
+
+
+def compile_path(session, head, revision, publication_id=None, claims=None):
+    if head.revision != revision:
+        raise stale("/draft_revision", head.revision)
+    draft = path_document(session, head)
+    characters, changed = assignments(session, draft, lock=True, claims=claims)
+    if changed:
+        raise stale(*changed[0])
+    issues = publication_checks(draft, characters)
+    if issues:
+        raise SafeError(422, "invalid_draft", "Complete the saved draft before continuing.", fields=issues)
+    cases = {case.id: case for case in draft.cases}
+    bundles = [compile_step(head.id, publication_id, revision, step, cases[step.case_id],
+                            characters[step.character_id]) for step in draft.steps]
+    path = v2.PublicPath(path_id=head.id, publication_id=publication_id, title=draft.title,
+                         steps=[b.brief for b in bundles])
+    return Snapshot(public=path, assignments={b.step_id: b for b in bundles})
+
+
+def metadata(row):
+    return v2.Publication(path_id=row.path_id, publication_id=row.id, draft_revision=row.draft_revision,
+                          version_number=row.version_number, published_at=row.published_at)
+
+
+def published(session, path_id, publication_id):
+    row = session.scalar(select(PathPublication).where(PathPublication.id == publication_id,
+                                                      PathPublication.path_id == path_id))
+    if row is None:
+        raise missing()
+    return row
+
+
+def current(session, head, expected):
+    if expected is not None and expected != head.current_publication_id:
+        raise SafeError(409, "publication_changed", "Refresh the published path.")
+    if not head.current_publication_id:
+        raise missing()
+    return published(session, head.id, head.current_publication_id)
+
+
+def bundle_from(snapshot, step_id):
+    bundle = snapshot.assignments.get(step_id)
+    if bundle is None:
+        raise missing()
+    return bundle
+
+
+@router.post("/v2/studio/paths/{path_id}/publications", status_code=201)
+def publish(path_id: UUID, payload: v2.Publish, response: Response, claims: Claims = Depends(educator)) -> v2.Publication:
+    require_path(claims, path_id)
+    with transaction() as session:
+        head = path_head(session, path_id, lock=True)
+        existing = session.scalar(select(PathPublication).where(PathPublication.path_id == path_id,
+                                                                PathPublication.draft_revision == payload.draft_revision))
+        if existing:
+            response.status_code = 200
+            return metadata(existing)
+        key = uuid4()
+        snapshot = compile_path(session, head, payload.draft_revision, key, claims)
+        number = 1 + (published(session, head.id, head.current_publication_id).version_number
+                      if head.current_publication_id else 0)
+        row = PathPublication(id=key, path_id=path_id, draft_revision=payload.draft_revision, version_number=number,
+                              published_by=claims.sub, snapshot=snapshot.model_dump(mode="json"))
+        session.add(row)
+        session.flush()
+        head.current_publication_id = row.id
+        return metadata(row)
+
+
+class History(Wire):
+    items: list[v2.Publication]
+    next_cursor: str | None
+
+
+@router.get("/v2/studio/paths/{path_id}/publications")
+def history(path_id: UUID, draft_revision: Annotated[int | None, Query(ge=1)] = None, cursor: str | None = Query(None, max_length=128),
+            limit: int = Query(25, ge=1, le=100), claims: Claims = Depends(educator)) -> History:
+    require_path(claims, path_id)
+    with transaction() as session:
+        path_head(session, path_id)
+        query = select(PathPublication).where(PathPublication.path_id == path_id)
+        if cursor:
+            query = query.where(PathPublication.version_number < before_number(path_id, cursor))
+        if draft_revision is not None:
+            query = query.where(PathPublication.draft_revision == draft_revision)
+        rows = session.scalars(query.order_by(PathPublication.version_number.desc()).limit(limit + 1)).all()
+        return History(items=[metadata(row) for row in rows[:limit]],
+                       next_cursor=cursor_for(path_id, rows[limit-1].version_number) if len(rows) > limit else None)
+
+
+@router.get("/v2/studio/paths/{path_id}/publications/{publication_id}")
+def publication(path_id: UUID, publication_id: UUID, claims: Claims = Depends(educator)) -> v2.Publication:
+    require_path(claims, path_id)
+    with transaction() as session:
+        return metadata(published(session, path_id, publication_id))
+
+
+@router.get("/v2/studio/paths/{path_id}/preview")
+def preview(path_id: UUID, draft_revision: Annotated[int, Query(ge=1)], claims: Claims = Depends(educator)) -> v2.PublicPath:
+    require_path(claims, path_id)
+    with transaction() as session:
+        head = path_head(session, path_id, lock=True)
+        return compile_path(session, head, draft_revision, claims=claims).public
+
+
+class AssignmentReview(Wire):
+    draft_revision: Positive
+    brief: v2.Brief
+    actor: v2.ActorCard
+
+
+@router.get("/v2/studio/paths/{path_id}/steps/{step_id}/assignment")
+def review_assignment(path_id: UUID, step_id: UUID, draft_revision: Annotated[int, Query(ge=1)],
+                      claims: Claims = Depends(educator)) -> AssignmentReview:
+    require_path(claims, path_id)
+    with transaction() as session:
+        head = path_head(session, path_id, lock=True)
+        pin = bundle_from(compile_path(session, head, draft_revision, claims=claims), step_id)
+        return AssignmentReview(draft_revision=draft_revision, brief=pin.brief, actor=pin.actor)
+
+
+@router.get("/v2/paths/{path_id}")
+def learn(path_id: UUID, publication_id: UUID | None = None, claims: Claims = Depends(learner)) -> v2.PublicPath:
+    require_path(claims, path_id)
+    with transaction() as session:
+        row = current(session, path_head(session, path_id), publication_id)
+        return v2.PublicPath.model_validate(row.snapshot["public"])
+
+
+@router.get("/v2/paths/{path_id}/steps/{step_id}/brief")
+def brief(path_id: UUID, step_id: UUID, publication_id: UUID, claims: Claims = Depends(learner)) -> v2.Brief:
+    path = learn(path_id, publication_id, claims)
+    for item in path.steps:
+        if item.step_id == step_id:
+            return item
+    raise missing()
+
+
+@router.post("/internal/v2/paths/{path_id}/steps/{step_id}/resolve", dependencies=[Depends(service_auth)])
+def resolve(path_id: UUID, step_id: UUID, payload: v2.Resolve) -> v2.Bundle:
+    with transaction() as session:
+        head = path_head(session, path_id, lock=True)
+        if payload.draft_revision is not None:
+            return bundle_from(compile_path(session, head, payload.draft_revision), step_id)
+        row = current(session, head, payload.expected_publication_id)
+        return bundle_from(Snapshot.model_validate(row.snapshot), step_id)
+
+
+@router.get("/internal/v2/paths/{path_id}/publications/{publication_id}", dependencies=[Depends(service_auth)])
+def private_metadata(path_id: UUID, publication_id: UUID) -> v2.PublicPath:
+    with transaction() as session:
+        return v2.PublicPath.model_validate(published(session, path_id, publication_id).snapshot["public"])
+
+
+@router.get("/internal/v2/paths/{path_id}/publications/{publication_id}/steps/{step_id}/objectives",
+            dependencies=[Depends(service_auth)])
+def private_objectives(path_id: UUID, publication_id: UUID, step_id: UUID) -> v2.Assessment:
+    with transaction() as session:
+        row = published(session, path_id, publication_id)
+        return bundle_from(Snapshot.model_validate(row.snapshot), step_id).assessment

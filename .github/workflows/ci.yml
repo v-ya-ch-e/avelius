@@ -88,6 +88,25 @@ jobs:
       - name: Q2 encounter loop
         working-directory: backend/encounters
         run: uv run --frozen pytest -q -s tests/integration/test_encounter_loop.py
+      - name: Published path, TLS media, exam and replay
+        working-directory: backend/encounters
+        run: uv run --frozen pytest -q -s tests/integration/test_path_loop.py
+      - name: Check out the v1 binary rollback baseline
+        uses: actions/checkout@v4
+        with:
+          ref: dc364c4b4217e1d03afc0819b507afb18815acdc
+          path: .rollback-baseline
+          persist-credentials: false
+      - name: Populated upgrade and binary rollback
+        working-directory: backend/encounters
+        env:
+          AVELIUS_ROLLBACK_SOURCE: ${{ github.workspace }}/.rollback-baseline
+        run: uv run --frozen pytest -q -s tests/integration/test_path_upgrade.py
+      - name: Rehearse isolated release proof with candidate images
+        run: |
+          echo "CASES_IMAGE=$AVELIUS_CASES_IMAGE" > "$RUNNER_TEMP/proof-images.env"
+          echo "ENCOUNTERS_IMAGE=$AVELIUS_ENCOUNTERS_IMAGE" >> "$RUNNER_TEMP/proof-images.env"
+          bash deploy/prove-api.sh "$RUNNER_TEMP/proof-images.env"
       - name: Package the tested API images
         if: needs.changes.outputs.release == 'true' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: |
@@ -123,6 +142,11 @@ jobs:
           docker run --rm -e PUBLIC_HOST=avelius.example -v "$PWD/deploy/api.Caddyfile:/etc/caddy/Caddyfile:ro" caddy@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0 caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
           bash -n deploy/publish-api.sh
           bash -n deploy/activate-api.sh
+          bash -n deploy/prove-api.sh
+          PUBLIC_HOST=avelius.example DEMO_PUBLIC_KEY=fixture SERVICE_TOKEN=fixture ADAPTER_TOKEN=fixture \
+            JOIN_ENCRYPTION_KEY=fixture CASES_IMAGE=fixture-cases ENCOUNTERS_IMAGE=fixture-encounters \
+            CASES_DATABASE_URL=fixture ENCOUNTERS_DATABASE_URL=fixture CASES_MIGRATION_DATABASE_URL=fixture \
+            ENCOUNTERS_MIGRATION_DATABASE_URL=fixture docker compose -f deploy/api.compose.yaml config --quiet
   studio:
     needs: changes
     if: needs.changes.outputs.studio == 'true'
@@ -187,4 +211,7 @@ jobs:
           RELEASE_BUCKET: ${{ vars.RELEASE_BUCKET }}
           EC2_INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID }}
           PRODUCTION_ENV_FILE: ${{ secrets.PRODUCTION_ENV_FILE }}
+          OPENAI_REALTIME_API_KEY: ${{ secrets.OPENAI_REALTIME_API_KEY }}
+          OPENAI_REVIEW_API_KEY: ${{ secrets.OPENAI_REVIEW_API_KEY }}
+          RELEASE_SMOKE_LEARNER_BEARER: ${{ secrets.RELEASE_SMOKE_LEARNER_BEARER }}
         run: deploy/publish-api.sh
