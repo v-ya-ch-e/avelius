@@ -38,8 +38,9 @@ export const pathDraftSchema = z.object({
   schema_version: z.literal(2), title: label, description: z.string().max(1000).default(""),
   cases: z.array(caseSchema).max(24), steps: z.array(stepSchema).max(32),
 });
+export const fieldIssueSchema = z.object({path: z.string(), code: z.string(), message: z.string()});
 export const draftViewSchema = z.object({
-  path_id: id, draft_revision: revision, draft: pathDraftSchema, current_publication_id: id.nullable(),
+  path_id: id, draft_revision: revision, draft: pathDraftSchema, current_publication_id: id.nullable(), checks: z.array(fieldIssueSchema),
 });
 export const publicationSchema = z.object({
   path_id: id, publication_id: id, version_number: revision, draft_revision: revision,
@@ -89,10 +90,20 @@ export const reviewSchema = z.object({
 });
 export const detailSchema = z.object({
   attempt: attemptSchema, review: reviewSchema.nullable(),
-  // Optional until the educator detail contract exposes the historic assignment pin.
-  pin: z.object({case_id: id, case_revision: revision, character_id: id, character_revision: revision,
-    rubric_revision: z.union([revision, label])}).optional(),
+  pin: z.object({path_id: id, step_id: id, publication_id: id, draft_revision:revision,
+    case_id:id, case_revision:revision, character_id:id, character_revision:revision,
+    provider_config_version:label, reviewer_policy_version:label}),
 });
+export const assignmentSchema = z.object({
+  draft_revision: revision, brief: briefSchema,
+  actor: z.object({
+    language: z.literal("en"), name: label, voice: label, attitude: label, difficulty: difficultySchema,
+    delivery: line, opening: line, situation: line,
+    facts: z.array(factSchema.omit({clinician_truth:true})), reactions: z.array(reactionSchema),
+    missing_detail_reply: line,
+  }),
+});
+export type AssignmentReview = z.infer<typeof assignmentSchema>;
 export const statsSchema = z.object({
   path_id: id, publication_id: id, step_id: id, attempt_count: count, in_progress: count,
   ended_by_student: count, interrupted: count, failed_to_start: count,
@@ -114,7 +125,7 @@ export const assetsSchema = z.object({
   attitudes: z.array(attitudeSchema), difficulties: z.array(difficultySchema),
 });
 export type Assets = z.infer<typeof assetsSchema>;
-export const attemptPageSchema = z.object({attempts: z.array(attemptSchema), next_cursor: z.string().nullable()});
+export const attemptPageSchema = z.object({items: z.array(attemptSchema), next_cursor: z.string().nullable()});
 export type Character = z.infer<typeof characterSchema>;
 export type Difficulty = z.infer<typeof difficultySchema>;
 export type CaseSource = z.infer<typeof caseSchema>;
