@@ -63,6 +63,11 @@ jobs:
         env:
           AVELIUS_ROLLBACK_SOURCE: ${{ github.workspace }}/.rollback-baseline
         run: uv run --frozen pytest -q -s tests/integration/test_path_upgrade.py
+      - name: Rehearse isolated release proof with candidate images
+        run: |
+          echo "CASES_IMAGE=$AVELIUS_CASES_IMAGE" > "$RUNNER_TEMP/proof-images.env"
+          echo "ENCOUNTERS_IMAGE=$AVELIUS_ENCOUNTERS_IMAGE" >> "$RUNNER_TEMP/proof-images.env"
+          bash deploy/prove-api.sh "$RUNNER_TEMP/proof-images.env"
       - name: Package the tested API images
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: |
@@ -96,6 +101,7 @@ jobs:
           docker run --rm -e PUBLIC_HOST=avelius.example -v "$PWD/deploy/api.Caddyfile:/etc/caddy/Caddyfile:ro" caddy@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0 caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
           bash -n deploy/publish-api.sh
           bash -n deploy/activate-api.sh
+          bash -n deploy/prove-api.sh
           PUBLIC_HOST=avelius.example DEMO_PUBLIC_KEY=fixture SERVICE_TOKEN=fixture ADAPTER_TOKEN=fixture \
             JOIN_ENCRYPTION_KEY=fixture CASES_IMAGE=fixture-cases ENCOUNTERS_IMAGE=fixture-encounters \
             CASES_DATABASE_URL=fixture ENCOUNTERS_DATABASE_URL=fixture CASES_MIGRATION_DATABASE_URL=fixture \

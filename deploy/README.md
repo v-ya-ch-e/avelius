@@ -11,3 +11,5 @@ Follow the [first provisioning runbook](../docs/first-provisioning.md) for chang
 [initialize_database.py](initialize_database.py) sets up and checks the separate runtime and migration logins over a TLS-verified tunnel. The first provisioning runbook includes the invocation.
 
 [Backend-only release](../docs/backend-release.md) covers the API proxy, Compose runtime, GitHub OIDC role and SSM activation.
+
+[prove-api.sh](prove-api.sh) verifies the candidate image pair against isolated fictional data before activation finishes. It takes the release images.env path. The release bundle includes [fixture.compose.yaml](fixture.compose.yaml), [release_smoke.py](release_smoke.py) and the PostgreSQL fixture initialization SQL.

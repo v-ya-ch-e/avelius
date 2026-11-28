@@ -87,7 +87,7 @@ def prove(client):
             assert ended["id"] == aid and ended["phase"] == "ended"
     for _ in range(80):
         detail = request(client, "GET", call, learner)
-        if detail["attempt"]["review_status"] == "available":
+        if detail["attempt"]["review_status"] == "available" and detail["attempt"]["closure"] == "confirmed":
             break
         time.sleep(0.25)
     assert detail["review"] and detail["review"]["objectives"]

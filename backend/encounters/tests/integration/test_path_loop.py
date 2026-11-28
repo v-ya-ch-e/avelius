@@ -1,5 +1,6 @@
 """Public HTTPS, WebSocket, Postgres and worker acceptance using synthetic audio."""
 import json
+import runpy
 import ssl
 from uuid import uuid4
 
@@ -63,6 +64,8 @@ def path_client(tmp_path_factory):
 
 def test_mara_publish_call_correct_review_and_studio(path_client):
     p, s = path_client, path_client.stack
+    probe = runpy.run_path(str(BACKEND.parent / "deploy/verify_serving.py"))["verify"]
+    probe(s.urls["encounters"], s.learner, context=s.tls_context)
     draft, pub = p.publish()
     assert p.learn()["publication_id"] == pub
     key = uuid4()
