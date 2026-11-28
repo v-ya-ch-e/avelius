@@ -5,3 +5,9 @@ The local reviewer takes the objectives from the immutable attempt bundle and th
 A review includes a two-sentence summary, exact excerpts with application turn IDs, one result per authored objective and up to five chronological moments. For example, a question such as “What does a typical week look like for you?” supports the open-question objective. A result can link both a patient's ambiguous statement and the learner's specific follow-up. Each moment is timed from its cited turn. The validation boundary accepts only judgments, coaching and excerpts supported by the supplied rubric and exchange. [Fictional wire example](../backend/contracts/avelius_contracts/fixtures/v1/review.json)
 
 Open a moment by reading the attempt's transcript with the review's revision and locating its turn IDs and neighbors. A 409 `revision_changed` means the client must reload detail before highlighting the exchange.
+
+## Retry an analysis
+
+`POST /v1/attempts/{attempt_id}/review/retry` takes an empty body. The learner owner or a case-scoped educator can retry a published attempt. Previews require educator access. A settled, usable transcript returns 202 with `{"review_status":"preparing","transcript_revision":2}`. Repeated requests converge on the same job. An available current review returns 200 and status `available`. An ineligible attempt returns 409 `review_ineligible`; an inaccessible attempt returns 404. Read the resulting review through `GET /v1/attempts/{attempt_id}`.
+
+The worker validates callback output, then fences the write against its lease and the evaluated revision. Corrections hide superseded reviews immediately. A capped generation failure permits an explicit retry. A transcript with no assessable words yields `unavailable` and reason `no_usable_transcript`. The worker's fixture mode supports `REVIEW_FIXTURE_BEHAVIOR=invalid` and `timeout` to exercise failure and recovery. Remove the override before retrying.
