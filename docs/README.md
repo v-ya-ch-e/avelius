@@ -4,6 +4,7 @@
 
 - [Authentication and response conventions](access.md)
 - [Local PostgreSQL, services and worker](../backend/README.md)
+- [Studio browser contracts and service dependencies](studio-contracts.md)
 - [Case Studio, publication, Practice and version resolution](cases.md)
 - [Start, access, join, End and job retention](attempts.md)
 - [Voice configuration, disclosure and provider limits](voice.md)

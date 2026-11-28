@@ -1,0 +1,129 @@
+// Keep the educator draft and the public projection separate at the parsing boundary.
+import { z } from "zod";
+
+const id = z.guid();
+const revision = z.int().positive();
+const count = z.int().nonnegative();
+const label = z.string().trim().min(1).max(160);
+const line = z.string().trim().min(1).max(2000);
+export const difficultySchema = z.enum(["introductory", "intermediate", "challenging"]);
+export const attitudeSchema = z.enum(["open", "curious", "reserved", "concerned", "distracted"]);
+export const voiceSchema = z.enum(["maya", "lina", "alex"]);
+export const characterSchema = z.object({
+  id, revision, name: label, portrait_key: label, voice_key: voiceSchema,
+  attitude: attitudeSchema, default_difficulty: difficultySchema, delivery: line,
+});
+export const factSchema = z.object({
+  id, knowledge: z.enum(["known", "uncertain", "not_known"]), patient_wording: line,
+  clinician_truth: line, disclosure: z.enum(["opening", "when_asked", "sensitive"]),
+  approaches: z.array(line).max(12), boundaries: z.array(line).max(12),
+});
+export const reactionSchema = z.object({id, trigger: line, response: line});
+export const caseSchema = z.object({
+  id, revision, public_situation: line, opening: line, situation: line,
+  facts: z.array(factSchema).max(48), reactions: z.array(reactionSchema).max(24),
+  missing_detail_reply: line, required_patient_name: label.nullable().default(null),
+});
+export const objectiveSchema = z.object({
+  id, public_focus: label, demonstrated: line, partly_demonstrated: line, opportunity: line,
+  fact_ids: z.array(id).max(48), reaction_ids: z.array(id).max(24),
+});
+export const stepSchema = z.object({
+  id, mode: z.enum(["practice", "exam"]), title: label, topic: label, task: line,
+  estimated_minutes: z.int().min(1).max(120), case_id: id.nullable(),
+  character_id: id.nullable(), character_revision: revision.nullable(),
+  difficulty_override: difficultySchema.nullable(), objectives: z.array(objectiveSchema).max(16),
+});
+export const pathDraftSchema = z.object({
+  schema_version: z.literal(2), title: label,
+  cases: z.array(caseSchema).max(24), steps: z.array(stepSchema).max(32),
+});
+export const draftViewSchema = z.object({
+  path_id: id, draft_revision: revision, draft: pathDraftSchema, current_publication_id: id.nullable(),
+});
+export const publicationSchema = z.object({
+  path_id: id, publication_id: id, version_number: revision, draft_revision: revision,
+  published_at: z.iso.datetime({ offset: true }),
+});
+const briefIdentity = {
+  path_id: id, step_id: id, publication_id: id.nullable(), title: label, patient_name: label,
+  portrait_key: label, estimated_minutes: revision,
+};
+export const briefSchema = z.discriminatedUnion("mode", [
+  z.strictObject({...briefIdentity, mode: z.literal("practice"), situation: line, task: line, objectives: z.array(label).max(16)}),
+  z.strictObject({...briefIdentity, mode: z.literal("exam"), task: z.literal("Begin a conversation with the assigned patient.")}),
+]);
+export const publicPathSchema = z.strictObject({
+  path_id: id, publication_id: id.nullable(), title: label, steps: z.array(briefSchema),
+}).refine(p => p.steps.every(s => s.path_id === p.path_id && s.publication_id === p.publication_id)
+  && new Set(p.steps.map(s => s.step_id)).size === p.steps.length, "Inconsistent public path");
+
+export const attemptSchema = z.object({
+  id, path_id: id, step_id: id, publication_id: id.nullable(), draft_revision: revision,
+  parent_attempt_id: id.nullable(), mode: z.enum(["practice", "exam", "preview", "replay"]),
+  patient_name: label, created_at: z.iso.datetime({offset:true}), started_at: z.string().nullable(),
+  ended_at: z.string().nullable(), duration_ms: count, phase: z.enum(["joining", "active", "ended"]),
+  outcome: z.enum(["ended_by_student", "interrupted", "failed_to_start"]).nullable(),
+  closure: z.enum(["not_opened", "open", "closing", "confirmed", "unconfirmed"]),
+  transcript_status: z.enum(["pending", "complete", "partial", "unavailable"]), transcript_revision: count,
+  review_status: z.enum(["not_started", "preparing", "available", "failed", "unavailable"]),
+  review_reason: label.nullable(),
+});
+export const turnSchema = z.object({
+  id, speaker: z.enum(["student", "patient"]), start_ms: count, end_ms: count.nullable(),
+  text: z.string(), finality: z.enum(["provisional", "final"]), interrupted: z.boolean(),
+  delivery: z.enum(["captured", "played", "partial", "unverified"]), verified_prefix_chars: count,
+});
+export const transcriptSchema = z.object({attempt_id: id, revision: count, turns: z.array(turnSchema)});
+const citation = z.object({turn_id: id, quote: line});
+const result = z.object({
+  objective_id: id, label: line, status: z.enum(["demonstrated", "partly_demonstrated", "not_observed", "cannot_assess"]),
+  explanation: line, evidence: z.array(citation), limitation: line.nullable(),
+});
+export const reviewSchema = z.object({
+  transcript_revision: count, summary: line, summary_evidence: z.array(citation), objectives: z.array(result),
+  moments: z.array(z.object({id, at_ms: count, type: z.string(), title: line, explanation: line,
+    turn_ids: z.array(id), excerpt: citation, objective_id: id.nullable()})).max(5),
+  criteria: z.array(objectiveSchema), score_percent: count.max(100).nullable(), rating: label.nullable(),
+  demonstrated_count: count, assessable_count: count, next_step: line.nullable(),
+});
+export const detailSchema = z.object({
+  attempt: attemptSchema, review: reviewSchema.nullable(),
+  // Optional until the educator detail contract exposes the historic assignment pin.
+  pin: z.object({case_id: id, case_revision: revision, character_id: id, character_revision: revision,
+    rubric_revision: z.union([revision, label])}).optional(),
+});
+export const statsSchema = z.object({
+  path_id: id, publication_id: id, step_id: id, attempt_count: count, in_progress: count,
+  ended_by_student: count, interrupted: count, failed_to_start: count,
+  objectives: z.array(z.object({objective_id: id, label: line, demonstrated: count, assessable: count,
+    cannot_assess: count, awaiting_or_failed_review: count})),
+});
+
+// Studio view contracts. The handoff records which transports implement these views.
+export const pathSummarySchema = z.object({
+  path_id: id, title: label, description: z.string(), practice_count: count, exam_count: count,
+  status: z.enum(["Draft", "Published"]),
+});
+export const workspaceSchema = z.object({
+  educator_id: label, display_name: label, current_path_id: id.nullable(), paths: z.array(pathSummarySchema),
+});
+export const attemptPageSchema = z.object({attempts: z.array(attemptSchema), next_cursor: z.string().nullable()});
+export type Character = z.infer<typeof characterSchema>;
+export type Difficulty = z.infer<typeof difficultySchema>;
+export type CaseSource = z.infer<typeof caseSchema>;
+export type Objective = z.infer<typeof objectiveSchema>;
+export type Step = z.infer<typeof stepSchema>;
+export type PathDraft = z.infer<typeof pathDraftSchema>;
+export type DraftView = z.infer<typeof draftViewSchema>;
+export type Publication = z.infer<typeof publicationSchema>;
+export type PublicPath = z.infer<typeof publicPathSchema>;
+export type Brief = z.infer<typeof briefSchema>;
+export type Attempt = z.infer<typeof attemptSchema>;
+export type AttemptPage = z.infer<typeof attemptPageSchema>;
+export type Detail = z.infer<typeof detailSchema>;
+export type Transcript = z.infer<typeof transcriptSchema>;
+export type Stats = z.infer<typeof statsSchema>;
+export type Workspace = z.infer<typeof workspaceSchema>;
+export type PathSummary = z.infer<typeof pathSummarySchema>;
+export type FieldIssue = { path: string; code: string; message: string };
