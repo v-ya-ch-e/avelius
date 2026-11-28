@@ -23,6 +23,8 @@ class Claims(BaseModel):
     sub: str
     role: Literal["educator", "learner"]
     case_ids: tuple[UUID, ...]
+    path_ids: tuple[UUID, ...] = ()
+    character_ids: tuple[UUID, ...] = ()
 
 
 @dataclass
@@ -37,6 +39,16 @@ class SafeError(Exception):
 
 def require_case(claims: Claims, case_id: UUID):
     if UUID(str(case_id)) not in claims.case_ids:
+        raise SafeError(404, "not_found", "Resource not found.")
+
+
+def require_path(claims: Claims, path_id: UUID):
+    if path_id not in claims.path_ids:
+        raise SafeError(404, "not_found", "Resource not found.")
+
+
+def require_character(claims: Claims, character_id: UUID):
+    if character_id not in claims.character_ids:
         raise SafeError(404, "not_found", "Resource not found.")
 
 
@@ -55,7 +67,7 @@ def user_auth(credentials: HTTPAuthorizationCredentials | None = Depends(bearer)
             issuer=os.getenv("DEMO_ISSUER", "avelius-team"),
             options={"require": ["sub", "role", "case_ids", "iss", "aud", "exp", "iat"]},
         )
-        return Claims(**{key: payload[key] for key in ("sub", "role", "case_ids")})
+        return Claims(**{key: payload[key] for key in Claims.model_fields if key in payload})
     except (jwt.PyJWTError, ValidationError, ValueError):
         raise SafeError(401, "unauthorized", "Authentication required.") from None
 
