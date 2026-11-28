@@ -15,6 +15,10 @@ export function startEdit(opened: DraftView, stepId: string | null): PendingStep
   return { opened, pending: { ...opened.draft, steps }, stepId: step.id }
 }
 
+export function asPractice(step: Step): Step {
+  return { ...step, mode: "practice", task: "Begin a conversation with the assigned patient.", objectives: [] }
+}
+
 export function changedAssignments(draft: PathDraft, characters: Character[]) {
   return draft.steps.flatMap(step => {
     const current = characters.find(c => c.id === step.character_id)

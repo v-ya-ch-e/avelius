@@ -126,7 +126,7 @@ test("Mara · publish, connect, republish and inspect original evidence",async({
     const citation=result.review.objectives.flatMap(o=>o.evidence)[0];
     check(citation && result.transcript.turns.some(t=>t.id===citation.turn_id && t.text.includes(citation.quote)),"grounded_turn");
     gate("historical_studio_evidence");
-    await studio.getByRole("button",{name:"View attempts"}).click();
+    await studio.goto("/attempts/?"+new URLSearchParams({path:s.pathId,step:mara.id}));
     await studio.getByLabel("Publication",{exact:true}).selectOption(publication.publication_id);
     await studio.getByRole("button",{name:"Open attempt "+initial.attempt.id,exact:true}).click();
     const turn=studio.locator("#turn-"+citation.turn_id);

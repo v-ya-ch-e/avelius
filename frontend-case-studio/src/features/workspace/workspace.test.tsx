@@ -53,17 +53,14 @@ test("uses the confirmed draft order, retries against its revision and keeps exa
   expect(screen.getByRole("button", { name: "Move later" })).toBeDisabled()
 })
 
-test("shows the selected exam criteria, retains selection after collapse and allows empty practice paths", async () => {
+test("shows the selected exam criteria and allows adding the first practice step", async () => {
   const user = userEvent.setup()
   const edit = vi.fn()
   const add = vi.fn()
   const exam = incomplete.draft.steps[0]
   render(<PathBuilder {...props()} saved={incomplete} selectedStepId={exam.id} onEdit={edit} onAdd={add} />)
   expect(screen.queryByRole("button", { name: /Move earlier|Move later/ })).toBeNull()
-  const details = screen.getByRole("button", { name: "Step details" })
-  await user.click(details)
-  expect(screen.queryByRole("button", { name: "Edit exam" })).toBeNull()
-  await user.click(details)
+  expect(screen.getByRole("heading", { name: "Step details" })).toBeVisible()
   expect(screen.getByText("No grading criteria assigned.")).toBeVisible()
   await user.click(screen.getByRole("button", { name: "Edit exam" }))
   expect(edit).toHaveBeenCalledWith(exam)
@@ -71,18 +68,16 @@ test("shows the selected exam criteria, retains selection after collapse and all
   expect(add).toHaveBeenCalledOnce()
 })
 
-test("collapses the sidebar independently and guards sign-out", async () => {
+test("keeps workspace navigation visible and guards sign-out from the account menu", async () => {
   const user = userEvent.setup()
   const signOut = vi.fn()
-  render(<WorkspaceShell displayName="Alex Morgan" location="builder" pathTitle="Conversation skills"
+  render(<WorkspaceShell displayName="Alex Morgan" location="builder"
     onSignOut={signOut} allowNavigation={() => false}>Test workspace</WorkspaceShell>)
   const nav = screen.getByRole("navigation", { name: "Workspace" })
   expect(within(nav).getByRole("link", { name: "Learning paths" })).toHaveAttribute("aria-current", "location")
-  await user.click(screen.getByRole("button", { name: "Collapse sidebar" }))
-  expect(screen.queryByRole("navigation", { name: "Workspace" })).toBeNull()
-  await user.click(screen.getByRole("button", { name: "Expand sidebar" }))
-  await user.click(screen.getByRole("button", { name: /Account for/ }))
-  await user.click(screen.getByRole("button", { name: "Sign out" }))
+  screen.getByRole("button", { name: /Account for/ }).focus()
+  await user.keyboard("{Enter}")
+  await user.click(screen.getByRole("menuitem", { name: "Sign out" }))
   expect(signOut).not.toHaveBeenCalled()
 })
 

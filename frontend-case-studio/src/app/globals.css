@@ -31,7 +31,7 @@
   --color-input: var(--border);
   --color-ring: var(--ring);
   --color-mint: var(--mint);
-  --color-sidebar: var(--card);
+  --color-sidebar: var(--background);
   --color-sidebar-foreground: var(--foreground);
   --color-sidebar-primary: var(--primary);
   --color-sidebar-primary-foreground: var(--foreground);

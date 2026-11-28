@@ -125,3 +125,21 @@ test("links a validation issue directly to its affected objective control",async
   await user.click(await screen.findByRole("button",{name:/Describe the opportunity/}))
   await vi.waitFor(()=>expect(screen.getAllByRole("textbox",{name:"Opportunity to demonstrate"})[0]).toHaveFocus())
 })
+
+test("replaces the final exam atomically after confirming what happens to the old criteria", async () => {
+  const p=props(), user=userEvent.setup(), exam=saved.draft.steps.at(-1)!
+  render(<StepEditor {...p} />)
+  await user.click(screen.getByRole("radio", {name: "Exam"}))
+  await user.click(screen.getByRole("button", {name: "Cancel change"}))
+  expect(screen.getByRole("radio", {name: "Practice"})).toBeChecked()
+  expect(p.onPending).not.toHaveBeenCalled()
+  await user.click(screen.getByRole("radio", {name: "Exam"}))
+  expect(screen.getByText(/will become practice, and its private criteria/)).toBeVisible()
+  await user.click(screen.getByRole("button", {name: "Replace final exam"}))
+  await user.click(screen.getByRole("button", {name: "Save exam"}))
+  const steps=p.api.saveDraft.mock.calls[0][1].steps
+  expect(steps.filter(step=>step.mode==="exam").map(step=>step.id)).toEqual([practice.id])
+  expect(steps.at(-1)).toMatchObject({id:practice.id, mode:"exam", objectives:practice.objectives})
+  expect(steps.find(step=>step.id===exam.id)).toMatchObject({mode:"practice", objectives:[],
+    task:"Begin a conversation with the assigned patient."})
+})

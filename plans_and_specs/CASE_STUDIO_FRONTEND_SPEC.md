@@ -9,7 +9,7 @@ The [application specification](APP_SPEC.md) governs product behavior. [Figma pa
 | Screen in page 06 | Entry and result |
 |---|---|
 | [Path builder](https://www.figma.com/design/zoIt026PZw6BPAA2iw7O7y/Avelius-Design-System?node-id=114-94) | Default workspace for the current authorized path. Select a row to inspect it, add or edit a practice step, edit the final exam, change order, preview or publish. |
-| [Learning paths](https://www.figma.com/design/zoIt026PZw6BPAA2iw7O7y/Avelius-Design-System?node-id=139-382) | Open from the sidebar or the **Learning paths** breadcrumb. Choosing a row opens that path’s builder. Use this screen on entry when a path still needs to be chosen. |
+| [Learning paths](https://www.figma.com/design/zoIt026PZw6BPAA2iw7O7y/Avelius-Design-System?node-id=139-382) | Open from the sidebar. Choosing a row opens that path’s builder. Use this screen on entry when a path still needs to be chosen. |
 | [Characters](https://www.figma.com/design/zoIt026PZw6BPAA2iw7O7y/Avelius-Design-System?node-id=114-95) | Open from the sidebar. Browse reusable patient identities and their defaults. **Add character** and each card’s edit button open character settings. |
 | [Edit practice step](https://www.figma.com/design/zoIt026PZw6BPAA2iw7O7y/Avelius-Design-System?node-id=114-96) | Right-hand sheet opened by **Add practice step** or **Edit step** for a practice row. **Save step** returns to the builder with the saved row selected. |
 | [Edit exam](https://www.figma.com/design/zoIt026PZw6BPAA2iw7O7y/Avelius-Design-System?node-id=114-97) | Editing the exam row opens its sheet. **Save exam** updates the final step and its private criteria. |
@@ -17,7 +17,7 @@ The [application specification](APP_SPEC.md) governs product behavior. [Figma pa
 | [Learner preview](https://www.figma.com/design/zoIt026PZw6BPAA2iw7O7y/Avelius-Design-System?node-id=114-99) | The builder header opens a dialog with two learner views, **Learning path** and **Case brief**. Selecting a milestone updates the brief. **Done** returns to the builder. |
 | [Publish path](https://www.figma.com/design/zoIt026PZw6BPAA2iw7O7y/Avelius-Design-System?node-id=114-100) | The builder header opens **Publish this path?**. **Cancel** returns to the draft. Confirming **Publish path** publishes the reviewed revision. |
 
-The desktop shell has a collapsible left sidebar with the Avelios sponsor mark, **Learning paths**, **Characters** and the signed-in educator identity. Use **Case Studio** in the breadcrumb, then the destination and, in the builder, the path title. Keep **Learning paths** active while a path is open. Back, breadcrumb navigation and reload must resolve an authorized path and step by identity. Restore the previous selection when available. When a requested path becomes inaccessible, offer the authorized path list.
+The desktop shell has a left sidebar with the Avelios sponsor mark, **Learning paths**, **Characters** and the signed-in educator account menu. Keep **Learning paths** active while a path is open. **Back to path** returns from Attempts to the selected step. Back navigation and reload must resolve an authorized path and step by identity. Restore the previous selection when available. When a requested path becomes inaccessible, offer the authorized path list.
 
 ### Choose a path
 
@@ -32,7 +32,7 @@ Show the path title above two panels, **Path steps** and **Step details**. A pra
 | Add practice | Open a new practice sheet. A successful save inserts one step immediately before the exam and selects it. Cancel creates no row. In a draft with no practice rows, keep **Add practice step** available. |
 | Select and edit | Opening a sheet copies the values for that step. On success the row and inspector reflect the returned revision. Preserve identity when a title changes or another step uses the same character. |
 | Move earlier / Move later | Move the selected practice step by one position and save the ordered draft. Preserve selection and focus on that step. Recalculate ordinals after success. At either practice boundary disable the unavailable direction. On failure show the last confirmed order and a retry. |
-| Select exam | Offer exam editing and explain **The exam stays last**. Keep the exam outside the reorder range. A provisioned path needs an editable final-exam slot even when its assignment is incomplete. An invalid structure blocks publication and identifies the required repair. |
+| Select exam | Offer **Conversation type** in the step editor. Choosing **Exam** places the step last. Selecting **Exam** on another step offers **Replace final exam**. One draft save moves the new exam last and switches the previous exam to practice, clearing its private criteria and resetting its learner task. Keep the exam outside the reorder range. A provisioned path needs an editable final-exam slot even when its assignment is incomplete. An invalid structure blocks publication and identifies the required repair. |
 
 Treat the step’s stable ID as its identity throughout selection, reordering, validation and preview. The additional practice row in the prototype demonstrates insertion. Its position, character and the number of rows are example data.
 
@@ -117,8 +117,8 @@ For example, an exam author can define three criteria for inviting the concern, 
 
 Use page 06 at its 1440 px reference width for visual comparison. The shell uses dark navy surfaces, rounded raised panels, Google Sans, muted blue primary actions and restrained mint state cues. Use the page’s shadcn primary, outline and ghost button patterns. Preserve sponsor and product naming. The editing sheet is about 682 px wide at reference size. **Learner preview** is a wide centered dialog with two phone views, while **Publish this path?** is a compact centered confirmation. The learner views reproduce the iPhone hierarchy and typography. [Desktop reference](https://www.figma.com/design/zoIt026PZw6BPAA2iw7O7y/Avelius-Design-System?node-id=113-4) · [Learner reference](https://www.figma.com/design/zoIt026PZw6BPAA2iw7O7y/Avelius-Design-System?node-id=73-4)
 
-- At narrower widths or larger text, collapse the sidebar, wrap chips and cards, and let the list and inspector or the two preview views stack. Keep title, assignment, selected state, errors and actions reachable. Sheets may use the available width and scroll their content. Verify at 200% browser zoom with long titles and names.
-- Support keyboard operation of breadcrumbs, path and step rows, move buttons, portrait and difficulty choices, sheets and dialogs. Give icon-only controls contextual names such as **Edit Mara Weber**. Expose selected, expanded, busy and disabled states. Preserve a visible focus indicator and adequate text contrast.
+- At narrower widths or larger text, move navigation above the workspace, wrap chips and cards, and let the list and inspector or the two preview views stack. Keep title, assignment, selected state, errors and actions reachable. Sheets may use the available width and scroll their content. Verify at 200% browser zoom with long titles and names.
+- Support keyboard operation of navigation, the account menu, path and step rows, move buttons, portrait and difficulty choices, sheets and dialogs. Give icon-only controls contextual names such as **Edit Mara Weber**. Expose selected, expanded, busy and disabled states. Preserve a visible focus indicator and adequate text contrast.
 - Move focus into the opened sheet or dialog, contain it while modal and restore it to the opener or saved row on close. Escape follows the cancel/dismiss path and protects dirty edits. Announce saves, move results and field errors to assistive technology. Use text or an accessible state for every badge and check. Respect reduced motion.
 
 ## Acceptance through the educator workflow
@@ -127,7 +127,7 @@ Use fictional cases and two educator sessions for concurrency checks. Run browse
 
 | Check | Passing observation |
 |---|---|
-| Enter and switch paths | With a current path, open directly in its builder. Return to **Learning paths**, select another row and reload. The breadcrumb, steps, counts and draft status belong to that path. Cover no assigned paths, loading and failed reads separately. |
+| Enter and switch paths | With a current path, open directly in its builder. Return to **Learning paths**, select another row and reload. The title, steps, counts and draft status belong to that path. Cover no assigned paths, loading and failed reads separately. |
 | Add or edit a character | Create a character, save, reopen and assign it to a practice step. Check the selected name, voice, attitude and inherited difficulty. Cancel another edit. No change appears in the picker. A missing portrait has an accessible fallback. |
 | Author and reorder | Add a practice step before the exam, enter objectives, override difficulty, save, then move earlier and later. The same step stays selected after each move and reload. The exam stays last. Check first/last bounds, cancelled creation and a failed reorder. |
 | Validate two different lessons | Author Mara’s routine case and Leyla’s explanation task with distinct observable criteria. Reassign a character, inspect inherited difficulty, set an override and resolve an identity conflict. Verify the brief, role content and rubric for each saved assignment. |

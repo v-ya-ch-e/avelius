@@ -60,7 +60,8 @@ test("Author a distinct case, repair its references, reorder practice and publis
     await signIn(editor,s,second.id)
     gate("create_character")
     await editor.getByRole("navigation",{name:"Workspace"}).getByRole("link",{name:"Characters"}).click()
-    await editor.getByRole("button",{name:/Add character/}).click()
+    await editor.getByRole("button", { name: "Add", exact: true }).click()
+  await editor.getByRole("menuitem", { name: "Character" }).click()
     const settings=editor.getByRole("dialog",{name:"Character settings"})
     const patient="Sam Green"
     await field(settings,"Character name").fill(patient)

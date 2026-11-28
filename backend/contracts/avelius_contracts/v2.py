@@ -125,6 +125,7 @@ class Catalogue(Wire):
     display_name: str
     current_path_id: UUID | None
     paths: list[PathRow]
+    available_path_ids: list[UUID] = Field(default_factory=list)
 
 
 class Publication(Wire):

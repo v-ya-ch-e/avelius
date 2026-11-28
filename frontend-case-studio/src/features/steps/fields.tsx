@@ -8,7 +8,7 @@ import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { CharacterPicker, DifficultyChoices, titleCase } from "@/features/characters"
 import type { Assets, Character, Step } from "@/lib/contracts"
-import { templates, type TemplateName } from "./model"
+import { asPractice, templates, type TemplateName } from "./model"
 import conversation from "./assets/conversation.svg"
 import clock from "./assets/clock.svg"
 import followUp from "./assets/follow-up.svg"
@@ -21,10 +21,11 @@ const topics = [
   ["Next steps", "Explain next steps", documentIcon],
 ] as const
 
-type Props = { step: Step; characters: Character[]; assets: Assets; onChange: (step:Step)=>void }
+type Props = { step: Step; otherExam?: string; characters: Character[]; assets: Assets; onChange: (step:Step)=>void }
 
-export function StepFields({step, characters, assets, onChange}: Props) {
+export function StepFields({step, otherExam, characters, assets, onChange}: Props) {
   const [suggestedTitle,setSuggestedTitle] = useState("")
+  const [confirmMode,setConfirmMode] = useState<Step["mode"] | null>(null)
   const [template,setTemplate] = useState<TemplateName|null>(null)
   const [replaceId,setReplaceId] = useState("")
   const character = characters.find(c => c.id === step.character_id)
@@ -36,6 +37,15 @@ export function StepFields({step, characters, assets, onChange}: Props) {
   const suggestions: TemplateName[] = exam ? ["Acknowledge concern","Confirm next steps","Clarify and summarize"] :
     ["Open and listen","Clarify and summarize","Confirm next steps"]
   const section = exam ? "Exam grading criteria" : "Practice objectives"
+  function changeMode(mode: Step["mode"]) {
+    setConfirmMode(null)
+    setTemplate(null)
+    setReplaceId("")
+    setSuggestedTitle("")
+    onChange(mode === "practice"
+      ? asPractice(step)
+      : {...step, mode})
+  }
   function applyTemplate(name:TemplateName) {
     const selected = step.objectives.find(o=>o.id===replaceId)
     const content = templates[name]
@@ -45,6 +55,33 @@ export function StepFields({step, characters, assets, onChange}: Props) {
     setTemplate(null);setReplaceId("")
   }
   return <>
+    <fieldset id="step-mode" aria-describedby="step-mode-help">
+      <legend className="mb-2 font-medium">Conversation type</legend>
+      <div className="flex flex-wrap gap-x-5 gap-y-2">
+        <label className="inline-flex cursor-pointer items-center gap-2">
+          <input type="radio" name="step-mode" checked={!exam} onChange={() => setConfirmMode("practice")} />
+          Practice
+        </label>
+        <label className="inline-flex cursor-pointer items-center gap-2">
+          <input type="radio" name="step-mode" checked={exam}
+            onChange={() => { if (otherExam) setConfirmMode("exam"); else changeMode("exam") }} />
+          Exam
+        </label>
+      </div>
+      <p id="step-mode-help" className="mt-2 text-sm text-muted-foreground">
+        {otherExam ? `“${otherExam}” is the current exam. Choose Exam to replace it.`
+          : "Each published path has one exam, placed last."}
+      </p>
+      {confirmMode && <div className="mt-3 grid justify-items-start gap-2 rounded-md border p-3">
+        <p className="text-sm" role="status">{confirmMode === "exam"
+          ? `This conversation will become the final exam. “${otherExam}” will become practice, and its private criteria and learner task will be reset on save.`
+          : "Switching to Practice clears the private grading criteria and resets the learner task when you save."}</p>
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" size="sm" variant="outline" onClick={() => changeMode(confirmMode)}>{confirmMode === "exam" ? "Replace final exam" : "Switch to practice"}</Button>
+          <Button type="button" size="sm" variant="ghost" onClick={() => setConfirmMode(null)}>Cancel change</Button>
+        </div>
+      </div>}
+    </fieldset>
     <div><Label htmlFor="step-title">Case title</Label>
       <Input id="step-title" className="mt-2 min-h-[43px] rounded-full bg-secondary px-4" maxLength={160} value={step.title} onChange={e=>onChange({...step,title:e.target.value})}/>
     </div>

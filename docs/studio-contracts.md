@@ -4,7 +4,7 @@ The Studio contract baseline is backend C0 (`1a4a002`). Its [typed DTOs](../back
 
 ## Identity and operations
 
-Enter a team-issued short-lived credential in the masked sign-in field over HTTPS. Plain HTTP is supported on loopback for disposable development credentials. The issuer owns the Ed25519 key. Cases must verify the educator role and grants before rendering a private workspace. Keep the credential and all private data in memory. Reload resumes the URL after credential re-entry. A 401 requires reauthentication. A 403 clears the session. A scoped 404 clears inaccessible content after rechecking the relevant grant. Never log the bearer or service error body. [Access and safe error format](access.md)
+Enter a team-issued short-lived credential in the masked sign-in field over HTTPS. Plain HTTP is supported on loopback for disposable development credentials. The issuer owns the Ed25519 key. Cases must verify the educator role and grants before rendering a private workspace. The tab keeps the short-lived educator credential in session storage after successful sign-in. Reload revalidates the credential and resumes the URL. Sign-out and rejected credentials clear the stored token. Keep private workspace data in memory. A 401 requires reauthentication. A 403 clears the session. A scoped 404 clears inaccessible content after rechecking the relevant grant. Never log the bearer or service error body. [Access and safe error format](access.md)
 
 | Owner and operation | Input and successful result | Failure and recovery |
 |---|---|---|
@@ -29,3 +29,5 @@ The frontend specification asks the learner preview to show a separate topic lab
 ## Feature boundaries
 
 The workspace selects by path ID and step ID. The lesson sheet receives a copy of a saved DraftView and submits the complete PathDraft against its opened revision. Its character picker returns a stable ID and revision. Private case and rubric controls edit that same pending form. Preview accepts only PublicPath, selected step ID and a close handler. Evidence receives path, step, publication and optional attempt IDs and verifies each response against them. An authenticated empty response and an unavailable transport render different states. All operations in this table are available on the integrated v2 stack. The [acceptance record](studio-verification.md) identifies the service and fixture checks.
+
+The workspace catalogue lists unused signed path grants as `available_path_ids`. **Add → Learning path** saves a new draft with `base_revision: 0` using one of those IDs. Creation requires a spare grant, and a second creation for the same ID returns a stale revision. The browser checks the saved draft after a lost response before retrying.

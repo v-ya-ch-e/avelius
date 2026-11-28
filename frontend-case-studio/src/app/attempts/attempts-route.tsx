@@ -1,8 +1,12 @@
 "use client"
 
+import Link from "next/link"
+import { ArrowLeft } from "lucide-react"
+import { Button } from "@/components/ui/button"
 import { useRouter, useSearchParams } from "next/navigation"
 import { Evidence } from "@/features/evidence"
-import { WorkspaceShell } from "@/features/workspace"
+import { builderHref } from "@/features/workspace"
+import { StudioWorkspace } from "../studio-workspace"
 import { useStudio } from "../studio-session"
 import { Feedback } from "../workspace-entry"
 export function AttemptsRoute() {
@@ -13,11 +17,12 @@ export function AttemptsRoute() {
     step = params.get("step")
   const authorized = workspace.paths.find((p) => p.path_id === path)
   return (
-    <WorkspaceShell
+    <StudioWorkspace
       location="attempts"
       displayName={workspace.display_name}
-      pathId={path ?? undefined}
-      pathTitle={authorized?.title}
+      toolbar={authorized && path && <Button asChild variant="outline">
+        <Link href={builderHref(path, step)}><ArrowLeft aria-hidden="true" />Back to path</Link>
+      </Button>}
       onSignOut={signOut}
     >
       {path && step && authorized ? (
@@ -36,6 +41,6 @@ export function AttemptsRoute() {
       ) : (
         <Feedback message="Select a published step to inspect its attempts." back />
       )}
-    </WorkspaceShell>
+    </StudioWorkspace>
   )
 }

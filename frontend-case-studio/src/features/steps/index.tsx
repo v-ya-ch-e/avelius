@@ -7,7 +7,7 @@ import { AssignmentEditor } from "@/features/assignment"
 import { rebaseDraft, StudioError, type StudioApi } from "@/lib/api"
 import type { Assets, Character, DraftView, FieldIssue, Step } from "@/lib/contracts"
 import { StepFields } from "./fields"
-import { changedAssignments, conflictValue, locateIssue, startEdit, type PendingStepEdit } from "./model"
+import { asPractice, changedAssignments, conflictValue, locateIssue, startEdit, type PendingStepEdit } from "./model"
 
 export type { PendingStepEdit } from "./model"
 
@@ -66,6 +66,7 @@ export function StepEditor({api,opened,stepId,characters,assets,initialIssue,res
 
   const {pending}=edit
   const step=pending.steps.find(s=>s.id === editingId)
+  const otherExam=pending.steps.find(s=>s.id!==editingId && s.mode==="exam")
   const persisted=edit.opened.draft.steps.some(s=>s.id===edit.stepId)
   const dirty=matchingRestore!==undefined || (!persisted ? !same(initial.pending,pending) : !same(edit.opened.draft,pending))
   const changed=changedAssignments(pending,latestCharacters)
@@ -75,7 +76,10 @@ export function StepEditor({api,opened,stepId,characters,assets,initialIssue,res
   }
   function update(row:Step, cases=pending.cases) {
     setMessage("");setIssues([])
-    remember({...edit,pending:{...pending,cases,steps:pending.steps.map(s=>s.id===row.id?row:s)}})
+    const steps=row.mode==="exam" && step?.mode!=="exam"
+      ? [...pending.steps.filter(s=>s.id!==row.id).map(s=>s.id===otherExam?.id ? asPractice(s) : s),row]
+      : pending.steps.map(s=>s.id===row.id?row:s)
+    remember({...edit,pending:{...pending,cases,steps}})
   }
   function abandon() {
     onPending?.(null);onCancel()
@@ -98,6 +102,9 @@ export function StepEditor({api,opened,stepId,characters,assets,initialIssue,res
 
   async function save() {
     if (inFlight.current || conflict || !step) return
+    if (pending.steps.filter((item) => item.mode === "exam").length > 1) {
+      setMessage("The draft now has two exams. Review the saved path and choose one final exam.");return
+    }
     if (changed.length) {
       setAssignmentReview(true);setMessage("Review the new character revisions before saving.");return
     }
@@ -158,7 +165,7 @@ export function StepEditor({api,opened,stepId,characters,assets,initialIssue,res
         </li>)}</ul><Button type="button" onClick={acceptCharacters}>Accept character updates</Button>
       </div>}
       {step ? <fieldset disabled={busy || Boolean(conflict)} className="grid min-w-0 gap-5">
-        <StepFields key={step.id} step={step} characters={latestCharacters} assets={assets} onChange={update} />
+        <StepFields key={step.id} step={step} otherExam={otherExam?.title} characters={latestCharacters} assets={assets} onChange={update} />
         <div id="step-assignment"><AssignmentEditor key={step.id} step={step} cases={pending.cases} characters={latestCharacters}
           onChange={update} loadSavedAssignment={edit.opened.draft.steps.some(s=>s.id===step.id) ?
             ()=>api.assignment(edit.opened.path_id,step.id,edit.opened.draft_revision,lifetime.current?.signal) : undefined}/></div>

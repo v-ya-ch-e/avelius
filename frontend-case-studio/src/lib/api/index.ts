@@ -114,7 +114,7 @@ class EducatorClient {
     const previous=new Set(this.#known.path);
     const opened=this.#listRevision.path;
     const value = await this.transport.json("/v2/studio/paths", workspaceSchema, signal);
-    requireMatch(unique(value.paths.map(p => p.path_id)) &&
+    requireMatch(unique([...value.paths.map(p => p.path_id), ...value.available_path_ids]) &&
       (value.current_path_id === null || value.paths.some(p => p.path_id === value.current_path_id)));
     requireMatch(this.#identity === undefined || this.#identity === value.educator_id);
     this.#identity = value.educator_id;
@@ -146,6 +146,26 @@ class EducatorClient {
       requireMatch(value.path_id === pathId && unique(value.draft.steps.map(s => s.id)) && unique(value.draft.cases.map(c => c.id)));
       return value;
     });
+  }
+  async createPath(pathId: string, draft: PathDraft, signal?: AbortSignal) {
+    const pending = decode(pathDraftSchema, draft, true);
+    const confirm = (saved: DraftView) => saved.path_id === pathId && saved.draft_revision === 1 &&
+      saved.current_publication_id === null && same(saved.draft, pending);
+    try {
+      const saved = await this.transport.json(pathUrl(pathId) + "/draft", draftViewSchema, signal, "PUT",
+        {base_revision: 0, draft: pending});
+      requireMatch(confirm(saved));
+      return saved;
+    } catch (error) {
+      if (!ambiguous(error) && !(error instanceof StudioError && error.status === 409)) throw error;
+      try {
+        const saved = await this.draft(pathId, signal);
+        if (confirm(saved)) return saved;
+      } catch (lookup) {
+        if (!(lookup instanceof StudioError && lookup.status === 404)) throw lookup;
+      }
+      throw error;
+    }
   }
   async saveDraft(opened: DraftView, pending: PathDraft, signal?: AbortSignal) {
     let draft: PathDraft;

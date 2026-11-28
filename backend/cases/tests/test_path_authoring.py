@@ -33,6 +33,21 @@ def authored_path():
     return client, path_id, f"/v2/studio/paths/{path_id}/draft"
 
 
+def test_unused_path_grant_can_create_one_draft():
+    path_id = uuid4()
+    client = TestClient(app, headers=grants(path_id))
+    catalogue_url = "/v2/studio/paths"
+    url = f"{catalogue_url}/{path_id}/draft"
+    assert client.get(catalogue_url).json()["available_path_ids"] == [str(path_id)]
+    data = dict(base_revision=0, draft=dict(title="New learning path", cases=[], steps=[]))
+    assert client.put(url, headers=grants(uuid4()), json=data).status_code == 404
+    assert client.put(url, json=data).status_code == 200
+    assert client.put(url, json=data).status_code == 409
+    catalogue = client.get(catalogue_url).json()
+    assert catalogue["available_path_ids"] == []
+    assert catalogue["paths"][0]["path_id"] == str(path_id)
+
+
 def test_scoped_creation_assignment_and_seed_preservation(authored_path):
     client, path_id, url = authored_path
     saved = client.get(url).json()

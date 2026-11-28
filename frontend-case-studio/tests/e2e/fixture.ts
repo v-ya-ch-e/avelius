@@ -29,6 +29,8 @@ export const assets: Assets = {
   attitudes: ["open", "curious", "reserved", "concerned", "distracted"],
   difficulties: ["introductory", "intermediate", "challenging"],
 }
+export const availablePathId = "00000000-0000-0000-0000-000000008004"
+
 export function studioFixture() {
   const paths = new Map<string, DraftView>([saved, incomplete].map((v) => [v.path_id, structuredClone(v)]))
   const roster = structuredClone(originals)
@@ -53,7 +55,13 @@ export function studioFixture() {
     if (p === "/v2/studio/paths")
       return send({
         ...workspace,
-        paths: workspace.paths.map((s) => ({ ...s, title: paths.get(s.path_id)!.draft.title })),
+        available_path_ids: paths.has(availablePathId) ? [] : [availablePathId],
+        paths: [...paths.values()].map((v) => ({
+          path_id: v.path_id, title: v.draft.title, description: v.draft.description,
+          practice_count: v.draft.steps.filter((s) => s.mode === "practice").length,
+          exam_count: v.draft.steps.filter((s) => s.mode === "exam").length,
+          status: v.current_publication_id ? "published" : "draft",
+        })),
       })
     if (p === "/v2/studio/assets") return send(assets)
     if (p === "/v2/studio/characters" && method === "GET") return send(roster)
@@ -67,6 +75,15 @@ export function studioFixture() {
     }
     const [, pathId, op] = p.match(/^\/v2\/studio\/paths\/([^/]+)\/(draft|preview|publications)$/) ?? []
     const head = paths.get(pathId)
+    if (!head && pathId === availablePathId && op === "draft" && method === "PUT") {
+      const body = req.postDataJSON()
+      if (body.base_revision === 0) {
+        const created = {path_id: pathId, draft_revision: 1, draft: pathDraftSchema.parse(body.draft),
+          current_publication_id: null, checks: [{path: "/draft/steps", code: "incomplete_assignment", message: "Add at least one practice step."}]}
+        paths.set(pathId, created)
+        return send(created)
+      }
+    }
     if (!head) return send({ error: { code: "not_found", fields: [] } }, 404)
     if (op === "draft" && method === "GET") return send(head)
     if (op === "draft" && method === "PUT") {
@@ -80,7 +97,13 @@ export function studioFixture() {
       head.draft = pathDraftSchema.parse(body.draft)
       return send(head)
     }
-    if (op === "preview") return send(preview)
+    if (op === "preview") {
+      if (head.checks.length) return send({error:{code:"invalid_draft", message:"Complete the saved draft before continuing.", fields:head.checks}}, 422)
+      return send({...preview, title:head.draft.title, steps:preview.steps.map((brief) => {
+        const step = head.draft.steps.find((item) => item.id === brief.step_id)
+        return step ? {...brief, title:step.title, topic:step.topic, clinical_area:step.clinical_area} : brief
+      })})
+    }
     if (op === "publications" && method === "GET")
       return send({
         items: history.filter(

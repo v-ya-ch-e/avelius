@@ -16,8 +16,20 @@ type Pending =
 type Identity = { api: StudioApi; workspace: Workspace }
 type Session = Identity & {
   signOut: () => void
+  recordPath: (saved: DraftView) => void
   pending: Pending | null
   remember: (pending: Pending | null) => void
+}
+const sessionKey = "avelius.studio.session"
+function storedCredential(value?: string | null) {
+  try {
+    if (value === undefined) return sessionStorage.getItem(sessionKey)
+    if (value === null) sessionStorage.removeItem(sessionKey)
+    else sessionStorage.setItem(sessionKey, value)
+  } catch {
+    // The workspace still operates when storage is unavailable.
+  }
+  return null
 }
 const Context = createContext<Session | null>(null)
 export function useStudio() {
@@ -68,6 +80,7 @@ export function StudioSession({ children }: { children: ReactNode }) {
   }, [])
   const signOut = useCallback(() => {
     generation.current++
+    storedCredential(null)
     live.current?.close()
     live.current = null
     owner.current = ""
@@ -76,13 +89,13 @@ export function StudioSession({ children }: { children: ReactNode }) {
     setCredential("")
     setSession(null)
   }, [])
-  async function enter() {
-    if (busy || !credential.trim()) return
+  const enter = useCallback(async (token: string) => {
+    if (!token.trim()) return
     const request = ++generation.current
     setError("")
     setBusy(true)
     try {
-      const next = await openStudio(credential, {
+      const next = await openStudio(token, {
         onObjectLost: ({ kind, id }) => {
           if (request !== generation.current) return
           remember(null)
@@ -103,6 +116,7 @@ export function StudioSession({ children }: { children: ReactNode }) {
         },
         onAccessLost: (status) => {
           if (request !== generation.current) return
+          storedCredential(null)
           setSession(null)
           setCredential("")
           setError(new StudioError(status).message)
@@ -119,14 +133,41 @@ export function StudioSession({ children }: { children: ReactNode }) {
       if (next.workspace.educator_id !== owner.current) remember(null)
       owner.current = next.workspace.educator_id
       live.current = next.api
+      storedCredential(token.trim())
       setSession(next)
       setCredential("")
     } catch (e) {
-      if (request === generation.current)
+      if (request === generation.current) {
+        if (e instanceof StudioError && (e.status === 401 || e.status === 403)) storedCredential(null)
         setError(e instanceof Error ? e.message : "Workspace unavailable.")
+      }
     } finally {
       if (request === generation.current) setBusy(false)
     }
+  }, [])
+  useEffect(() => {
+    let disposed = false
+    queueMicrotask(() => {
+      const token = storedCredential()
+      if (!disposed && token) void enter(token)
+    })
+    return () => { disposed = true }
+  }, [enter])
+  function recordPath(saved: DraftView) {
+    const { path_id, draft } = saved
+    setSession((active) => {
+      if (!active || active.workspace.paths.some((row) => row.path_id === path_id)) return active
+      return {
+        ...active,
+        workspace: {
+          ...active.workspace,
+          available_path_ids: active.workspace.available_path_ids.filter((id) => id !== path_id),
+          paths: [...active.workspace.paths, { path_id, title: draft.title, description: draft.description,
+            practice_count: draft.steps.filter((step) => step.mode === "practice").length,
+            exam_count: draft.steps.filter((step) => step.mode === "exam").length, status: "draft" }],
+        },
+      }
+    })
   }
   if (
     pathname &&
@@ -148,7 +189,7 @@ export function StudioSession({ children }: { children: ReactNode }) {
         </div>
       )}
       {session ? (
-        <Context.Provider key={accessGeneration} value={{ ...session, signOut, pending, remember }}>
+        <Context.Provider key={accessGeneration} value={{ ...session, signOut, pending, remember, recordPath }}>
           {children}
         </Context.Provider>
       ) : (
@@ -167,7 +208,7 @@ export function StudioSession({ children }: { children: ReactNode }) {
                 className="mt-7 grid gap-3"
                 onSubmit={(e) => {
                   e.preventDefault()
-                  void enter()
+                  if (!busy) void enter(credential)
                 }}
               >
                 <Label htmlFor="educator-credential">Educator credential</Label>
