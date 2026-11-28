@@ -1,6 +1,6 @@
 # Avelius backend specification
 
-The foundation has one end-to-end contract. An educator publishes a patient, the learner starts the version they saw on Practice, and both can inspect the same attempt and its evidence after the call. Ship one fictional English case, Mara Weber, with editable Reserved and Talkative presets. The backend serves the three iOS screens and the Case, Patient and Attempts tabs in the [design handoff, §§03–09 and 12–15](Avelius_Design_and_Requirements.md).
+The foundation has one end-to-end contract. An educator publishes a patient, the learner starts the version they saw on Practice, and both can inspect the same attempt and its evidence after the call. Ship one fictional English case, Mara Weber, with editable Reserved and Talkative presets. These case and attempt contracts support the first live encounter. The [application specification](Avelius_Design_and_Requirements.md) also requires path publication, character assignments, exam criteria visibility and practice moment retry.
 
 The sponsor priorities shape the live path. On repeated interviews, the patient should sound like a person, stay in character, preserve the medical history and reveal details through suitable questions. The medication-routine fixture comes from handoff §14. Both sponsor decks give illustrative dialogue. [Challenge pitch, pp. 4–7](../sponsor_sources/Avelios_Pitch_HackaTUM.pdf) · [Sponsor presentation, pp. 5–12](../sponsor_sources/Avelios_Presentation.pdf)
 
