@@ -31,7 +31,9 @@ struct ReviewView: View {
   }
   @State private var receivedTranscript = false
   private var visibleTurns: [SpokenTurn] {
-    if let transcript { return transcript.turns }
+    if let transcript {
+      return transcript.turns.filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    }
     return receivedTranscript ? [] : session.voice.provisionalTranscript(for: encounter.id)
   }
   private var isCurrentReview: Bool {
@@ -232,6 +234,11 @@ struct ReviewView: View {
     let hasObjectives = practice && !(review?.objectives.isEmpty ?? true)
     let hasTimeline = practice && (hasObjectives || !moments.isEmpty)
     let count = visibleTurns.count
+    if !encounter.isPreview, attempt?.phase == "ended", receivedTranscript, count > 0,
+      visibleTurns.allSatisfy({ $0.speaker != "patient" }) {
+      Text("No patient reply was transcribed for this call.")
+        .font(.footnote).foregroundStyle(Theme.secondary)
+    }
     if hasTimeline || count > 0 {
       VStack(alignment: .leading, spacing: 8) {
         if hasTimeline {
@@ -403,7 +410,8 @@ struct ReviewView: View {
   }
   @ViewBuilder private func sheetContent(_ item: ReviewSheet) -> some View {
     if item == .transcript {
-      if let id = evidenceTurn, let turns = transcript?.turns,
+      let turns = visibleTurns
+      if let id = evidenceTurn,
         let i = turns.firstIndex(where: { $0.id == id })
       {
         ForEach(Array(turns[max(0, i - 1)...min(turns.count - 1, i + 1)])) { turn in turnView(turn)
