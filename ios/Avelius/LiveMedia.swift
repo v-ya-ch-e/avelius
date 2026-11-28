@@ -20,9 +20,9 @@ import Foundation
   private var audioTeardown: Task<Void, Never>?
   private var active = false
   private var micSequence = 0
-  private var inputGate = MicrophoneGate()
+  private var bargeIn = SpeechOnset()
   var muted = false {
-    didSet { if muted != oldValue { inputGate.reset() } }
+    didSet { if muted != oldValue { bargeIn = SpeechOnset() } }
   }
   var caption: (String, String, String) -> Void = { _, _, _ in }
   var disconnected: () -> Void = {}
@@ -216,13 +216,15 @@ import Foundation
     capture = Task { [weak self] in
       for await frame in channel.stream {
         guard let self, self.active else { return }
-        guard !self.muted else { continue }
-        let packet = self.inputGate.process(frame)
-        if packet.interrupts && !self.items.isEmpty { self.cutoff() }
-        for pcm in packet.frames {
-          self.send(["type": "audio", "seq": self.micSequence, "pcm": pcm.base64EncodedString()])
-          self.micSequence += 1
+        // Live advances its listening clock on every capture frame, including silence.
+        let pcm = self.muted ? Data(count: frame.count) : frame
+        if !self.muted, self.bargeIn.began(in: frame),
+          self.items.values.contains(where: { $0.played < $0.queued })
+        {
+          self.cutoff()
         }
+        self.send(["type": "audio", "seq": self.micSequence, "pcm": pcm.base64EncodedString()])
+        self.micSequence += 1
       }
       if !Task.isCancelled { self?.lost() }
     }
@@ -391,23 +393,18 @@ import Foundation
   }
 }
 
-/// Detect pauses in echo-cancelled, 24 kHz mono microphone audio. Preserve the start of
-/// quiet syllables and send a silence tail for providers that use server-side VAD.
-private struct MicrophoneGate {
+/// Detect the onset of sustained near-end speech in echo-cancelled 24 kHz PCM.
+private struct SpeechOnset {
   private var floor = 0.003
+  private var speechSamples = 0
   private var quietSamples = 0
-  private var overlapSamples = 0
-  private var open = false
-  private var lead: [Data] = []
-  private var leadSamples = 0
+  private var speaking = false
 
-  mutating func reset() { self = Self() }
-
-  mutating func process(_ pcm: Data) -> (frames: [Data], interrupts: Bool) {
+  mutating func began(in pcm: Data) -> Bool {
     let count = pcm.count / 2
-    guard count > 0 else { return ([], false) }
-    let energy = pcm.withUnsafeBytes { raw in
-      raw.bindMemory(to: Int16.self).reduce(0.0) { sum, sample in
+    guard count > 0 else { return false }
+    let energy = pcm.withUnsafeBytes { bytes in
+      bytes.bindMemory(to: Int16.self).reduce(0.0) { sum, sample in
         let value = Double(sample) / 32768
         return sum + value * value
       }
@@ -416,30 +413,19 @@ private struct MicrophoneGate {
     let seconds = Double(count) / 24_000
     let alpha = 1 - exp(-seconds / (rms < floor ? 0.09 : 2.5))
     floor += alpha * (min(rms, 0.035) - floor)
-    let speech = rms > max(open ? 0.005 : 0.009, floor * (open ? 1.7 : 2.6))
-    overlapSamples = rms > max(0.035, floor * 3.5) ? overlapSamples + count : 0
-    if speech {
-      open = true
+    if rms > max(0.035, floor * 3.5) {
       quietSamples = 0
-      let frames = lead + [pcm]
-      lead.removeAll(keepingCapacity: true)
-      leadSamples = 0
-      return (frames, overlapSamples >= 2880)
-    }
-    if open {
+      speechSamples += count
+      if !speaking && speechSamples >= 2880 {
+        speaking = true
+        return true
+      }
+    } else {
       quietSamples += count
-      // A short hangover preserves word endings. After that the patient hears a clean pause.
-      let tail = quietSamples <= 4320 ? pcm : Data(count: pcm.count)
-      if quietSamples >= 24_000 { open = false }
-      return ([tail], false)
+      speechSamples = 0
+      if quietSamples >= 4800 { speaking = false }
     }
-    lead.append(pcm)
-    leadSamples += count
-    while leadSamples > 2880, let first = lead.first {
-      leadSamples -= first.count / 2
-      lead.removeFirst()
-    }
-    return ([], false)
+    return false
   }
 }
 

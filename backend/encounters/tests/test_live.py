@@ -73,7 +73,7 @@ def test_timestamped_playout_correction_and_caption_isolation():
             sent.append(event)
         stream = LiveStream(uuid4(), SimpleNamespace(send=send), emit, lambda *args: evidence.append(args))
         audio = dict(type="session.output_audio.delta", start_ms=100, end_ms=200,
-                     delta=base64.b64encode(bytes(4800)).decode())
+                     delta=base64.b64encode(b"\x00\x10" * 2400).decode())
         fragment = dict(type="session.output_transcript.delta", start_ms=110, end_ms=190,
                         event_id="out1", delta="Usually.")
         await stream.provider(fragment)
@@ -107,3 +107,50 @@ def test_live_pin_and_retention_gate(monkeypatch):
     monkeypatch.setenv("AVELIUS_OPENAI_RETENTION_VERIFIED", "1")
     assert realtime.available()
     assert realtime.config_version("gpt-live-1.1") == "live-en-v1/gpt-live-1.1"
+
+
+def test_live_listening_silence_and_late_input_caption_do_not_cut_the_reply():
+    async def scenario():
+        public, observations, commands = [], [], []
+
+        async def emit(frame):
+            public.append(frame)
+
+        async def send(command):
+            commands.append(command)
+
+        stream = LiveStream(uuid4(), SimpleNamespace(send=send), emit, lambda *args: observations.append(args))
+        async def audio(start, pcm):
+            await stream.provider(dict(type="session.output_audio.delta", start_ms=start,
+                                       end_ms=start + len(pcm) // 48, delta=base64.b64encode(pcm).decode()))
+
+        silence, voice = bytes(4800), b"\x00\x11" * 2400
+        for start in range(0, 5200, 100):
+            await audio(start, silence)
+        assert not public and not observations and not stream.items
+
+        await audio(5200, voice)
+        first = stream.output
+        await stream.provider(dict(type="session.input_transcript.delta", event_id="in_1",
+                                   start_ms=5210, end_ms=5270, delta="Hello"))
+        await stream.provider(dict(type="session.output_transcript.delta", event_id="out_1",
+                                   start_ms=5210, end_ms=5290, delta="Hi"))
+        for start in range(5300, 6100, 100):
+            await audio(start, silence)
+        assert first.completed and not first.stopped and not commands
+        await stream.client(Receipt(type="played", turn_id=first.turn_id, samples=first.sent))
+        assert [(f["speaker"], f["text"]) for f in public if f["type"] == "caption"] == [
+            ("student", "Hello"), ("patient", "Hi")]
+        assert len([f for f in public if f["type"] == "audio_end"]) == 1
+
+        await audio(6100, voice)
+        second = stream.output
+        assert second.turn_id != first.turn_id
+        await stream.client(Receipt(type="cutoff", turn_id=second.turn_id, samples=1200))
+        assert second.stopped and not first.stopped
+        await audio(6200, silence)
+        await audio(6300, voice)
+        assert stream.output.turn_id != second.turn_id
+        assert public[-1]["type"] == "audio" and public[-1]["offset_samples"] == 0
+
+    asyncio.run(scenario())

@@ -2,6 +2,7 @@
 import asyncio
 import base64
 import time
+from struct import iter_unpack
 
 from .media_protocol import FRAME_BYTES, SAMPLE_RATE, UPSTREAM_MESSAGE_BYTES, MediaFault, pcm_bytes
 from .media_stream import Stream, identifier
@@ -13,6 +14,7 @@ class LiveStream(Stream):
         self.output = None
         self.output_end = 0
         self.last_audio = 0
+        self.last_audible_end = 0
         self.student = None
         self.student_end = 0
         self.spans = {}
@@ -45,8 +47,8 @@ class LiveStream(Stream):
             if self.student is None or start > self.student_end + 750 or start < self.student.start_ms:
                 self.student = self.item("live-in-" + key, "student")
                 self.student.start_ms = start
-                if self.output and self.output.start_ms < start <= self.output_end and not self.output.played:
-                    await self.stop_pending()
+                # Text arrives asynchronously. Only a device playout receipt establishes
+                # that the learner actually cut patient audio off.
             await self.append(self.student, words, key)
             self.student_end = end
         else:
@@ -81,7 +83,7 @@ class LiveStream(Stream):
             elif end <= self.output_end:
                 missing = self.item("live-gap-" + key, "patient")
                 missing.start_ms = start
-                missing.stopped = True
+                missing.final = True
                 await self.publish(missing, key)
             else:
                 pending.append((start, end, key, text))
@@ -104,22 +106,40 @@ class LiveStream(Stream):
             return
         if start < self.output_end:
             raise MediaFault("Overlapping Live audio ranges")
-        if self.output is None or start != self.output_end or self.output.completed or start - self.output.start_ms >= 5000:
+        if start != self.output_end:
             await self.finish_audio()
-            self.output = self.item(f"live-out-{start}", "patient")
-            self.output.start_ms = start
-            self.output.stopped = self.detached
-        item = self.output
-        self.last_audio = time.monotonic()
+        for pos in range(0, len(pcm), FRAME_BYTES):
+            part = pcm[pos:pos + FRAME_BYTES]
+            part_start = start + pos // (2 * (SAMPLE_RATE // 1000))
+            part_end = part_start + len(part) // (2 * (SAMPLE_RATE // 1000))
+            await self.audio_part(part_start, part_end, part)
         self.output_end = end
+        await self.align()
+
+    async def audio_part(self, start, end, pcm):
+        # Reflected Live output includes a clocked PCM stream during listening.
+        # Keep short intra-word pauses, but don't make turns out of digital silence.
+        audible = any(abs(sample) > 8 for sample, in iter_unpack("<h", pcm))
+        item = self.output
+        if not audible:
+            if item is None or item.completed:
+                return
+            if start - self.last_audible_end >= 240 or item.stopped:
+                await self.finish_audio()
+                return
+        else:
+            self.last_audible_end = end
+        if item is None or item.completed or start - item.start_ms >= 30_000:
+            await self.finish_audio()
+            item = self.output = self.item(f"live-out-{start}", "patient")
+            item.start_ms = start
+            item.stopped = self.detached
+        self.last_audio = time.monotonic()
         self.spans[item.key] = (item, end)
         if not item.stopped:
-            for pos in range(0, len(pcm), FRAME_BYTES):
-                part = pcm[pos:pos + FRAME_BYTES]
-                await self.emit({"type": "audio", "turn_id": str(item.turn_id), "offset_samples": item.sent,
-                                 "pcm": base64.b64encode(part).decode()})
-                item.sent += len(part) // 2
-        await self.align()
+            await self.emit({"type": "audio", "turn_id": str(item.turn_id), "offset_samples": item.sent,
+                             "pcm": base64.b64encode(pcm).decode()})
+            item.sent += len(pcm) // 2
 
     async def check_cutoffs(self):
         if self.peer.failed or self.peer.reader.done():
@@ -130,13 +150,18 @@ class LiveStream(Stream):
     async def truncate(self, item, samples):
         if item.truncated:
             return
+        if item.completed and item.sent and samples == item.sent and not item.stopped:
+            item.played = True
+            item.played_samples = samples
+            await self.publish(item, "played-before-cut-" + item.key)
+            return
         item.stopped = item.truncated = True
         item.played = False
         item.played_samples = samples
         await self.publish(item, "cut-" + item.key)
-        await self.peer.send({"type": "session.thinking.append", "delegation_id": None,
-                              "content": "Playback of your previous speech was interrupted. Do not assume "
-                                         "the caller heard the rest. Listen to their next words."})
+        if not self.detached:
+            await self.peer.send({"type": "session.thinking.append", "content":
+                                  "The caller heard only part of your previous speech. Continue the conversation naturally."})
 
     async def stop_pending(self, *, detach=False):
         for item, _ in self.spans.values():
@@ -160,7 +185,7 @@ class LiveStream(Stream):
         for start, _, key, _ in self.fragments:
             missing = self.item("live-gap-" + key, "patient")
             missing.start_ms = start
-            missing.stopped = True
+            missing.final = True
             await self.publish(missing, key)
         for item, _ in self.spans.values():
             if not item.played:
