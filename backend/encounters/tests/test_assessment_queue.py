@@ -93,6 +93,23 @@ def test_observation_cap_preserves_final(attempt, monkeypatch):
         assert session.get(PathAttempt, attempt).observation_calls == 0
 
 
+def test_unlimited_review_budget_counts_reserved_requests(attempt, monkeypatch):
+    from app.models_v2 import PathWorkerState
+
+    monkeypatch.setenv("AVELIUS_REVIEW_MODE", "openai")
+    monkeypatch.setenv("AVELIUS_REVIEW_DAILY_REQUESTS", "unlimited")
+    change(attempt, ended=True)
+    now = utcnow()
+    key = f"responses:{now.date()}"
+    with transaction() as session:
+        prior = session.get(PathWorkerState, key)
+        before = prior.count if prior else 0
+    lease = queue.claim(now + timedelta(seconds=2))
+    assert queue.prepare(lease, lambda: now + timedelta(seconds=2)).attempt_id == attempt
+    with transaction() as session:
+        assert session.get(PathWorkerState, key).count == before + 2
+
+
 def test_daily_budget_blocks_provider_call(attempt, monkeypatch):
     monkeypatch.setenv("AVELIUS_REVIEW_MODE", "openai")
     monkeypatch.setenv("AVELIUS_REVIEW_DAILY_REQUESTS", "1")

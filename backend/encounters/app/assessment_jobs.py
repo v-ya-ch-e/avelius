@@ -108,11 +108,12 @@ def _reserve(session, attempt, job, now):
         attempt.observation_calls += 1
     if os.getenv("AVELIUS_REVIEW_MODE") != "openai":
         return True
-    limit = _cap("AVELIUS_REVIEW_DAILY_REQUESTS", 0, 100000)
+    unlimited = os.getenv("AVELIUS_REVIEW_DAILY_REQUESTS") == "unlimited"
+    limit = None if unlimited else _cap("AVELIUS_REVIEW_DAILY_REQUESTS", 0, 100000)
     allowance = insert(PathWorkerState).values(key=f"responses:{now.date()}", count=2, updated_at=now)
-    if limit < 2 or session.scalar(allowance.on_conflict_do_update(
+    if (limit is not None and limit < 2) or session.scalar(allowance.on_conflict_do_update(
             index_elements=["key"], set_={"count": PathWorkerState.count + 2, "updated_at": now},
-            where=PathWorkerState.count + 2 <= limit).returning(PathWorkerState.count)) is None:
+            where=None if unlimited else PathWorkerState.count + 2 <= limit).returning(PathWorkerState.count)) is None:
         raise AssessmentError("review_budget")
     return True
 

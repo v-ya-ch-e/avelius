@@ -57,6 +57,18 @@ def make_call(fixture):
     return headers, body, response.json()["id"]
 
 
+def test_explicit_unlimited_daily_voice_quota(path_call, monkeypatch):
+    client, _, _ = path_call
+    headers, _, aid = make_call(path_call)
+    endpoint = f"/v2/attempts/{aid}/join"
+    monkeypatch.setenv("AVELIUS_VOICE_DAILY_CALLS", "0")
+    assert client.post(endpoint, headers=headers).status_code == 429
+    monkeypatch.setenv("AVELIUS_VOICE_DAILY_CALLS", "unlimited")
+    ticket = client.post(endpoint, headers=headers).json()["ticket"]
+    binding = api.redeem(aid, ticket)
+    api.mark_lost(aid, binding.epoch)
+
+
 def test_start_privacy_identity_and_scope(path_call, monkeypatch):
     client, sub, pin = path_call
     headers, body, aid = make_call(path_call)
