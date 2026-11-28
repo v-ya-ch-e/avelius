@@ -6,6 +6,7 @@ dependencies = [
     "fastapi>=0.115,<1", "pydantic>=2.11,<3", "sqlalchemy>=2.0,<2.1",
     "psycopg[binary]>=3.2,<4", "alembic>=1.14,<2", "uvicorn>=0.34,<1",
     "httpx>=0.28,<1", "PyJWT>=2.10,<3", "cryptography>=44", "avelius-contracts",
+    "websockets>=15,<17",
 ]
 
 [dependency-groups]

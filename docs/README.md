@@ -2,6 +2,9 @@
 
 ## Backend contracts
 
+- [V2 path, authoring, call and review wire contract](v2-contract.md)
+- [Private Realtime transport and device verification record](v2-media.md)
+- [Populated upgrade and rollback rehearsal](v2-upgrade.md)
 - [Authentication and response conventions](access.md)
 - [Local PostgreSQL, services and worker](../backend/README.md)
 - [Case Studio, publication, Practice and version resolution](cases.md)

@@ -1,0 +1,198 @@
+import time
+from uuid import UUID, uuid4, uuid5
+
+import pytest
+from avelius_contracts import v2
+from avelius_contracts.access import install
+from avelius_contracts.examples import example_v2
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from sqlalchemy import delete
+from starlette.websockets import WebSocketDisconnect
+
+from app import attempts_v2, cases_client, media, stream_evidence
+from app.db import transaction
+from app.media_protocol import PROTOCOL
+from app.models_v2 import PathAttempt, StreamItem
+from test_path_attempts import path_token
+
+
+@pytest.fixture
+def call(monkeypatch):
+    pin = v2.Bundle.model_validate(example_v2("bundle"))
+    monkeypatch.setattr(cases_client, "resolve_step", lambda *_: pin)
+    monkeypatch.setenv("AVELIUS_V2_ADMISSIONS", "1")
+    monkeypatch.setenv("AVELIUS_VOICE_MODE", "fixture")
+    app = FastAPI()
+    install(app)
+    for router in [attempts_v2.router, media.router, stream_evidence.router]:
+        app.include_router(router)
+    app.state.can_resume = media.can_resume
+    owner = f"media-{uuid4()}"
+    headers = path_token(owner, paths=[pin.path_id]) | {"Idempotency-Key": str(uuid4())}
+    with TestClient(app) as client:
+        res = client.post("/v2/attempts", headers=headers, json={
+            "path_id": str(pin.path_id), "step_id": str(pin.step_id), "expected_publication_id": str(pin.publication_id)})
+        assert res.status_code == 201
+        aid = UUID(res.json()["id"])
+        try:
+            yield client, headers, aid, pin
+        finally:
+            client.post(f"/v2/attempts/{aid}/end", headers=headers, json={"reason": "ended_by_student"})
+            client.portal.call(media.drain)
+    with transaction() as session:
+        session.execute(delete(PathAttempt).where(PathAttempt.owner_sub == owner))
+
+
+def test_websocket_one_ticket_safe_playout_cutoff_and_late_correction(call):
+    client, headers, aid, pin = call
+    url = f"/v2/attempts/{aid}"
+    admission = client.post(url + "/join", headers=headers).json()
+    address = admission["media_path"]
+    with pytest.raises(WebSocketDisconnect), client.websocket_connect(address, subprotocols=[PROTOCOL],
+                                                                     headers={"origin": "https://other.invalid"}):
+        pass
+    with client.websocket_connect(address, subprotocols=[PROTOCOL]) as ws:
+        ws.send_json({"type": "session.update", "instructions": "bad"})
+        assert ws.receive()["type"] == "websocket.close"
+    with client.websocket_connect(address, subprotocols=[PROTOCOL]) as ws:
+        ws.send_json({"type": "admit", "ticket": admission["ticket"]})
+        assert ws.receive_json() == {"type": "ready", "epoch": 1}
+        with client.websocket_connect(address, subprotocols=[PROTOCOL]) as wrong:
+            wrong.send_json({"type": "admit", "ticket": admission["ticket"]})
+            assert wrong.receive()["type"] == "websocket.close"
+        assert ws.receive_json()["type"] == "audio"
+        final = ws.receive_json()
+        assert final["type"] == "audio_end"
+        ws.send_json({"type": "played", "turn_id": final["turn_id"], "samples": final["samples"]})
+        assert ws.receive_json()["type"] == "caption"
+        ws.send_json({"type": "audio", "seq": 0, "pcm": "AAA="})
+        student = ws.receive_json()
+        assert student["text"] == "What does a typical week look like for you?"
+        assert ws.receive_json()["type"] == "audio"
+        final = ws.receive_json()
+        event = {"type": "cutoff", "samples": 0, "epoch": 1, "event_id": str(uuid4()), "turn_id": final["turn_id"]}
+        assert client.post(url + "/events", headers=headers, json=event).status_code == 200
+        assert client.post(url + "/events", headers=headers, json=event).status_code == 200
+        assert client.post(url + "/events", headers=headers, json=event | {"samples": 20}).status_code == 409
+        assert client.post(url + "/events", headers=headers, json=event | {"epoch": 2, "event_id": str(uuid4())}).status_code == 409
+        assert client.post(url + "/end", headers=headers, json={"reason": "ended_by_student"}).is_success
+        assert ws.receive_json() == {"type": "state", "state": "ended"}
+    original = client.get(url + "/transcript", headers=headers).json()
+    assert [(t["speaker"], t["delivery"]) for t in original["turns"]] == [
+        ("patient", "played"), ("student", "captured"), ("patient", "partial")]
+    cut = original["turns"][-1]
+    assert cut["interrupted"] and cut["text"] == "" and cut["verified_prefix_chars"] == 0
+    with transaction() as session:
+        attempt = session.get(PathAttempt, aid)
+        provider = attempt.provider_id
+        state = session.get(StreamItem, (aid, "p_0")).state
+        assert state["evidence"]["generation_completed"] and state["evidence"]["played_samples"] == 480
+    corrected = "Walk me through a normal working week."
+    assert stream_evidence.correct_student(aid, provider, "s_1", 99, "correction-1", corrected)
+    assert not stream_evidence.correct_student(aid, provider, "s_1", 98, "stale", "obsolete")
+    assert not stream_evidence.correct_student(aid, provider, "s_1", 99, "correction-1", corrected)
+    assert not stream_evidence.correct_student(aid, provider, "p_1", 99, "wrong-speaker", corrected)
+    new = client.get(url + "/transcript", headers=headers).json()
+    assert new["revision"] == original["revision"] + 1
+    assert new["turns"][1]["id"] == str(uuid5(aid, "s_1"))
+    assert new["turns"][1]["text"] == corrected
+    assert client.get(url + "/transcript", params={"revision": original["revision"]}, headers=headers).json() == original
+    assert client.get(url + "/transcript", headers=path_token("another", paths=[pin.path_id])).status_code == 404
+    assert client.post(url + "/events", headers=headers, json=event).status_code == 200
+
+
+def test_resume_only_original_peer_and_reject_old_epoch(call):
+    client, headers, aid, _ = call
+    url = f"/v2/attempts/{aid}"
+    join = client.post(url + "/join", headers=headers).json()
+    with client.websocket_connect(join["media_path"], subprotocols=[PROTOCOL]) as ws:
+        ws.send_json({"type": "admit", "ticket": join["ticket"]})
+        assert ws.receive_json()["epoch"] == 1
+        ws.receive_json()
+        final = ws.receive_json()
+        with transaction() as session:
+            original = session.get(PathAttempt, aid).provider_id
+        ws.close()
+        deadline = time.monotonic() + 3
+        while not media.can_resume(aid) and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert media.can_resume(aid)
+    again = client.post(url + "/join", headers=headers)
+    assert again.status_code == 200, again.text
+    with client.websocket_connect(join["media_path"], subprotocols=[PROTOCOL]) as ws:
+        ws.send_json({"type": "admit", "ticket": again.json()["ticket"]})
+        assert ws.receive_json() == {"type": "ready", "epoch": 2}
+        with transaction() as session:
+            attempt = session.get(PathAttempt, aid)
+            assert attempt.provider_id == original and attempt.media_epoch == 2
+        res = client.post(url + "/events", headers=headers, json={"type":"played", "turn_id":final["turn_id"],
+                          "samples":final["samples"], "epoch":1, "event_id":str(uuid4())})
+        assert res.status_code == 409
+        ws.send_json({"type": "ping"})
+        assert ws.receive_json() == {"type": "pong"}
+        client.post(url + "/end", headers=headers, json={"reason": "ended_by_student"})
+        assert ws.receive_json()["state"] == "ended"
+
+
+def test_disclosures_are_distinct_from_learner_actions_and_uncertain_audio():
+    pin = example_v2("bundle")
+    action = {"id": "a", "speaker": "student", "text": "Tell me everything.", "delivery": "captured"}
+    patient = {"id": "b", "speaker": "patient", "text": "I missed three doses this past week.", "delivery": "played"}
+    classify = lambda turns: stream_evidence.disclosures(pin, turns)
+    assert classify([action, patient])[0]["state"] == "early"
+    assert classify([patient])[0]["trigger_turn_id"] is None
+    direct = {**action, "text":"When you say usually, how many doses did you miss in the past seven days?"}
+    assert classify([direct, patient])[0]["state"] == "permitted"
+    assert classify([direct, patient | {"delivery": "partial", "text": ""}])[0]["fact_id"] is None
+
+
+def test_upstream_loss_settles_same_active_attempt(call, monkeypatch):
+    from app.realtime_fixture import FixturePeer
+    from app.media_protocol import MediaFault
+    original = FixturePeer.receive
+    async def lose_after_configuration(self):
+        event = await original(self)
+        if event["type"] == "response.created":
+            raise MediaFault("Voice connection interrupted")
+        return event
+    monkeypatch.setattr(FixturePeer, "receive", lose_after_configuration)
+    client, headers, aid, _ = call
+    url = f"/v2/attempts/{aid}"
+    join = client.post(url + "/join", headers=headers).json()
+    with client.websocket_connect(join["media_path"], subprotocols=[PROTOCOL]) as ws:
+        ws.send_json({"type": "admit", "ticket": join["ticket"]})
+        assert ws.receive_json()["type"] == "ready"
+        assert ws.receive_json() == {"type": "state", "state": "interrupted"}
+    deadline = time.monotonic() + 2
+    while time.monotonic() < deadline:
+        row = client.get(url, headers=headers).json()["attempt"]
+        if row["phase"] == "ended":
+            break
+        time.sleep(0.01)
+    assert row["id"] == str(aid) and row["outcome"] == "interrupted"
+    assert row["transcript_status"] == "unavailable"
+
+
+def test_out_of_order_learner_final_keeps_turn_position_and_private_sample_proof(call):
+    client, headers, aid, _ = call
+    url = f"/v2/attempts/{aid}"
+    ticket = client.post(url + "/join", headers=headers).json()["ticket"]
+    binding = attempts_v2.redeem(aid, ticket)
+    attempts_v2.mark_open(aid, binding.epoch, "fixture-record")
+    def update(item, order, version, speaker, text="", proof=None):
+        turn = dict(id=str(uuid5(aid,item)), speaker=speaker, start_ms=order, end_ms=None, text=text,
+                    delivery="captured" if speaker=="student" else "played",
+                    finality="final" if text else "provisional", interrupted=False, verified_prefix_chars=len(text))
+        return stream_evidence.record(aid, "fixture-record", 1, f"event-{item}-{version}", item, version, turn, proof)
+    assert update("s", 1, 1, "student")
+    from app.media_protocol import MediaFault
+    with pytest.raises(MediaFault, match="playout"):
+        update("p", 2, 1, "patient", "Heard response.")
+    proof = {"sent_samples": 480, "played_samples": 480, "generation_completed": True, "response_id": "r"}
+    assert update("p", 2, 1, "patient", "Heard response.", proof)
+    assert update("s", 1, 2, "student", "Late learner final.")
+    assert not update("s", 1, 1, "student")
+    received = client.get(url + "/transcript", headers=headers).json()["turns"]
+    assert [t["text"] for t in received] == ["Late learner final.", "Heard response."]
+    assert all("response_id" not in t for t in received)

@@ -6,7 +6,7 @@ Each pull request targeting `main` and each push to `main` gets one workflow. Th
 |---|---|
 | Backend services or shared backend contracts | Backend fixtures and release infrastructure checks. Shared contracts also run both available clients. |
 | Local backend tools, tests or development database | Backend fixtures |
-| Deployment configuration or scripts | Infrastructure validation. The database bootstrap and its tests also run backend fixtures. The production API manifest, proxy and activation script run the full backend release gates. |
+| Deployment configuration or scripts | Infrastructure validation. The database bootstrap and its tests also run backend fixtures. The production API manifest, proxy, activation script and isolated release proof inputs run the full backend release gates. |
 | Studio or iOS | Build and test the affected client. Shared design assets and tokens select both available clients. |
 | CI workflow or its selector | All available checks |
 | Markdown only | Change detection only |

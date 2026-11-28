@@ -14,6 +14,20 @@ cleanup() {
   exit "$result"
 }
 trap cleanup EXIT
+# Optional environment secrets override only the named entries in the protected transfer.
+printf '%s\n' "$PRODUCTION_ENV_FILE" > "$work/runtime.env"
+for name in OPENAI_REALTIME_API_KEY OPENAI_REVIEW_API_KEY RELEASE_SMOKE_LEARNER_BEARER; do
+  value=${!name:-}
+  if [[ -n $value ]]; then
+    if [[ ! $value =~ ^[A-Za-z0-9._-]+$ ]]; then
+      echo "Invalid credential format for $name." >&2
+      exit 1
+    fi
+    sed -i "/^${name}=/d" "$work/runtime.env"
+    printf '%s=%s\n' "$name" "$value" >> "$work/runtime.env"
+  fi
+done
+unset PRODUCTION_ENV_FILE OPENAI_REALTIME_API_KEY OPENAI_REVIEW_API_KEY RELEASE_SMOKE_LEARNER_BEARER value
 registry="$(aws sts get-caller-identity --query Account --output text).dkr.ecr.$AWS_REGION.amazonaws.com"
 aws ecr get-login-password | docker login --username AWS --password-stdin "$registry" >/dev/null
 docker load -i "$RUNNER_TEMP/api-images/images.tar"
@@ -29,12 +43,11 @@ for service in cases encounters; do
   [[ $digest =~ ^sha256:[a-f0-9]{64}$ ]]
   echo "${service^^}_IMAGE=$target@$digest" >> "$work/images.env"
 done
-for file in api.compose.yaml api.Caddyfile activate-api.sh; do
+for file in api.compose.yaml api.Caddyfile activate-api.sh prove-api.sh fixture.compose.yaml release_smoke.py verify_serving.py; do
   aws s3 cp "deploy/$file" "s3://$RELEASE_BUCKET/releases/backend/$release/$file" --only-show-errors
 done
+aws s3 cp backend/postgres/init.sql "s3://$RELEASE_BUCKET/releases/backend/$release/fixture-init.sql" --only-show-errors
 aws s3 cp "$work/images.env" "s3://$RELEASE_BUCKET/releases/backend/$release/images.env" --only-show-errors
-printf '%s\n' "$PRODUCTION_ENV_FILE" > "$work/runtime.env"
-unset PRODUCTION_ENV_FILE
 version=$(aws s3api put-object --bucket "$RELEASE_BUCKET" --key "transfers/backend/$release.env" --body "$work/runtime.env" --query VersionId --output text)
 [[ -n $version && $version != None ]]
 git fetch --quiet --no-tags origin refs/heads/main

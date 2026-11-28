@@ -46,3 +46,32 @@ def resolve(case_id: UUID, selector: Resolve) -> Bundle:
 
 def objectives(case_id: UUID, version_id: UUID) -> Objectives:
     return _exchange("GET", f"/internal/v1/cases/{case_id}/publications/{version_id}/objectives", Objectives)
+
+
+def resolve_step(path_id: UUID, step_id: UUID, selector):
+    from avelius_contracts.v2 import Bundle as PathBundle
+
+    pin = _exchange("POST", f"/internal/v2/paths/{path_id}/steps/{step_id}/resolve", PathBundle,
+                    selector.model_dump(mode="json", exclude_unset=True))
+    if (pin.path_id != path_id or pin.step_id != step_id or pin.publication_id != selector.expected_publication_id
+            or (selector.draft_revision is not None and pin.draft_revision != selector.draft_revision)):
+        raise SafeError(503, "invalid_pin", "Path information is temporarily unavailable.")
+    return pin
+
+
+def published_path(path_id: UUID, publication_id: UUID):
+    from avelius_contracts.v2 import PublicPath
+
+    path = _exchange("GET", f"/internal/v2/paths/{path_id}/publications/{publication_id}", PublicPath)
+    if (path.path_id != path_id or path.publication_id != publication_id
+            or any((s.path_id, s.publication_id) != (path_id, publication_id) for s in path.steps)
+            or len({s.step_id for s in path.steps}) != len(path.steps)):
+        raise SafeError(503, "invalid_publication", "Path information is temporarily unavailable.")
+    return path
+
+
+def step_assessment(path_id: UUID, publication_id: UUID, step_id: UUID):
+    from avelius_contracts.v2 import Assessment
+
+    return _exchange("GET", f"/internal/v2/paths/{path_id}/publications/{publication_id}/steps/{step_id}/objectives",
+                     Assessment)

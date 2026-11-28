@@ -1,0 +1,332 @@
+"""Path attempts and one-use server media admission. All upstream operations follow redemption."""
+import hashlib
+import hmac
+import os
+from dataclasses import dataclass
+from datetime import UTC, timedelta
+from pathlib import Path
+from uuid import UUID, uuid4
+
+from avelius_contracts import v2
+from avelius_contracts.access import Claims, SafeError, educator, learner, require_path, user_auth
+from fastapi import APIRouter, Depends, Request
+from sqlalchemy import func, or_, select
+
+from . import cases_client, realtime
+from .attempts import Preview, StartKey, lock_key
+from .db import transaction
+from .jobs import utcnow
+from .lifecycle import seconds
+from .models_v2 import PathAttempt, PathReview, PathWorkerState, TranscriptSnapshot
+
+router = APIRouter()
+
+
+def require_admissions(pin=None):
+    mode = os.getenv("AVELIUS_VOICE_MODE")
+    if (os.getenv("AVELIUS_V2_ADMISSIONS") != "1" or mode not in {"fixture", "openai"}
+            or not realtime.available() or Path("/tmp/avelius-draining").exists()):
+        raise SafeError(503, "admissions_paused", "New calls are temporarily unavailable.")
+    config_version = os.getenv("AVELIUS_PROVIDER_CONFIG_VERSION")
+    if mode == "openai" and (os.getenv("AVELIUS_OPENAI_PROJECT_VERIFIED") != "1"
+                            or config_version != "realtime-en-v1/" + os.getenv("OPENAI_REALTIME_MODEL", "")
+                            or (pin is not None and pin["provider_config_version"] != config_version)
+                            or not all(os.getenv(name) for name in ("AVELIUS_VOICE_DAILY_CALLS", "MAX_GLOBAL_CALLS",
+                                                                    "MAX_SIMULTANEOUS_CALLS", "MAX_JOINS_PER_MINUTE"))):
+        raise SafeError(503, "voice_unavailable", "Call connection is unavailable.")
+
+
+def not_found():
+    return SafeError(404, "not_found", "Resource not found.")
+
+
+def get_attempt(session, attempt_id, claims, *, owner_only=False, lock=False):
+    query = select(PathAttempt).where(PathAttempt.id == attempt_id, PathAttempt.path_id.in_(claims.path_ids))
+    if owner_only or claims.role == "learner":
+        query = query.where(PathAttempt.owner_sub == claims.sub)
+    if claims.role == "learner":
+        query = query.where(PathAttempt.mode != "preview")
+    elif owner_only:
+        query = query.where(PathAttempt.mode == "preview")
+    if lock:
+        query = query.with_for_update()
+    attempt = session.scalar(query)
+    if attempt is None:
+        raise not_found()
+    return attempt
+
+
+def incomplete_exam(attempt):
+    return (attempt.phase == "ended" and attempt.pin["brief"]["mode"] == "exam"
+            and attempt.outcome != "ended_by_student")
+
+
+def project(attempt):
+    end = attempt.ended_at or utcnow()
+    duration = (end - attempt.started_at).total_seconds() if attempt.started_at else 0
+    fields = {name: getattr(attempt, name) for name in (
+        "id", "path_id", "step_id", "publication_id", "draft_revision", "parent_attempt_id", "mode",
+        "created_at", "started_at", "ended_at", "phase", "outcome", "closure", "transcript_status",
+        "transcript_revision", "review_status", "review_reason",
+    )}
+    if incomplete_exam(attempt):
+        fields.update(review_status="unavailable", review_reason="exam_incomplete")
+    for name in ("created_at", "started_at", "ended_at"):
+        if fields[name]:
+            fields[name] = fields[name].astimezone(UTC)
+    return v2.Attempt(**fields, patient_name=attempt.pin["brief"]["patient_name"],
+                      duration_ms=max(0, int(duration * 1000)))
+
+
+def keyed_attempt(session, subject, key):
+    lock_key(session, "v2-start", f"{subject}:{key}")
+    return session.scalar(select(PathAttempt).where(PathAttempt.owner_sub == subject, PathAttempt.start_key == key))
+
+
+def create_attempt(path_id, step_id, selector, start_key, claims):
+    require_path(claims, path_id)
+    with transaction() as session:
+        existing = keyed_attempt(session, claims.sub, start_key)
+        if existing is not None:
+            if (existing.mode == "replay" or existing.path_id != path_id or existing.step_id != step_id
+                    or existing.publication_id != selector.expected_publication_id
+                    or (selector.draft_revision is not None and existing.draft_revision != selector.draft_revision)):
+                raise SafeError(409, "key_reused", "Use a new key for a new attempt.")
+            return project(existing)
+        require_admissions()
+        pin = cases_client.resolve_step(path_id, step_id, selector)
+        attempt = PathAttempt(owner_sub=claims.sub, start_key=start_key, path_id=path_id, step_id=step_id,
+                              publication_id=pin.publication_id, draft_revision=pin.draft_revision,
+                              mode=pin.brief.mode if pin.publication_id else "preview", pin=pin.model_dump(mode="json"))
+        session.add(attempt)
+        session.flush()
+        return project(attempt)
+
+
+@router.post("/v2/attempts", status_code=201)
+def start(body: v2.Start, start_key: StartKey, claims: Claims = Depends(learner)) -> v2.Attempt:
+    return create_attempt(body.path_id, body.step_id, v2.Resolve(expected_publication_id=body.expected_publication_id),
+                          start_key, claims)
+
+
+@router.post("/v2/studio/paths/{path_id}/steps/{step_id}/previews", status_code=201)
+def preview(path_id: UUID, step_id: UUID, body: Preview, start_key: StartKey,
+            claims: Claims = Depends(educator)) -> v2.Attempt:
+    return create_attempt(path_id, step_id, v2.Resolve(draft_revision=body.draft_revision), start_key, claims)
+
+
+def current_review(session, attempt):
+    if attempt.phase != "ended" or attempt.review_status != "available" or incomplete_exam(attempt):
+        return None
+    result = session.get(PathReview, (attempt.id, attempt.transcript_revision))
+    return v2.Review.model_validate(result.content) if result else None
+
+
+@router.get("/v2/attempts/{attempt_id}")
+def detail(attempt_id: UUID, claims: Claims = Depends(user_auth)) -> v2.Detail:
+    with transaction() as session:
+        attempt = get_attempt(session, attempt_id, claims, lock=True)
+        return v2.Detail(attempt=project(attempt), review=current_review(session, attempt))
+
+
+def _finish(session, attempt, reason, now):
+    if attempt.phase == "ended":
+        return
+    attempt.phase = "ended"
+    attempt.ended_at = max(now, attempt.started_at or attempt.created_at)
+    attempt.outcome = reason if attempt.started_at else "failed_to_start"
+    attempt.ticket_nonce = attempt.ticket_expires_at = None
+    attempt.detached = False
+    if attempt.provider_id and attempt.closure == "open":
+        attempt.closure = "closing"
+    elif attempt.binding_intent_at and attempt.closure == "not_opened":
+        attempt.closure = "unconfirmed"
+    from .stream_evidence import status
+    snapshot = session.get(TranscriptSnapshot, (attempt.id, attempt.transcript_revision))
+    attempt.transcript_status = status(snapshot.turns if snapshot else [], ended=True, interrupted=reason == "interrupted")
+    settle_review(session, attempt)
+
+
+def settle_review(session, attempt):
+    from .assessment_jobs import changed
+
+    changed(session, attempt)
+
+
+@router.post("/v2/attempts/{attempt_id}/end")
+def end(attempt_id: UUID, body: v2.End, claims: Claims = Depends(user_auth)) -> v2.Attempt:
+    with transaction() as session:
+        attempt = get_attempt(session, attempt_id, claims, owner_only=True, lock=True)
+        _finish(session, attempt, body.reason, utcnow())
+        return project(attempt)
+
+
+def _expired(attempt, now):
+    if attempt.phase == "joining":
+        return now >= attempt.created_at + seconds("JOIN_DEADLINE_SECONDS", 30)
+    return now >= attempt.last_activity_at + seconds("IDLE_TIMEOUT_SECONDS", 60)
+
+
+def _ticket(attempt):
+    secret = os.getenv("JOIN_ENCRYPTION_KEY", "")
+    if len(secret) < 32:
+        raise SafeError(503, "voice_unavailable", "Call connection is unavailable.")
+    message = f"avelius.media.v2:{attempt.id}:{attempt.ticket_nonce}".encode()
+    return hmac.new(secret.encode(), message, hashlib.sha256).hexdigest()
+
+
+def _issue(attempt_id, claims, can_resume):
+    with transaction() as session:
+        attempt = get_attempt(session, attempt_id, claims, owner_only=True, lock=True)
+        require_admissions(attempt.pin)
+        now = utcnow()
+        if attempt.phase == "ended" or _expired(attempt, now):
+            _finish(session, attempt, "interrupted", now)
+        else:
+            if attempt.binding_intent_at and not (attempt.detached and can_resume(attempt.id)):
+                raise SafeError(409, "resume_unavailable", "Finish this attempt to review the call.")
+            if attempt.ticket_nonce is None or attempt.ticket_expires_at <= now:
+                if attempt.binding_intent_at is None:
+                    _check_capacity(session, attempt.owner_sub, now, consume=False)
+                attempt.ticket_nonce = uuid4()
+                attempt.ticket_expires_at = now + timedelta(seconds=15)
+            return v2.Join(transport="avelius.media.v2", media_path=f"/v2/attempts/{attempt.id}/media",
+                           ticket=_ticket(attempt), expires_at=attempt.ticket_expires_at.astimezone(UTC))
+    raise SafeError(409, "call_ended", "The call has ended.")
+
+
+@router.post("/v2/attempts/{attempt_id}/join")
+def join(attempt_id: UUID, request: Request, claims: Claims = Depends(user_auth)) -> v2.Join:
+    return _issue(attempt_id, claims, getattr(request.app.state, "can_resume", lambda _: False))
+
+
+def _check_capacity(session, owner, now, *, consume):
+    lock_key(session, "v2-capacity", "global")
+    # A lost relay cannot prove closure, but the upstream cannot outlive its session limit.
+    possible_remote_session = now - timedelta(hours=1)
+    live = select(func.count()).select_from(PathAttempt).where(
+        PathAttempt.binding_intent_at.is_not(None),
+        or_(PathAttempt.phase != "ended", (PathAttempt.closure.in_(("closing", "unconfirmed")) &
+                                           (PathAttempt.binding_intent_at >= possible_remote_session))),
+    )
+    recent = select(func.count()).select_from(PathAttempt).where(
+        PathAttempt.owner_sub == owner, PathAttempt.binding_intent_at > now - timedelta(minutes=1))
+    counter_key = "voice-issuance:" + now.date().isoformat()
+    daily_limit = int(os.getenv("AVELIUS_VOICE_DAILY_CALLS", "10000"))
+    counter = session.get(PathWorkerState, counter_key)
+    if (daily_limit <= 0 or (counter and counter.count >= daily_limit)
+            or session.scalar(recent) >= int(os.getenv("MAX_JOINS_PER_MINUTE", 6))
+            or session.scalar(live.where(PathAttempt.owner_sub == owner)) >= int(os.getenv("MAX_SIMULTANEOUS_CALLS", 2))
+            or session.scalar(live) >= int(os.getenv("MAX_GLOBAL_CALLS", 12))):
+        raise SafeError(429, "join_limit", "Try joining again later.", retry_after=60)
+    if not consume:
+        return
+    if counter is None:
+        session.add(PathWorkerState(key=counter_key, updated_at=now, count=1))
+    else:
+        counter.count += 1
+        counter.updated_at = now
+
+
+@dataclass(frozen=True)
+class RelayBinding:
+    attempt_id: UUID
+    epoch: int
+    actor_card: dict
+    playback_history: list
+    reconnect: bool
+    case_id: UUID
+    mode: str
+    provider_config_version: str = "realtime-en-v1"
+    attempt_mode: str = "practice"
+
+
+def redeem(attempt_id, ticket, can_resume=None):
+    """Commit an irreversible binding intent before the caller opens the provider socket."""
+    require_admissions()
+    with transaction() as session:
+        attempt = session.get(PathAttempt, attempt_id, with_for_update=True)
+        now = utcnow()
+        if (attempt is None or attempt.phase == "ended" or _expired(attempt, now)
+                or attempt.ticket_nonce is None or attempt.ticket_expires_at <= now
+                or not isinstance(ticket, str) or not ticket.isascii() or not hmac.compare_digest(_ticket(attempt), ticket)):
+            raise SafeError(401, "invalid_admission", "Media admission is unavailable.")
+        require_admissions(attempt.pin)
+        reconnect = attempt.binding_intent_at is not None
+        if reconnect and not (attempt.detached and attempt.provider_id and can_resume and can_resume(attempt.id)):
+            raise SafeError(409, "session_bound", "Finish this attempt to review the call.")
+        if not reconnect:
+            _check_capacity(session, attempt.owner_sub, now, consume=True)
+            attempt.binding_intent_at = now
+        attempt.media_epoch += 1
+        attempt.detached = False
+        attempt.ticket_nonce = attempt.ticket_expires_at = None
+        pin = v2.Bundle.model_validate(attempt.pin)
+        return RelayBinding(attempt.id, attempt.media_epoch, pin.actor.model_dump(mode="json"), attempt.replay_history,
+                            reconnect, pin.case_id, pin.brief.mode, pin.provider_config_version, attempt.mode)
+
+
+def mark_open(attempt_id, epoch, provider_id):
+    if not isinstance(provider_id, str) or not 1 <= len(provider_id) <= 256:
+        raise SafeError(503, "invalid_session", "Call connection is unavailable.")
+    with transaction() as session:
+        attempt = session.get(PathAttempt, attempt_id, with_for_update=True)
+        if attempt is None or attempt.phase == "ended" or attempt.media_epoch != epoch or not attempt.binding_intent_at:
+            raise SafeError(409, "call_ended", "The call has ended.")
+        if attempt.provider_id and attempt.provider_id != provider_id:
+            raise SafeError(409, "session_bound", "Finish this attempt to review the call.")
+        now = utcnow()
+        attempt.provider_id = provider_id
+        attempt.phase, attempt.closure = "active", "open"
+        attempt.started_at = attempt.started_at or max(attempt.created_at, now)
+        attempt.last_activity_at = now
+
+
+def is_open(attempt_id, epoch):
+    with transaction() as session:
+        attempt = session.get(PathAttempt, attempt_id, with_for_update=True)
+        if not attempt or attempt.media_epoch != epoch or attempt.phase == "ended":
+            return False
+        now = utcnow()
+        if _expired(attempt, now):
+            _finish(session, attempt, "interrupted", now)
+            return False
+        if now - attempt.last_activity_at > timedelta(seconds=4):
+            attempt.last_activity_at = now
+        return True
+
+
+def mark_detached(attempt_id, epoch):
+    with transaction() as session:
+        attempt = session.get(PathAttempt, attempt_id, with_for_update=True)
+        if attempt and attempt.media_epoch == epoch and attempt.phase == "active":
+            attempt.detached = True
+
+
+def mark_closed(attempt_id, epoch, confirmed):
+    with transaction() as session:
+        attempt = session.get(PathAttempt, attempt_id, with_for_update=True)
+        if attempt and attempt.media_epoch == epoch and attempt.binding_intent_at:
+            _finish(session, attempt, "interrupted", utcnow())
+            if attempt.closure != "confirmed":
+                attempt.closure = "confirmed" if confirmed else "unconfirmed"
+
+
+def mark_lost(attempt_id, epoch):
+    mark_closed(attempt_id, epoch, confirmed=False)
+
+
+def expire_calls(now=None):
+    now = now or utcnow()
+    join_cutoff = now - seconds("JOIN_DEADLINE_SECONDS", 30)
+    idle_cutoff = now - seconds("IDLE_TIMEOUT_SECONDS", 60)
+    with transaction() as session:
+        query = select(PathAttempt).where(
+            ((PathAttempt.phase == "joining") & (PathAttempt.created_at <= join_cutoff)) |
+            ((PathAttempt.phase == "active") & (PathAttempt.last_activity_at <= idle_cutoff)) |
+            ((PathAttempt.closure == "closing") & (PathAttempt.ended_at <= idle_cutoff))
+        ).order_by(PathAttempt.id).limit(100).with_for_update(skip_locked=True)
+        for attempt in session.scalars(query):
+            _finish(session, attempt, "interrupted", now)
+            if attempt.closure == "closing":
+                attempt.closure = "unconfirmed"

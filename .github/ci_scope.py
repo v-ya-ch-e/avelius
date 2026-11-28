@@ -14,6 +14,11 @@ def release_input(path):
         "deploy/api.Caddyfile",
         "deploy/api.compose.yaml",
         "deploy/activate-api.sh",
+        "deploy/prove-api.sh",
+        "deploy/fixture.compose.yaml",
+        "deploy/release_smoke.py",
+        "deploy/verify_serving.py",
+        "backend/postgres/init.sql",
     }
 
 
