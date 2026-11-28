@@ -75,6 +75,9 @@ trap finish EXIT
 aws ecr get-login-password --region "$AWS_REGION" | docker login --username AWS --password-stdin "$registry" >/dev/null
 compose config --quiet
 compose pull --quiet cases encounters frontend
+if [[ -f "$previous/api.compose.yaml" ]]; then
+  (cd "$previous" && verify_serving v1)
+fi
 compose run --rm --no-deps migrate-cases
 compose run --rm --no-deps migrate-encounters
 compose run --rm --no-deps cases python -m app.seed

@@ -35,7 +35,13 @@ done
 aws s3 cp backend/postgres/init.sql "s3://$RELEASE_BUCKET/releases/backend/$release/fixture-init.sql" --only-show-errors
 aws s3 cp "$work/images.env" "s3://$RELEASE_BUCKET/releases/backend/$release/images.env" --only-show-errors
 printf '%s\n' "$PRODUCTION_ENV_FILE" > "$work/runtime.env"
-unset PRODUCTION_ENV_FILE
+# A fresh probe credential can be rotated independently of the permanent runtime file.
+if [[ -n ${RELEASE_SMOKE_LEARNER_BEARER:-} ]]; then
+  [[ $RELEASE_SMOKE_LEARNER_BEARER =~ ^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$ ]]
+  sed -i '/^RELEASE_SMOKE_LEARNER_BEARER=/d' "$work/runtime.env"
+  printf 'RELEASE_SMOKE_LEARNER_BEARER=%s\n' "$RELEASE_SMOKE_LEARNER_BEARER" >> "$work/runtime.env"
+fi
+unset PRODUCTION_ENV_FILE RELEASE_SMOKE_LEARNER_BEARER
 version=$(aws s3api put-object --bucket "$RELEASE_BUCKET" --key "transfers/backend/$release.env" --body "$work/runtime.env" --query VersionId --output text)
 [[ -n $version && $version != None ]]
 git fetch --quiet --no-tags origin refs/heads/main
