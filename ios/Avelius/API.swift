@@ -87,7 +87,7 @@ struct LearnerAccess: Codable {
 struct PublishedPath: Decodable {
   struct Step: Decodable {
     let stepId, mode, title, patientName, portraitKey, task: String
-    let situation: String?
+    let situation, topic: String?
     let objectives: [String]?
     let estimatedMinutes: Int
   }
@@ -98,7 +98,7 @@ struct PublishedPath: Decodable {
 struct PublishedProgress: Decodable {
   struct Activity: Decodable {
     let stepId: String
-    let ended: Int
+    let completed, canStart: Bool?
     let latestFinishedAttemptId: String?
   }
   let pathId, publicationId: String
@@ -136,20 +136,20 @@ struct API {
     else {
       throw ClientError(message: "The published path changed. Refreshing progress.")
     }
-    var foundNext = false
+    var previousPassed = true
     let steps = zip(path.steps, progress.steps).map { step, activity in
-      let complete = activity.ended > 0
-      let current = !complete && !foundNext
-      if current { foundNext = true }
+      let complete = activity.completed == true
+      let unlocked = activity.canStart ?? previousPassed
+      previousPassed = previousPassed && complete
       let portrait = step.portraitKey.components(separatedBy: "-v").first ?? step.portraitKey
       return LearningStep(
-        id: step.stepId, kind: step.mode, title: step.title, topic: path.title,
+        id: step.stepId, kind: step.mode, title: step.title, topic: step.topic ?? step.title,
         patientName: step.patientName, portraitKey: portrait,
         brief: [step.situation, step.task].compactMap { $0 }.joined(separator: "\n\n"),
-        status: complete ? "completed" : current ? "current" : "upcoming", ageYears: nil,
+        status: complete ? "completed" : unlocked ? "current" : "locked", ageYears: nil,
         estimatedMinutes: step.estimatedMinutes,
         objectives: step.mode == "exam" ? [] : step.objectives ?? [],
-        canStart: true, latestAttemptId: activity.latestFinishedAttemptId, briefPresentation: nil)
+        canStart: unlocked, latestAttemptId: activity.latestFinishedAttemptId, briefPresentation: nil)
     }
     return LearningPath(versionId: publication, title: path.title, steps: steps)
   }

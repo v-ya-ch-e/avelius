@@ -45,6 +45,11 @@ struct ReviewView: View {
   @State private var evidenceTurn: String?
   @State private var selected: String?
   @State private var error = ""
+  @State private var retrying = false
+  private var preparing: Bool {
+    !encounter.isPreview && review == nil
+      && attempt?.reviewStatus != "unavailable" && attempt?.reviewStatus != "failed"
+  }
   private var moments: [Moment] { review?.moments.sorted { $0.atMs < $1.atMs } ?? [] }
   private var focused: Moment? {
     let saved = review.flatMap { session.lastMoment(encounter, revision: $0.transcriptRevision) }
@@ -141,20 +146,7 @@ struct ReviewView: View {
               }
             }
           } else if !(encounter.isPreview && encounter.isReplay) {
-            VStack(alignment: .leading, spacing: 12) {
-              Text(statusTitle).font(.headline)
-              if attempt?.reviewStatus == "failed" {
-                Button("Retry feedback") {
-                  Task {
-                    do {
-                      try await session.api.data(
-                        "attempts/" + encounter.id + "/review/retry", method: "POST", body: [:])
-                      try await refresh()
-                    } catch { self.error = error.localizedDescription }
-                  }
-                }
-              }
-            }.panel()
+            feedbackState
           }
           reviewItems
           if attempt?.transcriptStatus == "partial" {
@@ -176,12 +168,13 @@ struct ReviewView: View {
             session.start(
               encounter.step, parent: original, moment: moment, revision: encounter.parentRevision)
           }.disabled(session.busy)
-        } else if !encounter.step.isExam && (!encounter.isPreview || session.showingPreview),
+        } else if !preparing && (!encounter.step.isExam || review?.rating?.percent ?? 0 < 50)
+          && (!encounter.isPreview || session.showingPreview),
           let currentStep = session.path?.steps.first(where: {
             $0.id == encounter.step.id && $0.canStart
           })
         {
-          ActionButton(title: "Practice again") { session.brief(currentStep) }
+          ActionButton(title: encounter.step.isExam ? "Retry exam" : "Practice again") { session.brief(currentStep) }
         }
         ActionButton(title: backTitle, primary: false, action: goBack)
       }
@@ -259,6 +252,38 @@ struct ReviewView: View {
       }
     }
   }
+  private var feedbackState: some View {
+    let waitingForTranscript = attempt == nil || attempt?.phase != "ended" || attempt?.transcriptStatus == "pending"
+    return VStack(alignment: .leading, spacing: 12) {
+      HStack(spacing: 12) {
+        if preparing {
+          ProgressView().tint(Theme.mint).accessibilityHidden(true)
+        } else {
+          Image(systemName: "text.bubble").foregroundStyle(Theme.secondary)
+        }
+        Text(preparing ? (waitingForTranscript ? "Finishing your call" : "Preparing feedback") : statusTitle)
+          .font(.headline)
+      }
+      if preparing {
+        Text(waitingForTranscript
+          ? "Saving the conversation. Your transcript will appear below as it arrives."
+          : "Reviewing your conversation against the case objectives. You can return to the path while you wait.")
+          .font(.subheadline).foregroundStyle(Theme.secondary)
+      } else if attempt?.reviewStatus == "failed" {
+        ActionButton(title: retrying ? "Retrying…" : "Retry feedback", primary: false) {
+          retrying = true
+          Task {
+            defer { retrying = false }
+            do {
+              try await session.api.data("attempts/" + encounter.id + "/review/retry", method: "POST", body: [:])
+              try await refresh()
+            } catch { self.error = error.localizedDescription }
+          }
+        }.disabled(retrying)
+      }
+    }.panel()
+  }
+
   private var statusTitle: String {
     if encounter.isPreview, let scenario = OfflinePreview.scenario(for: encounter.step) {
       return "You reached " + String(visibleTurns.count) + " of " + String(scenario.dialogue.count)
@@ -284,6 +309,11 @@ struct ReviewView: View {
         ).foregroundStyle(Theme.secondary)
       }
       ratingScores(result)
+      if !encounter.isReplay, let rating = result.rating {
+        Label(rating.percent >= 50 && attempt?.outcome == "ended_by_student" ? "Passed" : "50% to pass",
+              systemImage: rating.percent >= 50 && attempt?.outcome == "ended_by_student" ? "checkmark.circle.fill" : "flag")
+          .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.secondary)
+      }
       let count = result.objectives.filter { $0.status == "demonstrated" }.count
       let total = result.objectives.filter { $0.status != "cannot_assess" }.count
       let unit = encounter.step.isExam ? "criteria" : "objectives"
