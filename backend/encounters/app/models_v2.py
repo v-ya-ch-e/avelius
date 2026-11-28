@@ -28,6 +28,7 @@ class PathAttempt(Base):
     parent_attempt_id: Mapped[UUID | None] = mapped_column(path_attempt_fk())
     parent_revision: Mapped[int | None]
     moment_id: Mapped[UUID | None]
+    checkpoint_turn_id: Mapped[UUID | None]
     replay_history: Mapped[list] = mapped_column(JSONB, default=list)
 
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
