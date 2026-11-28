@@ -51,7 +51,7 @@ struct ObjectiveResult: Decodable, Identifiable {
   let objectiveId, label, status, explanation: String
   let evidence: [Evidence]
   var id: String { objectiveId }
-  var statusLabel: String { status.replacingOccurrences(of: "_", with: " ").capitalized }
+  var statusLabel: String { status.replacingOccurrences(of: "_", with: " ").capitalizedSentence }
 }
 struct Evidence: Codable { let turnId, quote: String }
 struct Moment: Codable, Identifiable {
@@ -84,4 +84,8 @@ enum Destination {
 func clockText(_ milliseconds: Int) -> String {
   let seconds = max(0, milliseconds / 1000)
   return String(format: "%02d:%02d", seconds / 60, seconds % 60)
+}
+
+extension String {
+  var capitalizedSentence: String { prefix(1).uppercased() + dropFirst() }
 }

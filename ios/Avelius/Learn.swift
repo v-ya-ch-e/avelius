@@ -9,42 +9,66 @@ struct LearnView: View {
   @State private var selectedBrief: LearningStep?
   @State private var previewVersion = ""
   var body: some View {
-    ScrollView {
-      VStack(alignment: .leading, spacing: 0) {
-        HStack {
-          Artwork(name: "wordmark").frame(width: 120, height: 24)
-          Spacer()
-          IconControl(symbol: "person.fill", label: "Learner account") { accessMenu = true }
-        }.padding(.bottom, 14)
+    VStack(spacing: 0) {
+      HStack(spacing: 10) {
+        Artwork(name: "wordmark").frame(width: 120, height: 20)
+          .accessibilityHidden(false).accessibilityLabel("Avelius")
+        Spacer()
         if session.showingPreview {
-          Label("Sample path · updates when published", systemImage: "eye")
-            .font(.subheadline).foregroundStyle(Theme.mint).padding(.bottom, 8)
+          Text("Sample path").font(.caption.weight(.medium)).foregroundStyle(Theme.mint)
         }
-        Problem(text: session.pathError)
-        Problem(text: session.notice)
-        if let path = session.path, !path.steps.isEmpty {
-          ForEach(Array(path.steps.enumerated()), id: \.element.id) { index, step in
-            PathRow(
-              step: step, left: index.isMultiple(of: 2), last: index == path.steps.count - 1,
-              height: rowHeight
-            ) {
-              if step.briefPresentation == "sheet"
-                || (step.briefPresentation == nil && step.status != "current" && !step.isExam)
-              {
-                previewVersion = path.versionId
-                selectedBrief = step
-              } else {
-                session.brief(step)
+        Button {
+          accessMenu = true
+        } label: {
+          Group {
+            if session.showingPreview {
+              Text("MS").font(.headline)
+            } else {
+              Image(systemName: "person.fill")
+            }
+          }.frame(width: 44, height: 44).learnerGlass(
+            in: Circle(), tint: Theme.border, interactive: true)
+        }.buttonStyle(.plain).accessibilityLabel("Learner account")
+      }.padding(.horizontal, Theme.inset).padding(.vertical, 8)
+      ScrollView {
+        VStack(alignment: .leading, spacing: 0) {
+          Problem(text: session.pathError)
+          Problem(text: session.notice)
+          if let path = session.path, !path.steps.isEmpty {
+            ForEach(Array(path.steps.enumerated()), id: \.element.id) { index, step in
+              PathRow(
+                step: step, left: index.isMultiple(of: 2), last: index == path.steps.count - 1,
+                height: rowHeight
+              ) {
+                if step.briefPresentation == "sheet"
+                  || (step.briefPresentation == nil && step.status != "current" && !step.isExam)
+                {
+                  previewVersion = path.versionId
+                  selectedBrief = step
+                } else {
+                  session.brief(step)
+                }
               }
             }
+            let completed = path.steps.filter { $0.status == "completed" }.count
+            VStack(alignment: .leading, spacing: 10) {
+              Text("\(completed) of \(path.steps.count) cases complete").font(
+                .subheadline.weight(.semibold))
+              HStack(spacing: 5) {
+                ForEach(path.steps) { step in
+                  Capsule().fill(step.status == "completed" ? Theme.mint : Theme.border).frame(
+                    height: 5)
+                }
+              }.accessibilityHidden(true)
+            }.panel().padding(.top, 12)
+          } else if session.loaded {
+            Text("Your practice will appear here when it is ready.").padding(.vertical, 50)
+              .foregroundStyle(Theme.secondary)
+          } else if session.notice.isEmpty {
+            ProgressView("Loading learning path").padding(.vertical, 50)
           }
-        } else if session.loaded {
-          Text("Your practice will appear here when it is ready.").padding(.vertical, 50)
-            .foregroundStyle(Theme.secondary)
-        } else if session.notice.isEmpty {
-          ProgressView("Loading learning path").padding(.vertical, 50)
-        }
-      }.padding(.horizontal, Theme.inset).padding(.top, 8)
+        }.padding(.horizontal, Theme.inset).padding(.top, 8).padding(.bottom, Theme.inset)
+      }
     }
     .animation(reduceMotion ? nil : .smooth(duration: 0.28), value: session.path?.versionId)
     .onChange(of: session.showingPreview) { wasPreview, nowPreview in
@@ -93,7 +117,12 @@ struct LearnView: View {
         }
         Label("Single-user demo on doubleu.team", systemImage: "person.crop.circle")
           .foregroundStyle(Theme.secondary)
-      }.padding(Theme.inset).presentationDetents([.height(190), .large]).learnerSheet()
+        if session.showingPreview {
+          Text("This sample path updates automatically when a learning path is published.").font(
+            .callout
+          ).foregroundStyle(Theme.secondary)
+        }
+      }.padding(Theme.inset).presentationDetents([.height(250), .large]).learnerSheet()
     }
   }
 }
@@ -106,30 +135,27 @@ struct CaseBriefSheet: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       HStack {
-        Label(sample ? "Sample case brief" : "Case brief", systemImage: "text.justify.left")
-          .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.secondary)
+        Text("Case brief").font(.title2.bold())
         Spacer()
         SheetClose(action: close)
-      }.padding(.horizontal, Theme.inset).padding(.top, 16).padding(.bottom, 6)
+      }.padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 6)
       ScrollView {
         VStack(alignment: .leading, spacing: 20) {
-          HStack(spacing: 15) {
-            Portrait(step: step, size: 66).overlay(
-              Circle().stroke(Theme.mint.opacity(0.50), lineWidth: 1))
-            VStack(alignment: .leading, spacing: 4) {
-              Text(step.patientName).font(.title2.bold())
-              Text(step.patientSubtitle).font(.subheadline).foregroundStyle(Theme.secondary)
+          VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 14) {
+              Portrait(step: step, size: 72)
+              VStack(alignment: .leading, spacing: 5) {
+                Text(step.patientName).font(.title3.bold())
+                Text(step.patientSubtitle).font(.subheadline).foregroundStyle(Theme.secondary)
+              }
             }
-          }
-          VStack(alignment: .leading, spacing: 9) {
-            Label(
-              (step.isExam ? "Exam" : "Practice") + " · " + String(step.estimatedMinutes) + " min",
-              systemImage: "clock"
-            )
-            .font(.caption.weight(.semibold)).foregroundStyle(Theme.mint)
-            Text(step.title).font(.title.bold()).fixedSize(horizontal: false, vertical: true)
-            Text(step.brief).font(.body).foregroundStyle(Theme.secondary)
-          }
+            Text(step.title).padding(.top, 8).font(.title2.bold()).fixedSize(
+              horizontal: false, vertical: true)
+            Text(step.brief).foregroundStyle(Theme.secondary)
+            Label("\(step.estimatedMinutes) min", systemImage: "clock")
+              .font(.caption.weight(.semibold)).padding(.vertical, 5).padding(.horizontal, 9)
+              .background(Theme.surface, in: RoundedRectangle(cornerRadius: 8))
+          }.panel(fill: Theme.bg)
           if !step.isExam && !step.objectives.isEmpty { BriefGoals(goals: step.objectives) }
           if step.latestAttemptId != nil {
             Button("View last attempt", action: lastAttempt).buttonStyle(CompactGlassButton())
@@ -138,7 +164,7 @@ struct CaseBriefSheet: View {
             Text("This brief has been updated. Review the changes before starting.").font(.callout)
               .foregroundStyle(Theme.mint)
           }
-        }.padding(.horizontal, Theme.inset).padding(.vertical, 12).frame(
+        }.padding(.horizontal, 16).padding(.vertical, 12).frame(
           maxWidth: .infinity, alignment: .leading)
       }.scrollBounceBehavior(.basedOnSize)
       ActionButton(
@@ -147,8 +173,8 @@ struct CaseBriefSheet: View {
           : sample ? "Preview call" : step.canStart ? "Start case" : "Upcoming",
         icon: updated ? "arrow.clockwise" : "phone.fill", action: start
       )
-      .disabled(!step.canStart && !updated).padding(.horizontal, Theme.inset).padding(.vertical, 10)
-    }.presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.fraction(0.74), .large])
+      .disabled(!step.canStart && !updated).padding(.horizontal, 16).padding(.vertical, 10)
+    }.presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.fraction(0.78), .large])
       .learnerSheet()
   }
 }
@@ -164,7 +190,7 @@ private struct BriefGoals: View {
           Text(goal).fixedSize(horizontal: false, vertical: true)
         }
       }
-    }.panel()
+    }.frame(maxWidth: .infinity, alignment: .leading)
   }
 }
 private struct PathRow: View {
@@ -181,13 +207,14 @@ private struct PathRow: View {
               ? "Exam" : completed ? "Completed" : step.status == "current" ? "Up next" : "Upcoming"
           ).font(.subheadline.weight(.semibold)).foregroundStyle(
             highlighted ? Theme.mint : Theme.muted)
-          Text(step.title).font(.title3.weight(.semibold)).fixedSize(
+          Text(step.title).font(.headline).fixedSize(
             horizontal: false, vertical: true)
           Text(step.patientName + " · " + String(step.estimatedMinutes) + " min").font(.subheadline)
             .foregroundStyle(Theme.secondary)
         }.frame(maxWidth: .infinity, alignment: .leading)
         if !left { avatar }
-      }.padding(.horizontal, 6).frame(minHeight: height).contentShape(Rectangle())
+      }.padding(.leading, left ? 7 : 0).padding(.trailing, left ? 0 : 13).frame(minHeight: height)
+        .contentShape(Rectangle())
     }.buttonStyle(PathPress()).background {
       if !last {
         GeometryReader { g in
@@ -206,9 +233,10 @@ private struct PathRow: View {
     }.accessibilityElement(children: .combine)
   }
   var avatar: some View {
-    Portrait(step: step, size: 80).padding(3).background(Theme.bg, in: Circle()).overlay(
+    Portrait(step: step, size: 80).padding(4).background(Theme.bg, in: Circle()).overlay(
       Circle().stroke(
-        highlighted ? Theme.mint : Theme.border, lineWidth: step.status == "current" ? 3 : 1.5)
+        completed ? Theme.mint.opacity(0.53) : highlighted ? Theme.mint : Theme.border,
+        lineWidth: step.status == "current" ? 3 : 1.5)
     ).overlay(alignment: .bottomTrailing) {
       if completed {
         Image(systemName: "checkmark").font(.caption.bold()).frame(width: 24, height: 24)
@@ -228,11 +256,8 @@ struct BriefView: View {
         VStack(alignment: .leading, spacing: 24) {
           BackControl { session.learn() }.disabled(session.busy)
           Text("Before the call").font(.largeTitle.bold())
-          if session.showingPreview {
-            Text("Sample brief").font(.subheadline).foregroundStyle(Theme.mint)
-          }
           VStack(alignment: .leading, spacing: 16) {
-            Label("Patient conversations", systemImage: "graduationcap").font(
+            Label(step.topic, systemImage: "graduationcap").font(
               .caption.weight(.semibold)
             ).foregroundStyle(Theme.secondary)
             Text(step.title).font(.title2.weight(.semibold))
@@ -248,12 +273,14 @@ struct BriefView: View {
             Label("About " + String(step.estimatedMinutes) + " min", systemImage: "clock").font(
               .subheadline
             ).foregroundStyle(Theme.muted)
-          }.padding(22).frame(maxWidth: .infinity, alignment: .leading)
-            .learnerGlass(in: RoundedRectangle(cornerRadius: 34), tint: Theme.panel.opacity(0.35))
+          }.panel().padding(.top, 4)
           if !step.isExam && !step.objectives.isEmpty {
             Text("Your objectives").font(.title2.bold())
             ForEach(Array(step.objectives.enumerated()), id: \.offset) { _, label in
-              Label(label, systemImage: "checkmark.circle").font(.body)
+              HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Image(systemName: "checkmark.circle").foregroundStyle(Theme.mint)
+                Text(label).foregroundStyle(Theme.secondary)
+              }
             }
           }
           if let id = step.latestAttemptId {
@@ -269,7 +296,9 @@ struct BriefView: View {
               "Open microphone settings",
               destination: URL(string: UIApplication.openSettingsURLString)!)
           }
-        }.frame(maxWidth: .infinity, alignment: .leading).padding(Theme.inset)
+        }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Theme.inset).padding(
+          .top, 7
+        ).padding(.bottom, 24)
       }
       VStack {
         if session.changedBrief {
@@ -309,7 +338,7 @@ struct BriefView: View {
           permission = false
           session.start(step)
         }
-
+        Button("Not now") { permission = false }.frame(maxWidth: .infinity).frame(minHeight: 44)
       }.padding(Theme.inset).presentationDragIndicator(.visible).presentationDetents([
         .medium, .large,
       ]).learnerSheet()

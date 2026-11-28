@@ -2,7 +2,7 @@
 
 Open Avelius.xcodeproj in Xcode, select the Avelius scheme, choose the signing team and run on an iPhone running iOS 17 or later. Xcode resolves the pinned ElevenLabs SDK. The SwiftUI app opens Learn immediately and polls `https://doubleu.team/v1/learn/path`. Demo API requests omit the Authorization header.
 
-Learn immediately shows a bundled, labeled sample path with Daniel, Leyla, Mara, Jonas and Eva. Open any patient and choose **Preview call** to explore a scripted exchange. Tap the speaker on a patient line to hear the on-device sample voice and watch the orb follow its volume. End the preview to see the sample result. Mara’s summary also supports timeline replay. Sample interactions stay on the device and leave live progress untouched.
+Learn immediately shows a bundled, labeled sample path with Daniel, Leyla, Mara, Jonas and Eva. Scroll the path beneath the fixed wordmark to see case progress. Open any patient and choose **Preview call** to explore a scripted exchange. Tap the speaker on a patient line to hear the on-device sample voice and watch the orb follow its volume. End the preview to see the sample result. Mara’s summary also supports timeline replay. Sample interactions stay on the device and leave live progress untouched.
 
 While these screens are visible, the app checks for a published path, backs off to eight seconds after repeated failures, and refreshes immediately on foreground entry. A matching open sample brief switches to its published version and asks for confirmation. An open sample call or result stays in preview until the learner returns to Learn.
 
@@ -10,4 +10,4 @@ The iPhone requires the server to issue a private WebRTC conversation token for 
 
 For simulator builds use `xcodebuild -project Avelius.xcodeproj -scheme Avelius -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build`.
 
-iOS 26 and later use native Liquid Glass controls and sheets. Earlier versions use system material, and Reduce Transparency selects opaque control backgrounds. Reduce Motion keeps speech feedback visible through brightness while suppressing orb expansion and directional transitions.
+iOS 26 and later use native Liquid Glass controls and sheets. Earlier versions use system material, and Reduce Transparency selects opaque control backgrounds. Reduce Motion keeps speech feedback visible through brightness while freezing the looping gradient and suppressing orb expansion and directional transitions.

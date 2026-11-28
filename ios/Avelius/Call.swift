@@ -48,11 +48,9 @@ struct CallView: View {
             Text(clockText(line.startMs)).font(.subheadline.bold()).monospacedDigit()
               .foregroundStyle(Theme.muted)
             if showCaptions {
-              Text(
-                (line.speaker == "patient" ? encounter.step.patientName : "Sample learner") + " · "
-                  + line.text
+              caption(
+                line.speaker == "patient" ? encounter.step.patientName : "Sample learner", line.text
               )
-              .font(.callout).foregroundStyle(Theme.secondary).contentTransition(.opacity)
             }
             HStack(spacing: 12) {
               if line.speaker == "patient" {
@@ -91,37 +89,45 @@ struct CallView: View {
             if voice.interrupted {
               Text("Connection interrupted").font(.headline)
               Problem(text: voice.message)
-              Button("Reconnect") { session.retryConnection(encounter) }.disabled(session.busy)
-              Button("Finish practice") { session.finish(encounter, interrupted: true) }
+              Text("Reconnect to continue where you left off.").font(.callout).foregroundStyle(
+                Theme.secondary)
             } else {
-              if voice.muted { Text("Microphone off").font(.callout) }
+
               if captions, let turn = voice.captions.last, !turn.text.isEmpty {
-                Text(
-                  (turn.speaker == "patient" ? encounter.step.patientName : "You") + " · "
-                    + turn.text
-                ).font(.callout).foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
-                  .lineLimit(4)
+                caption(turn.speaker == "patient" ? encounter.step.patientName : "You", turn.text)
               }
               Problem(text: voice.message)
             }
           }
         }.frame(maxWidth: .infinity)
       }
-      GlassControlGroup {
-        HStack(spacing: 0) {
-          control("Microphone", micMuted ? "mic.slash.fill" : "mic.fill", selected: micMuted) {
-            if encounter.isPreview {
-              sampleMuted.toggle()
-            } else {
-              Task { await voice.toggleMute() }
+      if voice.interrupted && !encounter.isPreview {
+        VStack(spacing: 10) {
+          ActionButton(title: "Reconnect") { session.retryConnection(encounter) }.disabled(
+            session.busy)
+          ActionButton(
+            title: "Finish " + (encounter.step.isExam ? "exam" : "practice"), primary: false
+          ) {
+            session.finish(encounter, interrupted: true)
+          }
+        }.padding(.bottom, 8)
+      } else {
+        GlassControlGroup {
+          HStack(spacing: 0) {
+            control("Microphone", micMuted ? "mic.slash.fill" : "mic.fill", selected: micMuted) {
+              if encounter.isPreview {
+                sampleMuted.toggle()
+              } else {
+                Task { await voice.toggleMute() }
+              }
             }
+            control("Captions", "captions.bubble", selected: showCaptions) {
+              if encounter.isPreview { sampleCaptions.toggle() } else { captions.toggle() }
+            }
+            control("End call", "phone.down.fill", destructive: true) { ending = true }
           }
-          control("Captions", "captions.bubble", selected: showCaptions) {
-            if encounter.isPreview { sampleCaptions.toggle() } else { captions.toggle() }
-          }
-          control("End call", "phone.down.fill", destructive: true) { ending = true }
-        }
-      }.padding(.bottom, 36)
+        }.padding(.horizontal, 8).padding(.bottom, 36)
+      }
     }.padding(.horizontal, Theme.inset).padding(.top, 6)
       .onChange(of: voice.started) { _, _ in voice.setNoise(noise) }.onChange(of: noise) {
         _, value in voice.setNoise(value)
@@ -165,30 +171,41 @@ struct CallView: View {
           }
           ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-              HStack {
-                Portrait(step: encounter.step, size: 64)
-                VStack(alignment: .leading) {
-                  Text(encounter.step.patientName).font(.headline)
-                  Text(encounter.step.patientSubtitle).font(
-                    .caption)
+              VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 12) {
+                  Portrait(step: encounter.step, size: 54)
+                  VStack(alignment: .leading) {
+                    Text(encounter.step.patientName).font(.headline)
+                    Text(encounter.step.patientSubtitle).font(
+                      .caption)
+                  }
                 }
-              }
-              Text(encounter.step.title).font(.headline)
-              Text(encounter.step.brief).foregroundStyle(Theme.secondary)
-              Divider()
+                Text(encounter.step.title).font(.headline)
+                Text(encounter.step.brief).font(.subheadline).foregroundStyle(Theme.secondary)
+              }.panel()
               Text("Call settings").font(.headline)
-              Toggle("Realistic call noise", isOn: encounter.isPreview ? $sampleNoise : $noise)
-              Text(
-                encounter.isPreview
-                  ? "The live call can include background noise. Sample voice playback stays clear."
-                  : noise
-                    ? "Adds background noise and brief changes in clarity, like a real phone line."
-                    : "Clear audio. Hear the patient without simulated line interference."
-              ).font(.callout).foregroundStyle(Theme.muted)
+              VStack(alignment: .leading, spacing: 12) {
+                Toggle(isOn: encounter.isPreview ? $sampleNoise : $noise) {
+                  Label("Realistic call noise", systemImage: "waveform")
+                }
+                Text(
+                  encounter.isPreview
+                    ? "The live call can include background noise. Sample voice playback stays clear."
+                    : noise
+                      ? "Adds background noise and brief changes in clarity, like a real phone line."
+                      : "Clear audio. Hear the patient without simulated line interference."
+                ).font(.callout).foregroundStyle(Theme.muted)
+              }.panel()
             }.frame(maxWidth: .infinity, alignment: .leading)
           }.scrollBounceBehavior(.basedOnSize)
         }.padding(Theme.inset).presentationDetents([.fraction(0.62), .large]).learnerSheet()
       }
+  }
+  private func caption(_ speaker: String, _ words: String) -> some View {
+    VStack(alignment: .leading, spacing: 8) {
+      Text(speaker).font(.caption.weight(.semibold)).foregroundStyle(Theme.mint)
+      Text(words).font(.body).contentTransition(.opacity)
+    }.panel().accessibilityElement(children: .combine)
   }
   private func control(
     _ title: String, _ icon: String, selected: Bool = false, destructive: Bool = false,
@@ -203,7 +220,10 @@ struct CallView: View {
             tint: destructive
               ? .red.opacity(0.46) : selected ? Theme.color("primary").opacity(0.55) : nil,
             interactive: true)
-        Text(title).font(.caption.weight(.semibold))
+        Text(
+          title == "Microphone" && selected
+            ? "Mic muted" : title == "Captions" && selected ? "Captions on" : title
+        ).font(.caption.weight(.semibold))
       }.frame(maxWidth: .infinity)
     }.buttonStyle(.plain).accessibilityValue(
       destructive

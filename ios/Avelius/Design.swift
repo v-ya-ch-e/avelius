@@ -87,16 +87,23 @@ extension View {
   {
     modifier(GlassSurface(shape: shape, tint: tint, interactive: interactive))
   }
-  func panel() -> some View {
+  func panel(fill: Color = Theme.panel) -> some View {
     padding(18).frame(maxWidth: .infinity, alignment: .leading)
       .learnerGlass(
-        in: RoundedRectangle(cornerRadius: Theme.radius), tint: Theme.panel.opacity(0.38))
+        in: RoundedRectangle(cornerRadius: Theme.radius), tint: fill
+      )
+      .background(fill, in: RoundedRectangle(cornerRadius: Theme.radius))
+      .overlay {
+        RoundedRectangle(cornerRadius: Theme.radius).strokeBorder(
+          Theme.border.opacity(0.8), lineWidth: 1
+        ).allowsHitTesting(false)
+      }
   }
   @ViewBuilder func learnerSheet() -> some View {
     if #available(iOS 26, *) {
-      self.background(Theme.bg.opacity(0.80).ignoresSafeArea()).presentationDragIndicator(.visible)
+      self.presentationBackground(Theme.panel).presentationDragIndicator(.visible)
     } else {
-      self.presentationDragIndicator(.visible).presentationBackground(.regularMaterial)
+      self.presentationDragIndicator(.visible).presentationBackground(Theme.panel)
     }
   }
 }

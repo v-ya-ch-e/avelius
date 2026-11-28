@@ -21,12 +21,7 @@ struct Root: View {
   }
   var body: some View {
     ZStack {
-      ZStack {
-        Theme.bg
-        RadialGradient(
-          colors: [Theme.color("primary").opacity(0.18), .clear],
-          center: .topTrailing, startRadius: 0, endRadius: 440)
-      }.ignoresSafeArea()
+      Theme.bg.ignoresSafeArea()
       Group {
         switch session.destination {
         case .learn: LearnView()
@@ -76,20 +71,38 @@ struct CompletionView: View {
   @EnvironmentObject private var session: Session
   let encounter: Encounter
   var body: some View {
-    VStack(spacing: 20) {
-      Spacer()
-      if encounter.isPreview {
-        Text("Sample completion").font(.subheadline).foregroundStyle(Theme.mint)
+    VStack(alignment: .leading, spacing: 10) {
+      ScrollView {
+        VStack(alignment: .leading, spacing: 26) {
+          Text(encounter.isReplay ? "Replay complete" : "Practice complete").font(
+            .largeTitle.bold())
+          if let moment = encounter.moment {
+            VStack(alignment: .leading, spacing: 16) {
+              Text(clockText(moment.atMs)).font(.subheadline.weight(.semibold)).foregroundStyle(
+                Theme.mint)
+              Text(moment.title).font(.title2.bold())
+              Divider()
+              Text(
+                "Try a different response from this point, or return to your original call summary."
+              ).foregroundStyle(Theme.secondary)
+            }.panel()
+          } else {
+            HStack(alignment: .top, spacing: 16) {
+              Portrait(step: encounter.step, size: 56)
+              VStack(alignment: .leading, spacing: 8) {
+                Text(encounter.step.patientName).font(.title3.bold())
+                Text(encounter.step.title).foregroundStyle(Theme.secondary)
+              }
+            }.panel()
+            Button("View call summary") { session.destination = .review(encounter) }.buttonStyle(
+              CompactGlassButton())
+          }
+          if encounter.isPreview {
+            Text("Sample completion").font(.footnote).foregroundStyle(Theme.mint)
+          }
+          Problem(text: session.notice)
+        }.frame(maxWidth: .infinity, alignment: .leading).padding(.top, 48)
       }
-      Image(systemName: "checkmark.circle").font(.system(size: 60)).foregroundStyle(Theme.mint)
-      Text(encounter.isReplay ? "Replay complete" : "Practice complete").font(.largeTitle.bold())
-      Text(encounter.moment?.title ?? encounter.step.title).font(.title3)
-      if let moment = encounter.moment { Text(clockText(moment.atMs)).foregroundStyle(Theme.muted) }
-      Problem(text: session.notice)
-      if !encounter.isReplay {
-        Button("View call summary") { session.destination = .review(encounter) }
-      }
-      Spacer()
       ActionButton(title: "Try again") {
         if let parent = encounter.parent, let moment = encounter.moment {
           let original = Encounter(

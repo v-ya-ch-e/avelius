@@ -336,7 +336,62 @@ private final class HTTPContract: URLProtocol {
       await attach(presented, name, settle: .milliseconds(850))
     }
   }
-  private func attach<V: View>(_ view: V, _ name: String, settle: Duration = .milliseconds(300))
+  func testLearningPathScrollLeavesWordmarkInPlace() async {
+    let view = LearnView().environmentObject(Session(api: fakeAPI()))
+    await attach(view, "Path scrolled to progress") { window in
+      @MainActor func findScroll(_ view: UIView) -> UIScrollView? {
+        if let scroll = view as? UIScrollView, scroll.contentSize.height > scroll.bounds.height {
+          return scroll
+        }
+        return view.subviews.lazy.compactMap(findScroll).first
+      }
+      guard let scroll = findScroll(window) else {
+        return XCTFail("The five-patient path must scroll")
+      }
+      let scrollFrame = scroll.convert(scroll.bounds, to: window)
+      let header = CGRect(x: 24, y: scrollFrame.minY - 44, width: 120, height: 30)
+      XCTAssertGreaterThan(header.minY, 0)
+      let patient = CGRect(x: 28, y: scrollFrame.minY + 45, width: 100, height: 90)
+      let wordmark = self.pixels(window, in: header)
+      let firstPatient = self.pixels(window, in: patient)
+      scroll.setContentOffset(
+        CGPoint(x: 0, y: scroll.contentSize.height - scroll.bounds.height), animated: false)
+      try? await Task.sleep(for: .milliseconds(120))
+      XCTAssertGreaterThan(scroll.contentOffset.y, 40)
+      XCTAssertEqual(wordmark, self.pixels(window, in: header))
+      XCTAssertNotEqual(firstPatient, self.pixels(window, in: patient))
+    }
+  }
+
+  func testIdleOrbGradientMovesAndHonorsReduceMotion() async {
+    for reduce in [false, true] {
+      let orb = PatientOrbGradient(still: reduce).frame(width: 168, height: 168)
+      await attach(orb, reduce ? "Reduced motion orb" : "Idle orb") { window in
+        let center = CGRect(
+          x: window.bounds.midX - 45, y: window.bounds.midY - 45, width: 90, height: 90)
+        let before = self.pixels(window, in: center)
+        try? await Task.sleep(for: .milliseconds(550))
+        let after = self.pixels(window, in: center)
+        if reduce { XCTAssertEqual(before, after) } else { XCTAssertNotEqual(before, after) }
+      }
+    }
+  }
+
+  private func pixels(_ window: UIWindow, in rect: CGRect) -> Data? {
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1
+    format.opaque = true
+    let image = UIGraphicsImageRenderer(size: rect.size, format: format).image { renderer in
+      renderer.cgContext.translateBy(x: -rect.minX, y: -rect.minY)
+      window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+    }
+    return image.pngData()
+  }
+
+  private func attach<V: View>(
+    _ view: V, _ name: String, settle: Duration = .milliseconds(300),
+    inspect: ((UIWindow) async -> Void)? = nil
+  )
     async
   {
     guard
@@ -354,6 +409,7 @@ private final class HTTPContract: URLProtocol {
     host.view.setNeedsLayout()
     host.view.layoutIfNeeded()
     try? await Task.sleep(for: settle)
+    if let inspect { await inspect(window) }
     let format = UIGraphicsImageRendererFormat()
     format.scale = 1
     format.opaque = true
