@@ -27,8 +27,14 @@ jobs:
         env:
           DATABASE_URL: postgresql+psycopg://cases:cases_local@127.0.0.1:55432/test_ci
         run: uv run --frozen pytest -q
-      - name: Encounters suite with Q1 and Q2
+      - name: Encounters package suites
         working-directory: backend/encounters
         env:
           DATABASE_URL: postgresql+psycopg://encounters:encounters_local@127.0.0.1:55432/test_ci
-        run: uv run --frozen pytest -q
+        run: uv run --frozen pytest -q --ignore=tests/integration
+      - name: Q1 HTTP contracts and privacy
+        working-directory: backend/encounters
+        run: uv run --frozen pytest -q tests/integration/test_http_contracts.py
+      - name: Q2 encounter loop
+        working-directory: backend/encounters
+        run: uv run --frozen pytest -q -s tests/integration/test_encounter_loop.py
