@@ -44,6 +44,29 @@ struct Assessment: Decodable {
   let objectives: [ObjectiveResult]
   let moments: [Moment]
   let rating: Rating?
+  var nextStep: String? = nil
+}
+extension Assessment {
+  private enum CodingKeys: String, CodingKey {
+    case transcriptRevision, summary, objectives, moments, rating, scorePercent, nextStep
+  }
+  init(from decoder: Decoder) throws {
+    let data = try decoder.container(keyedBy: CodingKeys.self)
+    transcriptRevision = try data.decode(Int.self, forKey: .transcriptRevision)
+    summary = try data.decode(String.self, forKey: .summary)
+    objectives = try data.decode([ObjectiveResult].self, forKey: .objectives)
+    moments = try data.decode([Moment].self, forKey: .moments)
+    nextStep = try data.decodeIfPresent(String.self, forKey: .nextStep)
+    if let score = try data.decodeIfPresent(Int.self, forKey: .scorePercent) {
+      rating = Rating(
+        percent: score,
+        label: try data.decodeIfPresent(String.self, forKey: .rating) ?? "Objective score")
+    } else if (try? data.decode(String.self, forKey: .rating)) != nil {
+      rating = nil
+    } else {
+      rating = try data.decodeIfPresent(Rating.self, forKey: .rating)
+    }
+  }
 }
 struct Rating: Decodable {
   let percent: Int
@@ -65,6 +88,7 @@ struct Moment: Codable, Identifiable {
 struct JoinCredential: Decodable {
   let transport: String
   let conversationToken: String?
+  let ticket, mediaPath: String?
 }
 struct Encounter: Codable {
   let id, version: String

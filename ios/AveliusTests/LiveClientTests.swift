@@ -65,6 +65,54 @@ private final class HTTPContract: URLProtocol {
     HTTPContract.handle = nil
     super.tearDown()
   }
+  func testPublishedPathReviewAndMediaUseTheVersionedContract() async throws {
+    let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "path", withExtension: "json"))
+    let fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+    func bytes(_ name: String) throws -> Data {
+      try JSONSerialization.data(withJSONObject: XCTUnwrap(fixture[name]))
+    }
+    let publication = try API.decoder.decode(PublishedPath.self, from: bytes("path"))
+    func token(_ role: String) throws -> String {
+      let payload = try JSONSerialization.data(withJSONObject: [
+        "sub": "ios-test-01", "role": role, "path_ids": [publication.pathId],
+      ]).base64EncodedString()
+      return "test." + payload + ".unsigned"
+    }
+    XCTAssertThrowsError(try LearnerAccess(token: token("educator"), path: ""))
+    let access = try LearnerAccess(token: token("learner"), path: "")
+    let api = fakeAPI().withAccess(access)
+    let route = "/v2/paths/" + publication.pathId
+    let pathData = try bytes("path")
+    let progressData = try bytes("progress")
+    HTTPContract.handle = { request in
+      XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer " + access.token)
+      if request.url?.path == route { return (200, pathData) }
+      XCTAssertEqual(request.url?.path, route + "/progress")
+      XCTAssertEqual(request.url?.query, "publication_id=" + (publication.publicationId ?? ""))
+      return (200, progressData)
+    }
+    let result = try await api.learningPath()
+    let path = try XCTUnwrap(result)
+    XCTAssertEqual(path.versionId, publication.publicationId)
+    XCTAssertEqual(path.steps.map(\.id), publication.steps.map(\.stepId))
+    XCTAssertEqual(path.steps.first?.portraitKey, "mara")
+    XCTAssertEqual(path.steps.first?.status, "current")
+    XCTAssertEqual(path.steps.last?.objectives, [])
+    let detail = try API.decoder.decode(AttemptDetail.self, from: bytes("studio_detail"))
+    let transcript = try API.decoder.decode(Transcript.self, from: bytes("transcript"))
+    let review = try API.decoder.decode(Assessment.self, from: bytes("review"))
+    XCTAssertEqual(review.transcriptRevision, transcript.revision)
+    XCTAssertEqual(review.rating?.percent, 100)
+    XCTAssertEqual(detail.attempt.id, try API.decoder.decode(Attempt.self, from: bytes("attempt")).id)
+    let join = try API.decoder.decode(JoinCredential.self, from: bytes("join"))
+    XCTAssertEqual(join.transport, "avelius.media.v2")
+    XCTAssertEqual(join.mediaPath, "/v2/attempts/" + detail.attempt.id + "/media")
+    for route in ["https://example.invalid/v2/paths", "/v1/learn/path"] {
+      do { _ = try await api.data(route); XCTFail("A bearer left its API namespace") }
+      catch let error as ClientError { XCTAssertEqual(error.message, "Invalid endpoint.") }
+    }
+  }
+
   func testUpdatedBriefRequiresAcknowledgementAndActiveCallKeepsItsVersion() async throws {
     let model = testSession()
     let first = path("v1")

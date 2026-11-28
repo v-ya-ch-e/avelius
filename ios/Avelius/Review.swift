@@ -103,7 +103,7 @@ struct ReviewView: View {
                 Text(attempt?.patientName ?? encounter.step.patientName).font(.headline)
                 Text(
                   (attempt.map { durationText($0.durationMs) + " · " } ?? "") + encounter.heading
-                    + (encounter.isPreview ? " · Sample" : "")
+                    + (encounter.isPreview ? " · Example" : "")
                 ).font(.subheadline).foregroundStyle(Theme.secondary)
               }
             }
@@ -125,11 +125,16 @@ struct ReviewView: View {
               sheet = .rating
             } label: {
               ratingCard(review, disclosure: true)
-            }.buttonStyle(.plain)
+            }.buttonStyle(.plain).padding(.top, 8)
             if encounter.step.isExam {
               VStack(alignment: .leading, spacing: 8) {
                 Text("Exam feedback").font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                Text(review.summary).fixedSize(horizontal: false, vertical: true).panel()
+                VStack(alignment: .leading, spacing: 12) {
+                  Text(review.summary)
+                  if let next = review.nextStep, !next.isEmpty {
+                    Text(next).foregroundStyle(Theme.secondary)
+                  }
+                }.fixedSize(horizontal: false, vertical: true).panel()
               }
             }
           } else if !(encounter.isPreview && encounter.isReplay) {
@@ -194,7 +199,7 @@ struct ReviewView: View {
               : item == .actions
                 ? "Expected actions" : item == .timeline ? "Call timeline" : "Full transcript"
           )
-          .font(.largeTitle.bold())
+          .font(Theme.sheetTitle)
           Spacer()
           SheetClose { sheet = nil }
         }.padding(.horizontal, Theme.inset).padding(.top, 22).padding(.bottom, 10)
@@ -266,7 +271,7 @@ struct ReviewView: View {
     VStack(alignment: .leading, spacing: 8) {
       if disclosure {
         HStack {
-          Text(encounter.isPreview ? "Example rating" : "Overall rating").font(.subheadline)
+          Text("Overall rating").font(.subheadline)
           Spacer()
           Image(systemName: "chevron.right")
         }.foregroundStyle(Theme.secondary)
@@ -275,28 +280,12 @@ struct ReviewView: View {
           .subheadline.weight(.semibold)
         ).foregroundStyle(Theme.secondary)
       }
-      let scores =
-        typeSize.isAccessibilitySize
-        ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
-        : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
-      scores {
-        Text(result.rating?.label ?? "Objective evidence").font(.title.bold())
-          .frame(maxWidth: .infinity, alignment: .leading)
-        if let rating = result.rating {
-          VStack(alignment: typeSize.isAccessibilitySize ? .leading : .trailing, spacing: 1) {
-            Text(String(rating.percent) + "%").font(.title.bold()).foregroundStyle(Theme.secondary)
-            if !encounter.step.isExam {
-              Text("Objective score").font(.caption).foregroundStyle(Theme.muted)
-            }
-          }
-        }
-      }
+      ratingScores(result)
       let count = result.objectives.filter { $0.status == "demonstrated" }.count
-      Text(
-        String(count) + " of "
-          + String(result.objectives.filter { $0.status != "cannot_assess" }.count)
-          + (encounter.step.isExam ? " criteria" : " objectives") + " fully demonstrated"
-      ).font(.subheadline).foregroundStyle(Theme.secondary)
+      let total = result.objectives.filter { $0.status != "cannot_assess" }.count
+      let unit = encounter.step.isExam ? "criteria" : "objectives"
+      Text("\(count) of \(total) \(unit) fully demonstrated").font(.subheadline).foregroundStyle(
+        Theme.secondary)
       if !encounter.step.isExam && !result.objectives.isEmpty {
         HStack(spacing: 3) {
           ForEach(result.objectives) { o in Capsule().fill(resultColor(o.status)).frame(height: 9) }
@@ -316,6 +305,24 @@ struct ReviewView: View {
         }
       }
     }.panel()
+  }
+  private func ratingScores(_ result: Assessment) -> some View {
+    let scores =
+      typeSize.isAccessibilitySize
+      ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+      : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
+    return scores {
+      Text(result.rating?.label ?? "Objective evidence").font(.title.bold())
+        .frame(maxWidth: .infinity, alignment: .leading)
+      if let rating = result.rating {
+        VStack(alignment: typeSize.isAccessibilitySize ? .leading : .trailing, spacing: 1) {
+          Text(String(rating.percent) + "%").font(.title.bold()).foregroundStyle(Theme.secondary)
+          if !encounter.step.isExam {
+            Text("Objective score").font(.caption).foregroundStyle(Theme.muted)
+          }
+        }
+      }
+    }
   }
   private func resultColor(_ s: String) -> Color {
     switch s {

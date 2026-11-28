@@ -2,7 +2,7 @@ import AVFAudio
 import SwiftUI
 
 @MainActor final class Session: ObservableObject {
-  let api: API
+  @Published private(set) var api: API
   @Published var destination: Destination = .learn
   @Published var path: LearningPath?
   @Published private(set) var showingPreview = true
@@ -19,9 +19,9 @@ import SwiftUI
   private let defaults: UserDefaults
   private var previewCalls: [Encounter]
   private static let previewKey = "preview.calls." + OfflinePreview.versionId
-  private static let publishedKey = "learn.path." + API.storageScope
+  private var publishedKey: String { "learn.path." + api.storageScope }
 
-  init(api: API = API(), defaults: UserDefaults = .standard) {
+  init(api: API = API(access: LearnerAccess.load()), defaults: UserDefaults = .standard) {
     self.api = api
     self.defaults = defaults
     previewCalls =
@@ -36,7 +36,7 @@ import SwiftUI
       previewCalls[i].previewRun?.interrupted = true
     }
     if !unfinished.isEmpty { savePreviewCalls() }
-    if let data = defaults.data(forKey: Self.publishedKey),
+    if api.access == nil, let data = defaults.data(forKey: publishedKey),
       let published = try? JSONDecoder().decode(LearningPath.self, from: data)
     {
       path = published
@@ -97,7 +97,7 @@ import SwiftUI
   }
 
   private func timelineKey(_ encounter: Encounter, revision: Int) -> String {
-    "timeline." + API.storageScope + "." + encounter.version + "." + encounter.id + "."
+    "timeline." + api.storageScope + "." + encounter.version + "." + encounter.id + "."
       + String(revision)
   }
   func lastMoment(_ encounter: Encounter, revision: Int) -> String? {
@@ -149,17 +149,37 @@ import SwiftUI
     destination = .brief(step.id)
   }
   func refresh() async throws {
-    let next = try await api.fetch("learn/path", PathResponse.self).path
+    let source = api
+    let next: LearningPath?
+    do { next = try await source.learningPath() } catch {
+      if source.access != nil, source.access?.token == api.access?.token,
+        let failure = error as? ClientError, [401, 403, 404].contains(failure.status)
+      {
+        defaults.removeObject(forKey: publishedKey)
+        path = previewPath()
+        showingPreview = true
+        notice =
+          failure.status == 404
+          ? "No published path is available for this learner yet."
+          : "Update the live credential in your learner account."
+      }
+      throw error
+    }
+    guard source.access?.token == api.access?.token && source.storageScope == api.storageScope
+    else { return }
     try Task.checkCancellation()
+    try applyPath(next)
+  }
+  private func applyPath(_ next: LearningPath?) throws {
     let previous = path
     let wasPreview = showingPreview
     showingPreview = next == nil
     let displayed = next ?? previewPath()
     if previous != displayed {
       path = displayed
-      if let next { defaults.set(try JSONEncoder().encode(next), forKey: Self.publishedKey) }
+      if api.access == nil, let next { defaults.set(try JSONEncoder().encode(next), forKey: publishedKey) }
     }
-    if next == nil && !wasPreview { defaults.removeObject(forKey: Self.publishedKey) }
+    if next == nil && !wasPreview { defaults.removeObject(forKey: publishedKey) }
     pathError = ""
     if case .brief(let id) = destination {
       if let step = displayed.steps.first(where: { $0.id == id }) {
@@ -179,6 +199,31 @@ import SwiftUI
       }
     }
     loaded = true
+  }
+  func connectLearner(token: String, pathID: String) async throws {
+    let access = try LearnerAccess(
+      token: token, path: pathID.trimmingCharacters(in: .whitespacesAndNewlines))
+    let candidate = api.withAccess(access)
+    let next: LearningPath?
+    do { next = try await candidate.learningPath() } catch let error as ClientError where error.status == 404 {
+      next = nil
+    }
+    try Task.checkCancellation()
+    try LearnerAccess.save(access)
+    api = candidate
+    path = previewPath()
+    showingPreview = true
+    try applyPath(next)
+    notice = next == nil ? "Waiting for a publication on this learner’s path." : ""
+  }
+  func disconnectLearner() throws {
+    try LearnerAccess.save(nil)
+    defaults.removeObject(forKey: publishedKey)
+    api = api.withAccess(nil)
+    path = previewPath()
+    showingPreview = true
+    pathError = ""
+    learn()
   }
   func publishedMatch(for preview: LearningStep) -> LearningStep? {
     let matches = path?.steps.filter {
@@ -242,13 +287,20 @@ import SwiftUI
       let body: [String: Any]
       if let parent, let moment, let revision {
         route = "attempts/" + parent.id + "/replays"
-        body = ["moment_id": moment.id, "transcript_revision": revision]
+        body = [
+          "moment_id": moment.id,
+          api.access == nil ? "transcript_revision" : "expected_revision": revision,
+        ]
+      } else if let access = api.access {
+        route = "attempts"
+        body = ["path_id": access.pathID, "step_id": step.id, "expected_publication_id": version]
       } else {
         route = "learn/steps/" + step.id + "/attempts"
         body = ["expected_version_id": version]
       }
       let operation =
-        "start." + API.storageScope + "." + route + "." + version + "." + (moment?.id ?? "") + "."
+        "start." + api.storageScope + "." + route + "." + step.id + "." + version + "."
+        + (moment?.id ?? "") + "."
         + String(revision ?? 0)
       let key = defaults.string(forKey: operation) ?? UUID().uuidString
       defaults.set(key, forKey: operation)
@@ -279,7 +331,7 @@ import SwiftUI
         {
           defaults.removeObject(forKey: operation)
         }
-        if (error as? ClientError)?.code == "version_changed" {
+        if (error as? ClientError)?.status == 409 && parent == nil {
           try? await refresh()
           changedBrief = true
         }
@@ -340,7 +392,7 @@ import SwiftUI
     }
   }
   private func rememberEnd(_ id: String, reason: String) {
-    let key = "end." + API.storageScope
+    let key = "end." + api.storageScope
     var commands = defaults.dictionary(forKey: key) as? [String: String] ?? [:]
     commands[id] = reason
     defaults.set(commands, forKey: key)
@@ -349,12 +401,13 @@ import SwiftUI
     guard !sendingEnds else { return }
     sendingEnds = true
     defer { sendingEnds = false }
-    let key = "end." + API.storageScope
+    let client = api
+    let key = "end." + client.storageScope
     let commands = defaults.dictionary(forKey: key) as? [String: String] ?? [:]
     for (id, reason) in commands {
       if case .call(let active) = destination, active.id == id { continue }
       do {
-        try await api.data("attempts/" + id + "/end", method: "POST", body: ["reason": reason])
+        try await client.data("attempts/" + id + "/end", method: "POST", body: ["reason": reason])
       } catch { if (error as? ClientError)?.status != 404 { continue } }
       var current = defaults.dictionary(forKey: key) as? [String: String] ?? [:]
       current.removeValue(forKey: id)

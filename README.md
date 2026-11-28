@@ -12,7 +12,7 @@ Start and seed the local services using the [backend setup and test commands](ba
 
 ## Demo clients
 
-Run the [educator Case Studio](frontend/README.md) and the [iPhone learner app](ios/README.md) against `https://doubleu.team/v1/`. Each client opens its workspace directly and sends demo API requests without an access token. [Demo rehearsal](plans_and_specs/FRONTEND_DEMO_SCOPE.md) · [Frontend/backend handoff](docs/frontend-backend-handoff.md)
+Case Studio uses an educator grant. The [native iPhone app](ios/README.md) uses a learner grant for the same published path at `https://doubleu.team/v2/`. [Demo rehearsal](plans_and_specs/FRONTEND_DEMO_SCOPE.md) · [Frontend/backend handoff](docs/frontend-backend-handoff.md)
 
 [Production infrastructure setup](docs/first-provisioning.md)
 

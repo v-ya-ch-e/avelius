@@ -8,6 +8,10 @@ struct LearnView: View {
   @State private var accessMenu = false
   @State private var selectedBrief: LearningStep?
   @State private var previewVersion = ""
+  @State private var credential = ""
+  @State private var pathID = ""
+  @State private var accessIssue = ""
+  @State private var signingIn = false
   var body: some View {
     VStack(spacing: 0) {
       HStack(spacing: 10) {
@@ -124,19 +128,45 @@ struct LearnView: View {
         FittedSheet {
           VStack(alignment: .leading, spacing: 14) {
             HStack {
-              Text("Learner workspace").font(.title2.bold())
+              Text("Learner workspace").font(Theme.sheetTitle)
               Spacer()
               SheetClose { accessMenu = false }
             }
-            Label("Single-user demo on doubleu.team", systemImage: "person.crop.circle")
-              .foregroundStyle(Theme.secondary)
-            if session.showingPreview {
-              Text("This sample path updates automatically when a learning path is published.")
-                .font(
-                  .callout
-                ).foregroundStyle(Theme.secondary)
+            if let access = session.api.access {
+              Text("Connected to doubleu.team").font(.headline)
+              Text(access.pathID).font(.caption.monospaced()).foregroundStyle(Theme.secondary)
+              Button("Disconnect") {
+                do {
+                  try session.disconnectLearner()
+                  accessMenu = false
+                } catch { accessIssue = error.localizedDescription }
+              }.buttonStyle(CompactGlassButton())
+            } else {
+              Text("Connect to the published learning path on doubleu.team.").font(.subheadline)
             }
+            SecureField("Learner credential", text: $credential)
+              .textInputAutocapitalization(.never).autocorrectionDisabled().textFieldStyle(
+                .roundedBorder)
+            TextField("Path ID (if granted multiple paths)", text: $pathID)
+              .textInputAutocapitalization(.never).autocorrectionDisabled().textFieldStyle(
+                .roundedBorder)
+            Problem(text: accessIssue)
+            ActionButton(title: signingIn ? "Connecting…" : "Connect to live path") {
+              signingIn = true
+              Task {
+                defer { signingIn = false }
+                do {
+                  try await session.connectLearner(token: credential, pathID: pathID)
+                  credential = ""
+                  accessMenu = false
+                } catch { accessIssue = error.localizedDescription }
+              }
+            }.disabled(credential.isEmpty || signingIn)
           }.padding(Theme.inset)
+        }.onDisappear {
+          credential = ""
+          accessIssue = ""
+          pathID = ""
         }
       }
   }
@@ -149,7 +179,7 @@ struct CaseBriefSheet: View {
   var body: some View {
     FittedSheet {
       HStack {
-        Text("Case brief").font(.title2.bold())
+        Text("Case brief").font(Theme.sheetTitle)
         Spacer()
         SheetClose(action: close)
       }.padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 6)
@@ -341,7 +371,7 @@ struct BriefView: View {
             Spacer()
             SheetClose { permission = false }
           }
-          Text("Enable your microphone").font(.title.bold())
+          Text("Enable your microphone").font(Theme.sheetTitle)
           Text(
             "Use your voice to speak with the simulated patient. Your conversation is transcribed for feedback. You can mute at any time."
           ).foregroundStyle(Theme.secondary)

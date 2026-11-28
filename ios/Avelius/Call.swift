@@ -30,13 +30,14 @@ struct CallView: View {
         VStack(spacing: 12) {
           Text(encounter.step.patientName).font(.largeTitle.bold()).multilineTextAlignment(.center)
             .padding(.top, 18)
-          Text(encounter.isPreview ? "Sample call · microphone off" : "Simulated patient")
-            .foregroundStyle(Theme.secondary)
+          if !encounter.isPreview {
+            Text("Simulated patient").foregroundStyle(Theme.secondary)
+          }
           PatientOrb(
             output: encounter.isPreview ? sampleSpeech.output : voice.output,
             interrupted: !encounter.isPreview && voice.interrupted
           )
-          .padding(.top, 32).padding(.bottom, 38)
+          .padding(.top, 56).padding(.bottom, 68)
           if encounter.isPreview, let scenario = OfflinePreview.scenario(for: encounter.step) {
             let lines = scenario.turns
             let run = encounter.previewRun
@@ -118,14 +119,17 @@ struct CallView: View {
       } else {
         GlassControlGroup {
           HStack(spacing: 0) {
-            control("Microphone", micMuted ? "mic.slash.fill" : "mic.fill", selected: micMuted) {
+            control("Microphone", micMuted ? "mic.slash.fill" : "mic.fill", selected: !micMuted) {
               if encounter.isPreview {
                 sampleMuted.toggle()
               } else {
                 Task { await voice.toggleMute() }
               }
             }
-            control("Captions", "captions.bubble", selected: showCaptions) {
+            control(
+              "Captions", showCaptions ? "captions.bubble.fill" : "captions.bubble",
+              selected: showCaptions
+            ) {
               if encounter.isPreview { sampleCaptions.toggle() } else { captions.toggle() }
             }
             control("End call", "phone.down.fill", destructive: true) { ending = true }
@@ -171,7 +175,7 @@ struct CallView: View {
       .sheet(isPresented: $details) {
         FittedSheet {
           HStack {
-            Text("Call details").font(.title.bold())
+            Text("Call details").font(Theme.sheetTitle)
             Spacer()
             SheetClose { details = false }
           }.padding(.horizontal, Theme.inset).padding(.top, 20).padding(.bottom, 14)
@@ -220,17 +224,21 @@ struct CallView: View {
   ) -> some View {
     Button(action: action) {
       Image(systemName: icon).font(.title2).contentTransition(.symbolEffect(.replace))
+        .foregroundStyle(selected ? Theme.bg : Theme.text)
         .frame(width: 64, height: 64)
         .learnerGlass(
           in: Circle(),
           tint: destructive
-            ? .red.opacity(0.46) : selected ? Theme.color("primary").opacity(0.55) : nil,
+            ? .red.opacity(0.46) : selected ? Theme.mint.opacity(0.96) : nil,
           interactive: true
         )
+        .background(selected ? Theme.mint : .clear, in: Circle())
         .frame(maxWidth: .infinity)
-    }.buttonStyle(.plain).accessibilityLabel(title).accessibilityValue(
+    }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : []).accessibilityLabel(
+      title
+    ).accessibilityValue(
       destructive
-        ? "" : title == "Microphone" ? (selected ? "Muted" : "Unmuted") : selected ? "On" : "Off")
+        ? "" : title == "Microphone" ? (selected ? "Unmuted" : "Muted") : selected ? "On" : "Off")
   }
 }
 

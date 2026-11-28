@@ -46,6 +46,7 @@ struct Caption: Identifiable {
   var revision: Int
 }
 @MainActor final class Voice: ObservableObject {
+  private var relay: LiveMedia?
   private let client = ConversationClient()
   private let noise = LineNoise()
   private let meter = PatientAudioMeter()
@@ -113,7 +114,29 @@ struct Caption: Identifiable {
     started = previous?.started
     interruptedKeys = previous?.interruptedKeys ?? []
     let credential = try await api.fetch(
-      "attempts/" + attempt + "/join", JoinCredential.self, method: "POST", body: ["client": "ios"])
+      "attempts/" + attempt + "/join", JoinCredential.self, method: "POST",
+      body: api.access == nil ? ["client": "ios"] : nil)
+    if credential.transport == "avelius.media.v2" {
+      let media = LiveMedia(output: output)
+      relay = media
+      media.muted = muted
+      media.caption = { [weak self] id, speaker, text in
+        guard let self, self.accepting else { return }
+        if let i = self.captions.firstIndex(where: { $0.id == id }) {
+          self.captions[i].text = text
+        } else {
+          self.captions.append(
+            Caption(id: id, speaker: speaker, text: text, start: self.offset, revision: 1))
+        }
+      }
+      media.disconnected = { [weak self] in self?.lostConnection() }
+      try await media.connect(credential, attempt: attempt)
+      try Task.checkCancellation()
+      start = started ?? Date()
+      started = start
+      connected = true
+      return
+    }
     guard credential.transport == "webrtc", let token = credential.conversationToken else {
       throw ClientError(message: "This patient needs a live iPhone voice binding.")
     }
@@ -215,6 +238,11 @@ struct Caption: Identifiable {
   }
   func setNoise(_ enabled: Bool) { noise.setEnabled(enabled && connected && !interrupted) }
   func toggleMute() async {
+    if let relay {
+      muted.toggle()
+      relay.muted = muted
+      return
+    }
     do {
       try await client.setMicMuted(!muted)
       muted = client.isMicMuted
@@ -225,7 +253,7 @@ struct Caption: Identifiable {
     accepting = false
     output.reset()
     noise.setEnabled(false)
-    client.setAgentMuted(true)
+    if let relay { relay.silence() } else { client.setAgentMuted(true) }
     heartbeat?.cancel()
   }
   func drainEvents() async {
@@ -245,6 +273,11 @@ struct Caption: Identifiable {
   }
   func stop() async {
     silence()
+    if let relay {
+      await relay.stop()
+      connected = false
+      return
+    }
     async let drain: Void = drainEvents()
     try? await client.setMicMuted(true)
     await client.endConversation()

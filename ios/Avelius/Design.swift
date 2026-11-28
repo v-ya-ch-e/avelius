@@ -23,6 +23,7 @@ enum Theme {
   static let bg = color("background"), panel = color("panel"), surface = color("surface"),
     border = color("border"), text = color("text"), secondary = color("secondary"),
     muted = color("muted"), mint = color("accent"), danger = color("danger")
+  static let sheetTitle = Font.headline.weight(.semibold)
   static let radius = tokens.radius["panel"]!, inset = tokens.space["large"]!
 }
 struct Artwork: View {
@@ -65,7 +66,7 @@ private struct GlassSurface<S: Shape>: ViewModifier {
   @Environment(\.accessibilityReduceTransparency) private var opaque
   @ViewBuilder func body(content: Content) -> some View {
     if opaque {
-      content.background(Theme.surface, in: shape)
+      content.background(tint ?? Theme.surface, in: shape).background(Theme.surface, in: shape)
         .overlay { shape.strokeBorderFallback(tint ?? Theme.border) }
     } else if #available(iOS 26, *) {
       content.glassEffect(.regular.tint(tint).interactive(interactive), in: shape)

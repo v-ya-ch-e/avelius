@@ -1,6 +1,6 @@
 # Single-presenter live demo
 
-One educator uses the desktop workspace to prepare the path. One learner uses the native SwiftUI iPhone app. Both clients open directly against `https://doubleu.team/v1/` and omit access tokens for this demo. The active [learner prototype](https://www.figma.com/design/zoIt026PZw6BPAA2iw7O7y/Avelius?node-id=73-4) and [educator prototype](https://www.figma.com/design/zoIt026PZw6BPAA2iw7O7y/Avelius?node-id=113-4) define the current scope.
+One educator uses the desktop workspace to prepare the path. One learner uses the native SwiftUI iPhone app. Both clients connect to `https://doubleu.team/v2/` with separate educator and learner grants for the same path. The active [learner prototype](https://www.figma.com/design/zoIt026PZw6BPAA2iw7O7y/Avelius?node-id=73-4) and [educator prototype](https://www.figma.com/design/zoIt026PZw6BPAA2iw7O7y/Avelius?node-id=113-4) define the current scope.
 
 | Owner | Deliverable |
 | --- | --- |
