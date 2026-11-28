@@ -25,3 +25,23 @@ Use the provider's item, response and content index privately to cancel and trun
 ## Feasibility record
 
 The loopback probe in `tests/test_media_protocol.py` uses fictional data. The OpenAI documentation describes the GA Realtime endpoint, PCM format and interruption controls. Model entitlement, assigned voices, route changes, device playback, recovery, latency and remote closure require a bounded device run with an approved project and spend limit. The loopback probe produces no timing or clinical fidelity evidence.
+
+## Reconnection, observations and revision reads
+
+A lost device socket has a ten-second reconnect window while the API process retains the same live upstream. Join again to obtain a new one-use admission. The new socket receives the next epoch and microphone sequence starts from zero. A lost upstream, expired window or restarted relay settles as interrupted. Use End to finish with the available evidence. A fixture call can confirm disposal of the synthetic peer. A live socket close without independent remote confirmation leaves remote closure unconfirmed.
+
+`POST /v2/attempts/{id}/events` accepts the owning user's bearer and a single playout observation. Use the active epoch and a fresh UUID for each deliberate observation. A matching accepted retry returns 200 with `{"accepted":true}`. Reusing the ID for another payload, a stale epoch or loss of ownership of the original live relay yields 409. An unknown item or offset past transmitted audio yields 422. The HTTP and WebSocket inputs feed the same playout check.
+
+```json
+{"event_id":"7b580951-0b10-43e7-a4e4-3c694f906208","epoch":1,"type":"cutoff","turn_id":"b50b0fe5-aac2-4b48-a8ad-51855ad9b276","samples":240}
+```
+
+`GET /v2/attempts/{id}/transcript?revision=3` returns the attempt UUID, selected revision and ordered turns. Omit the revision to select the current snapshot. Revision zero has an empty turn list. Inaccessible attempts return 404, and an unavailable revision returns 409 with the current revision. Learners can read their own attempts. Scoped educators can inspect the same snapshot. The transcript contains only assessable words. An example interrupted turn follows.
+
+```json
+{"id":"b50b0fe5-aac2-4b48-a8ad-51855ad9b276","speaker":"patient","start_ms":1900,"end_ms":null,"text":"","delivery":"partial","finality":"final","interrupted":true,"verified_prefix_chars":0}
+```
+
+Encounters fences source revisions and persists a new immutable snapshot when evidence changes. Item, response, epoch, generated-completion and transmitted/played sample counts remain in private storage. Trusted transcription corrections keep the learner turn ID. Exact authored fact wording and two labelled Mara paraphrases support private disclosure observations. A matched phrase can indicate that the patient spoke the fact. Other wording can require educator inspection. The deterministic fixture cannot establish live adherence to disclosure rules.
+
+Local fixture mode uses a fixed scripted exchange for each microphone frame and silent PCM output. Scripted fixtures exercise the normal admission, processing and evidence paths. Replay restores earlier heard turns and waits for the learner's next input.
