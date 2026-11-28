@@ -21,19 +21,21 @@ if [[ -z ${FRONTEND_IMAGE:-} ]]; then
   export FRONTEND_IMAGE="$project-frontend"
   docker build -t "$FRONTEND_IMAGE" frontend-case-studio
 fi
-build=(postgres)
+build=()
+if [[ -z ${STUDIO_POSTGRES_IMAGE:-} ]]; then build+=(postgres); fi
 if [[ -z ${CASES_IMAGE:-} ]]; then build+=(cases); fi
 if [[ -z ${ENCOUNTERS_IMAGE:-} ]]; then build+=(encounters); fi
-"${compose[@]}" build "${build[@]}"
-"${compose[@]}" up -d --wait --wait-timeout 90 postgres frontend
+if (( ${#build[@]} )); then "${compose[@]}" build "${build[@]}"; fi
+"${compose[@]}" up -d --no-build --wait --wait-timeout 90 postgres frontend
 
 # Install only the disposable *public* CA in the fixture clients. The issuing
 # key remains in this project's Caddy data volume.
+copied=false
 for _ in {1..20}; do
-  if "${compose[@]}" cp frontend:/data/caddy/pki/authorities/local/root.crt "$STUDIO_CA_FILE" 2>/dev/null; then break; fi
+  if "${compose[@]}" cp frontend:/data/caddy/pki/authorities/local/root.crt "$STUDIO_CA_FILE" 2>/dev/null; then copied=true; break; fi
   sleep 1
 done
-[[ -s "$STUDIO_CA_FILE" ]]
+[[ $copied == true && -s "$STUDIO_CA_FILE" ]]
 for service in cases encounters; do
   "${compose[@]}" run --rm --no-deps "$service" alembic upgrade head
 done

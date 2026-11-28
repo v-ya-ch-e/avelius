@@ -26,4 +26,10 @@ deploy/studio-routing.sh studio-local
 
 Open `https://studio.localhost:58443` with the disposable CA at `/tmp/studio-local-studio-ca.crt` trusted in the test browser. Use scoped short-lived credentials from the [fixture issuer](../backend/tools/README.md). The same public CA verifies private Cases resolution through port 8443. The routing check covers the exported pages, a navigation file and hashed chunk, missing resources, legacy cache clearing, v1/v2 scoped API reads, the private resolver, and worker heartbeat. To discard this project's fixture data, run `deploy/studio-stack.sh studio-local down`.
 
-[studio.fixture.env](studio.fixture.env) supplies disposable interpolation values for `docker compose --env-file deploy/studio.fixture.env -f deploy/compose.yaml config --quiet`. The backend-first release continues to use [its existing manifest](api.compose.yaml) while the complete Studio release gate is qualified.
+[studio.fixture.env](studio.fixture.env) supplies disposable interpolation values for `docker compose --env-file deploy/studio.fixture.env -f deploy/compose.yaml config --quiet`. [The API-only manifest](api.compose.yaml) remains available for an earlier serving release and rollback.
+
+## Release qualification
+
+`studio-candidate-smoke.sh` runs the production candidate at a local TLS origin using private fixture data. It expects tested `CASES_IMAGE`, `ENCOUNTERS_IMAGE` and `FRONTEND_IMAGE` plus the verification-only `STUDIO_SMOKE_IMAGE` (built with `studio-smoke.Dockerfile` against the frontend package) and `STUDIO_POSTGRES_IMAGE` (built from `backend/postgres`). The CI runner and EC2 fixture use Linux host networking for the browser container to reach the disposable loopback port. Worker, relay and assessor use deterministic local fixtures. This job's browser entry point is `playwright.service.config.ts`.
+
+With the same image variables set, run `deploy/test-studio-rollback.sh` from the root to exercise a failed migration and a failed post-start smoke in a separate Compose project. The test checks the original release pointer, TLS service and worker readiness after restoring each predecessor format. `ROLLBACK_PORT` defaults to 58444. [Production release inputs and activation](../docs/backend-release.md)

@@ -1,4 +1,4 @@
-"""Select CI jobs and identify changes that supersede a pending backend release."""
+"""Select component verification and identify production inputs that supersede a release."""
 
 import argparse
 import os
@@ -7,13 +7,24 @@ from pathlib import Path
 
 
 def release_input(path):
-    if path.startswith(("backend/cases/tests/", "backend/encounters/tests/")):
+    if path.startswith(("backend/cases/tests/", "backend/encounters/tests/", "frontend-case-studio/tests/")):
         return False
+    if ".test." in Path(path).name:
+        return False
+    if path.startswith("frontend-case-studio/"):
+        source = path.removeprefix("frontend-case-studio/")
+        return source.startswith(("src/", "public/")) or source in {
+            "package.json", "package-lock.json", ".npmrc", "tsconfig.json", "next.config.ts",
+            "postcss.config.mjs", "Dockerfile", ".dockerignore",
+        }
     return path.startswith(("backend/cases/", "backend/encounters/", "backend/contracts/")) or path in {
         "backend/.dockerignore",
+        "deploy/Caddyfile",
+        "deploy/compose.yaml",
         "deploy/api.Caddyfile",
         "deploy/api.compose.yaml",
         "deploy/activate-api.sh",
+        "deploy/release-runtime.sh",
     }
 
 
@@ -21,16 +32,21 @@ def scope(paths, manual=False):
     paths = [path for path in paths if not path.lower().endswith(".md")]
     workflow = manual or any(path in {".github/workflows/ci.yml", ".github/ci_scope.py"} for path in paths)
     release = manual or any(map(release_input, paths))
+    studio_present = Path("frontend-case-studio").is_dir()
+    studio_stack = any(path.startswith(("deploy/studio-", "deploy/studio.")) for path in paths)
+    candidate = studio_present and (workflow or release or studio_stack or any(
+        path.startswith("frontend-case-studio/tests/service/") or path == "frontend-case-studio/playwright.service.config.ts"
+        for path in paths
+    ))
     shared_client = workflow or any(path.startswith(("backend/contracts/", "design/")) for path in paths)
     database_setup = any(path in {"deploy/initialize_database.py", "deploy/test_database_roles.py"} for path in paths)
     return {
-        "test": workflow or release or database_setup or any(path.startswith("backend/") for path in paths),
-        "infrastructure": workflow or release or any(path.startswith("deploy/") for path in paths),
-        "studio": any(path.startswith(("frontend/", "frontend-case-studio/")) or path in {
-            "deploy/Caddyfile", "deploy/compose.yaml", "deploy/studio.dev.compose.yaml",
-            "deploy/studio-stack.sh", "deploy/studio-routing.sh", "deploy/studio.fixture.env",
-        } for path in paths) or (shared_client and (Path("frontend").is_dir() or Path("frontend-case-studio").is_dir())),
-        "iphone": any(path.startswith("ios/") for path in paths) or (shared_client and Path("ios").is_dir()),
+        "test": workflow or candidate or release or database_setup or any(path.startswith("backend/") for path in paths),
+        "infrastructure": workflow or candidate or release or any(path.startswith("deploy/") for path in paths),
+        "studio": candidate or any(path.startswith(("frontend/", "frontend-case-studio/")) for path in paths)
+                 or (shared_client and (studio_present or Path("frontend").is_dir())),
+        "iphone": any(path.startswith("ios/") for path in paths) or ((shared_client or candidate) and Path("ios").is_dir()),
+        "candidate": candidate,
         "release": release,
     }
 

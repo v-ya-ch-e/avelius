@@ -7,6 +7,7 @@ x-private-cases: &ca-trust
     bind: {create_host_path: false}
 services:
   postgres:
+    image: ${STUDIO_POSTGRES_IMAGE:-${COMPOSE_PROJECT_NAME}-postgres}
     ports: !reset []
   cases:
     image: ${CASES_IMAGE:-${COMPOSE_PROJECT_NAME}-cases}
