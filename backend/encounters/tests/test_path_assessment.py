@@ -17,6 +17,7 @@ def fixture_mode(monkeypatch):
 
 def sample(step, dialogue):
     turns = [{"id": str(uuid4()), "start_ms": i * 100, "text": text, "speaker": speaker,
+              "finality": "final", "verified_prefix_chars": len(text),
               "delivery": "played" if speaker == "patient" else "captured"}
              for i, (speaker, text) in enumerate(dialogue)]
     spec = example_v2("draft")["steps"][step]
