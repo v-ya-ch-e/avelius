@@ -236,7 +236,7 @@ def test_seed_access_projection_failures_and_durability(stack):
                          "-n", "encounters", "--data-only")
     if discarded in dump or secret["conversation_token"] in dump:
         pytest.fail("Raw provider data or usable join credential persisted in the database", pytrace=False)
-    stack.compose("up", "-d", "--wait", "--no-build", "--force-recreate", "cases", "encounters", "worker")
+    stack.up_ready("cases", "encounters", "worker", options=("--force-recreate",))
     assert stack.studio()["draft_revision"] == saved["draft_revision"]
     assert stack.detail(a)["attempt"]["version_id"] == version
     stack.compose("stop", "cases")
@@ -249,7 +249,7 @@ def test_seed_access_projection_failures_and_durability(stack):
         # The pinned conversation continues during a Cases outage.
         assert hidden not in stack.speak(cid, "q2", "How has work been?")
     finally:
-        stack.compose("up", "-d", "--wait", "--no-build", "cases")
+        stack.up_ready("cases")
     # This documented request is run verbatim against the actual End route.
     end_example = documented_example("smoke.md", "reason")
     terminal = stack.e("POST", detail + "/end", auth=stack.learner, json=end_example).json()

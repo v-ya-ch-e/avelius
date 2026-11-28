@@ -1,0 +1,253 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Avelius private release storage, managed host and isolated PostgreSQL database.
+Parameters:
+  ProvisionDatabase:
+    Type: String
+    AllowedValues: ['true', 'false']
+    Default: 'true'
+    Description: Initially stage the host before provisioning the database on the first update
+  PostgresVersion:
+    Type: String
+    AllowedPattern: '17[.][0-9]+'
+    Description: Available RDS PostgreSQL 17 minor for db.t4g.micro in this region
+  HostImage:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64
+Conditions:
+  WithDatabase: !Equals [!Ref ProvisionDatabase, 'true']
+Resources:
+  CasesImages:
+    Type: AWS::ECR::Repository
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      RepositoryName: avelius/cases
+      ImageTagMutability: IMMUTABLE
+      ImageScanningConfiguration: {ScanOnPush: true}
+  EncountersImages:
+    Type: AWS::ECR::Repository
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      RepositoryName: avelius/encounters
+      ImageTagMutability: IMMUTABLE
+      ImageScanningConfiguration: {ScanOnPush: true}
+  FrontendImages:
+    Type: AWS::ECR::Repository
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      RepositoryName: avelius/frontend
+      ImageTagMutability: IMMUTABLE
+      ImageScanningConfiguration: {ScanOnPush: true}
+  Releases:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Sub 'avelius-releases-${AWS::AccountId}-${AWS::Region}'
+      OwnershipControls:
+        Rules: [{ObjectOwnership: BucketOwnerEnforced}]
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        IgnorePublicAcls: true
+        BlockPublicPolicy: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: {SSEAlgorithm: AES256}
+      VersioningConfiguration: {Status: Enabled}
+      LifecycleConfiguration:
+        Rules:
+          - Id: ExpireRuntimeTransfers
+            Status: Enabled
+            Prefix: transfers/
+            ExpirationInDays: 1
+            NoncurrentVersionExpiration: {NoncurrentDays: 1}
+          - Id: CleanTransferMarkers
+            Status: Enabled
+            Prefix: transfers/
+            ExpiredObjectDeleteMarker: true
+  RequireTLS:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref Releases
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Deny
+            Principal: '*'
+            Action: 's3:*'
+            Resource: [!GetAtt Releases.Arn, !Sub '${Releases.Arn}/*']
+            Condition:
+              Bool: {'aws:SecureTransport': 'false'}
+  Network:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.84.0.0/20
+      EnableDnsHostnames: true
+      EnableDnsSupport: true
+      Tags: [{Key: Project, Value: Avelius}]
+  Gateway:
+    Type: AWS::EC2::InternetGateway
+    Properties: {Tags: [{Key: Project, Value: Avelius}]}
+  AttachGateway:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties: {VpcId: !Ref Network, InternetGatewayId: !Ref Gateway}
+  PublicSubnet:
+    Type: AWS::EC2::Subnet
+    Properties:
+      AvailabilityZone: !Select [0, !GetAZs '']
+      CidrBlock: 10.84.0.0/24
+      VpcId: !Ref Network
+      Tags: [{Key: Project, Value: Avelius}]
+  DbSubnetA:
+    Type: AWS::EC2::Subnet
+    Properties:
+      AvailabilityZone: !Select [0, !GetAZs '']
+      CidrBlock: 10.84.1.0/24
+      VpcId: !Ref Network
+      Tags: [{Key: Project, Value: Avelius}]
+  DbSubnetB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      AvailabilityZone: !Select [1, !GetAZs '']
+      CidrBlock: 10.84.2.0/24
+      VpcId: !Ref Network
+      Tags: [{Key: Project, Value: Avelius}]
+  PublicRoutes:
+    Type: AWS::EC2::RouteTable
+    Properties: {VpcId: !Ref Network, Tags: [{Key: Project, Value: Avelius}]}
+  InternetRoute:
+    Type: AWS::EC2::Route
+    DependsOn: AttachGateway
+    Properties:
+      RouteTableId: !Ref PublicRoutes
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref Gateway
+  PublicRouting:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: {SubnetId: !Ref PublicSubnet, RouteTableId: !Ref PublicRoutes}
+  HostSecurity:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Avelius HTTPS and certificate issuance
+      VpcId: !Ref Network
+      SecurityGroupIngress:
+        - {IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 0.0.0.0/0}
+        - {IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0}
+      Tags: [{Key: Project, Value: Avelius}]
+  DbSecurity:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: PostgreSQL from the Avelius host
+      VpcId: !Ref Network
+      SecurityGroupIngress:
+        - {IpProtocol: tcp, FromPort: 5432, ToPort: 5432, SourceSecurityGroupId: !Ref HostSecurity}
+      Tags: [{Key: Project, Value: Avelius}]
+  DatabaseSubnets:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties:
+      DBSubnetGroupName: avelius-production
+      DBSubnetGroupDescription: Isolated subnets in two zones
+      SubnetIds: [!Ref DbSubnetA, !Ref DbSubnetB]
+  DatabaseParameters:
+    Type: AWS::RDS::DBParameterGroup
+    Properties:
+      DBParameterGroupName: avelius-postgres17
+      Description: Enforce TLS and keep query data out of routine logs
+      Family: postgres17
+      Parameters:
+        rds.force_ssl: '1'
+        log_min_error_statement: panic
+        log_error_verbosity: terse
+        log_parameter_max_length_on_error: '0'
+  Database:
+    Condition: WithDatabase
+    Type: AWS::RDS::DBInstance
+    DeletionPolicy: Snapshot
+    UpdateReplacePolicy: Snapshot
+    Properties:
+      DBInstanceIdentifier: avelius-production
+      DBName: avelius
+      Engine: postgres
+      EngineVersion: !Ref PostgresVersion
+      DBInstanceClass: db.t4g.micro
+      AllocatedStorage: '20'
+      StorageType: gp3
+      StorageEncrypted: true
+      PubliclyAccessible: false
+      MultiAZ: false
+      BackupRetentionPeriod: 7
+      CopyTagsToSnapshot: true
+      DeletionProtection: true
+      MasterUsername: avelius_admin
+      ManageMasterUserPassword: true
+      DBSubnetGroupName: !Ref DatabaseSubnets
+      DBParameterGroupName: !Ref DatabaseParameters
+      VPCSecurityGroups: [!Ref DbSecurity]
+  HostTemplate:
+    Type: AWS::EC2::LaunchTemplate
+    Properties:
+      LaunchTemplateName: avelius-production
+      TagSpecifications:
+        - ResourceType: launch-template
+          Tags: [{Key: Project, Value: Avelius}]
+      LaunchTemplateData:
+        InstanceType: t3.medium
+        ImageId: !Ref HostImage
+        MetadataOptions: {HttpTokens: required, HttpEndpoint: enabled, HttpPutResponseHopLimit: 1}
+        IamInstanceProfile: {Name: AveliusProductionHost}
+        CreditSpecification: {CpuCredits: standard}
+        BlockDeviceMappings:
+          - DeviceName: /dev/xvda
+            Ebs: {Encrypted: true, VolumeType: gp3, VolumeSize: 32, DeleteOnTermination: true}
+        TagSpecifications:
+          - ResourceType: network-interface
+            Tags: [{Key: Project, Value: Avelius}]
+          - ResourceType: volume
+            Tags: [{Key: Project, Value: Avelius}]
+        UserData:
+          Fn::Base64: |
+            #!/bin/bash
+            set -eu -o pipefail
+            for attempt in $(seq 1 30); do
+              dnf install -y docker ca-certificates && break
+              sleep 10
+            done
+            install -d /usr/local/lib/docker/cli-plugins
+            plugin=/usr/local/lib/docker/cli-plugins/docker-compose
+            curl -fsSL --retry 10 --retry-all-errors -o "$plugin" https://github.com/docker/compose/releases/download/v2.39.4/docker-compose-linux-x86_64
+            echo "7af95166a730b87e172d4fc9aefea8725d3c6c7327d59149267b452114ddb7d4  $plugin" | sha256sum -c -
+            chmod 0755 "$plugin"
+            systemctl enable --now docker amazon-ssm-agent
+            docker compose version
+            install -d -m 0755 /opt/avelius/trust
+            curl -fsSL --retry 5 -o /opt/avelius/trust/rds.pem https://truststore.pki.rds.amazonaws.com/eu-central-1/eu-central-1-bundle.pem
+            id avelius-deploy >/dev/null 2>&1 || useradd --system --create-home avelius-deploy
+            install -d -m 0700 -o avelius-deploy -g avelius-deploy /opt/avelius/releases /opt/avelius/certificates
+  Host:
+    Type: AWS::EC2::Instance
+    DependsOn: [InternetRoute, PublicRouting]
+    Properties:
+      LaunchTemplate:
+        LaunchTemplateId: !Ref HostTemplate
+        Version: !GetAtt HostTemplate.LatestVersionNumber
+      SubnetId: !Ref PublicSubnet
+      SecurityGroupIds: [!Ref HostSecurity]
+      Tags: [{Key: Project, Value: Avelius}, {Key: Name, Value: avelius-production}]
+  IngressIP:
+    Type: AWS::EC2::EIP
+    DependsOn: AttachGateway
+    Properties:
+      Domain: vpc
+      InstanceId: !Ref Host
+      Tags: [{Key: Project, Value: Avelius}]
+Outputs:
+  PublicIPv4: {Value: !Ref IngressIP}
+  InstanceId: {Value: !Ref Host}
+  DatabaseEndpoint: {Condition: WithDatabase, Value: !GetAtt Database.Endpoint.Address}
+  ReleaseBucket: {Value: !Ref Releases}
+  CasesRepository: {Value: !GetAtt CasesImages.RepositoryUri}
+  EncountersRepository: {Value: !GetAtt EncountersImages.RepositoryUri}
+  FrontendRepository: {Value: !GetAtt FrontendImages.RepositoryUri}

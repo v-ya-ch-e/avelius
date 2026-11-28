@@ -1,0 +1,92 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: GitHub production environment access for the main-branch backend release
+Parameters:
+  InstanceId: {Type: AWS::EC2::Instance::Id}
+  ReleaseBucket: {Type: String, AllowedPattern: '[a-z0-9.-]+'}
+  Subject: {Type: String, AllowedPattern: 'repo:[^*?]+:environment:production'}
+  CreateProvider: {Type: String, AllowedValues: ['true', 'false']}
+Conditions:
+  NeedsProvider: !Equals [!Ref CreateProvider, 'true']
+Resources:
+  GitHubProvider:
+    Condition: NeedsProvider
+    Type: AWS::IAM::OIDCProvider
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList: [sts.amazonaws.com]
+  Activate:
+    Type: AWS::SSM::Document
+    Properties:
+      Name: AveliusActivateBackend
+      DocumentType: Command
+      UpdateMethod: NewVersion
+      Content:
+        schemaVersion: '2.2'
+        description: Install a backend release published by the protected GitHub environment
+        parameters:
+          release:
+            type: String
+            allowedPattern: '^[a-f0-9]{40}/[0-9]+-[0-9]+$'
+        mainSteps:
+          - action: aws:runShellScript
+            name: activate
+            inputs:
+              timeoutSeconds: '900'
+              runCommand:
+                - !Sub |
+                    set -eu
+                    umask 077
+                    export AWS_REGION=${AWS::Region}
+                    export RELEASE_BUCKET=${ReleaseBucket}
+                    release='{{ release }}'
+                    file=$(mktemp /run/avelius-activate.XXXXXX)
+                    trap 'rm -f "$file"' EXIT
+                    aws s3 cp "s3://$RELEASE_BUCKET/releases/backend/$release/activate-api.sh" "$file" --only-show-errors
+                    bash "$file" "$release"
+  ReleaseRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: AveliusGitHubBackendRelease
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !If [NeedsProvider, !Ref GitHubProvider, !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com']
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:sub: !Ref Subject
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+      Policies:
+        - PolicyName: PublishAndActivateBackend
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: ecr:GetAuthorizationToken
+                Resource: '*'
+              - Effect: Allow
+                Action: [ecr:BatchCheckLayerAvailability, ecr:InitiateLayerUpload, ecr:UploadLayerPart, ecr:CompleteLayerUpload, ecr:PutImage, ecr:DescribeImages, ecr:BatchGetImage]
+                Resource:
+                  - !Sub 'arn:${AWS::Partition}:ecr:${AWS::Region}:${AWS::AccountId}:repository/avelius/cases'
+                  - !Sub 'arn:${AWS::Partition}:ecr:${AWS::Region}:${AWS::AccountId}:repository/avelius/encounters'
+              - Effect: Allow
+                Action: s3:PutObject
+                Resource:
+                  - !Sub 'arn:${AWS::Partition}:s3:::${ReleaseBucket}/releases/backend/*'
+                  - !Sub 'arn:${AWS::Partition}:s3:::${ReleaseBucket}/transfers/backend/*'
+              - Effect: Allow
+                Action: s3:DeleteObjectVersion
+                Resource: !Sub 'arn:${AWS::Partition}:s3:::${ReleaseBucket}/transfers/backend/*'
+              - Effect: Allow
+                Action: ssm:SendCommand
+                Resource:
+                  - !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:document/${Activate}'
+                  - !Sub 'arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/${InstanceId}'
+              - Effect: Allow
+                Action: ssm:GetCommandInvocation
+                Resource: '*'
+                Condition: {StringEquals: {'aws:RequestedRegion': !Ref 'AWS::Region'}}
+Outputs:
+  RoleArn: {Value: !GetAtt ReleaseRole.Arn}

@@ -1,6 +1,6 @@
 # What I need from you to set up AWS
 
-You can set up temporary CLI access now. Provisioning the application also requires a production template, a CloudFormation execution role and the agreed cost estimate. [Implementation plan](../plans_and_specs/DEPLOYMENT_PLAN.md)
+You can set up temporary CLI access now. The [first provisioning runbook](first-provisioning.md) deploys the production infrastructure and its execution role after the region and spending range are agreed. [Implementation plan](../plans_and_specs/DEPLOYMENT_PLAN.md)
 
 1. **Choose the destination.** Share the AWS account ID, region, public hostname, monthly spending range and alert contact. Mention any existing VPC or DNS zone to reuse and any required retention period. I can propose sizes and show you estimated charges before provisioning.
 2. **Sign in from the terminal that will run the commands.** For a personal account, use your existing AWS Console sign-in with AWS CLI v2.32.0 or later. If the SSO wizard is asking for a start URL, press Ctrl+C. Check the CLI version, then start a browser login. Choose the profile's default AWS region if prompted. [AWS CLI browser login](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sign-in.html)
@@ -58,4 +58,4 @@ I can then create and verify the network, EC2 host, RDS database, IAM roles, ECR
    aws logout --profile avelius-bootstrap
    ```
 
-   The ARN should contain `assumed-role/AveliusBootstrap/` and the stack should report `CREATE_COMPLETE` or `UPDATE_COMPLETE`. Sign back in with `aws login --profile avelius-operator` when the operator's session expires. Production change sets use the separate `AveliusCloudFormationExecution` service role once it is provisioned with the permissions required by the actual infrastructure template.
+   The ARN should contain `assumed-role/AveliusBootstrap/` and the stack should report `CREATE_COMPLETE` or `UPDATE_COMPLETE`. Sign back in with `aws login --profile avelius-operator` when the operator's session expires. Production change sets use the separate `AveliusCloudFormationExecution` service role from [production-access.yaml](../deploy/production-access.yaml).
