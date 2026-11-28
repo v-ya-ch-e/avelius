@@ -116,3 +116,111 @@ test("two isolated educators compare a stale edit, reapply and save against the 
     await Promise.all(contexts.map((c) => c.close()))
   }
 })
+
+test("a failed write retains input and recovers from offline, retry limits, field errors and temporary service loss", async ({
+  page,
+}) => {
+  const f = studioFixture()
+  await f.install(page)
+  await page.goto("/")
+  await signIn(page)
+  await page.getByRole("button", { name: "Edit step", exact: true }).click()
+  const title = page.getByLabel("Case title")
+  await title.fill("Recoverable draft")
+  let status = 0
+  const draft = /\/v2\/studio\/paths\/[^/]+\/draft$/
+  await page.route(draft, async (route) => {
+    if (route.request().method() !== "PUT" || status === 200) return route.fallback()
+    if (status === 0) return route.abort("internetdisconnected")
+    return route.fulfill({
+      status,
+      headers: { "Retry-After": "1" },
+      json: {
+        error: {
+          code: "fixture_failure",
+          fields:
+            status === 422
+              ? [{ path: "/draft/steps/0/title", code: "invalid", message: "Check this title." }]
+              : [],
+        },
+      },
+    })
+  })
+  const save = page.getByRole("button", { name: "Save step" })
+  await save.click()
+  await expect(page.getByText(/connection was interrupted/i)).toBeVisible()
+  for (const [failure, message] of [
+    [503, /service is unavailable/i],
+    [422, /check the indicated fields/i],
+    [429, /service is busy/i],
+  ] as const) {
+    status = failure
+    await save.click()
+    await expect(page.getByText(message)).toBeVisible()
+    await expect(title).toHaveValue("Recoverable draft")
+    if (failure === 422) {
+      await page.getByRole("button", { name: /Check this title/ }).click()
+      await expect(title).toBeFocused()
+    }
+  }
+  status = 200
+  await expect(async () => {
+    await save.click({ timeout: 2000 })
+    await expect(page.getByText("Lesson saved.")).toBeVisible({ timeout: 700 })
+  }).toPass({ timeout: 6500 })
+  expect(f.paths.get(saved.path_id)?.draft_revision).toBe(saved.draft_revision + 1)
+})
+
+test("an old tab can finish an open edit before reloading missing build assets", async ({ page }) => {
+  const f = studioFixture()
+  await f.install(page)
+  await page.goto("/")
+  await signIn(page)
+  await page.getByRole("button", { name: "Edit step", exact: true }).click()
+  await page.getByLabel("Case title").fill("Prepared in an older tab")
+  await page.evaluate(() => {
+    const old = document.createElement("script")
+    old.src = "/_next/static/chunks/no-longer-served.js"
+    document.head.appendChild(old)
+  })
+  const reload = page.locator("button").filter({ hasText: "Reload Studio" })
+  await expect(reload).toBeDisabled()
+  await expect(page.getByLabel("Case title")).toHaveValue("Prepared in an older tab")
+  await page.getByRole("button", { name: "Save step" }).click()
+  await expect(reload).toBeEnabled()
+  await reload.click()
+  await expect(page.getByLabel("Educator credential")).toBeVisible()
+  expect(f.paths.get(saved.path_id)?.draft.steps[0].title).toBe("Prepared in an older tab")
+})
+
+test("a revoked draft is removed from the screen during a pending save", async ({ page }) => {
+  const f = studioFixture()
+  await f.install(page)
+  await page.goto("/")
+  await signIn(page)
+  await page.getByRole("button", { name: "Edit step", exact: true }).click()
+  await page.getByLabel("Case title").fill("No longer authorized")
+  await page.route(/\/paths\/[^/]+\/draft$/, (route) =>
+    route.fulfill({ status: 404, json: { error: { code: "not_found", fields: [] } } }),
+  )
+  await page.getByRole("button", { name: "Save step" }).click()
+  await expect(page.getByRole("link", { name: "Return to learning paths" })).toBeVisible()
+  await expect(page.getByLabel("Case title")).toHaveCount(0)
+  await expect(page.getByRole("heading", { name: saved.draft.title })).toHaveCount(0)
+})
+test("empty discovery and unavailable discovery produce distinct workspace states", async ({ page }) => {
+  let available = false
+  await page.route("**/v2/studio/paths", (route) =>
+    available
+      ? route.fulfill({
+          json: { educator_id: "empty", display_name: "Alex Morgan", current_path_id: null, paths: [] },
+        })
+      : route.fulfill({ status: 503, json: { error: { code: "unavailable", fields: [] } } }),
+  )
+  await page.goto("/")
+  await signIn(page)
+  await expect(page.getByText("The service is unavailable. Try again shortly.")).toBeVisible()
+  available = true
+  await signIn(page)
+  await expect(page.getByText("No learning paths are assigned to this workspace.")).toBeVisible()
+})

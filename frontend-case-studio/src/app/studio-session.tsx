@@ -1,6 +1,7 @@
 "use client"
 
 import Image from "next/image"
+import { usePathname } from "next/navigation"
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -25,6 +26,8 @@ export function useStudio() {
   return context
 }
 export function StudioSession({ children }: { children: ReactNode }) {
+  const pathname = usePathname()
+  const [accessGeneration, setAccessGeneration] = useState(0)
   const [session, setSession] = useState<Identity | null>(null)
   const [pending, remember] = useState<Pending | null>(null)
   const [error, setError] = useState("")
@@ -80,6 +83,24 @@ export function StudioSession({ children }: { children: ReactNode }) {
     setBusy(true)
     try {
       const next = await openStudio(credential, {
+        onObjectLost: ({ kind, id }) => {
+          if (request !== generation.current) return
+          remember(null)
+          if (kind === "path")
+            setSession(
+              (active) =>
+                active && {
+                  ...active,
+                  workspace: {
+                    ...active.workspace,
+                    current_path_id:
+                      active.workspace.current_path_id === id ? null : active.workspace.current_path_id,
+                    paths: active.workspace.paths.filter((row) => row.path_id !== id),
+                  },
+                },
+            )
+          setAccessGeneration((n) => n + 1)
+        },
         onAccessLost: (status) => {
           if (request !== generation.current) return
           setSession(null)
@@ -107,6 +128,11 @@ export function StudioSession({ children }: { children: ReactNode }) {
       if (request === generation.current) setBusy(false)
     }
   }
+  if (
+    pathname &&
+    !["/", "/paths", "/builder", "/characters", "/attempts"].includes(pathname.replace(/\/$/, "") || "/")
+  )
+    return children
   return (
     <>
       {staleAssets && (
@@ -122,7 +148,9 @@ export function StudioSession({ children }: { children: ReactNode }) {
         </div>
       )}
       {session ? (
-        <Context.Provider value={{ ...session, signOut, pending, remember }}>{children}</Context.Provider>
+        <Context.Provider key={accessGeneration} value={{ ...session, signOut, pending, remember }}>
+          {children}
+        </Context.Provider>
       ) : (
         <div className="min-h-dvh bg-background">
           <header className="flex h-16 items-center gap-6 border-b bg-card px-6">

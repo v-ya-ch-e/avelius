@@ -23,3 +23,15 @@ npm run dev
 ```
 
 Run `npm run lint`, `npm run typecheck`, `npm run test:unit` and `npm run build` in that directory. Install Chromium with `npx playwright install chromium --only-shell`, then run `npm run test:e2e` against the exported site.
+
+For service-backed Studio verification, start a disposable local stack with `deploy/studio-stack.sh studio-local`. Open `https://studio.localhost:58443` with the fixture CA reported by the script. Issue a short-lived test credential with the local fixture issuer from the Encounters project.
+
+```sh
+cd backend/encounters
+uv run --frozen python ../tools/demo_token.py --fixture --role educator --subject educator-local \
+  --path 00000000-0000-0000-0000-0000000003e8 \
+  --character 00000000-0000-0000-0000-0000000003f3 \
+  --character 00000000-0000-0000-0000-0000000003f4
+```
+
+The [service browser suite](frontend-case-studio/tests/service/README.md) exercises publication, synthetic calls and evidence through Caddy. Stop and remove this disposable project with `deploy/studio-stack.sh studio-local down`.
