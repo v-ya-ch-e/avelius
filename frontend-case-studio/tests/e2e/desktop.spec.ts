@@ -1,0 +1,105 @@
+import { expect, test, type Page, type TestInfo } from "@playwright/test"
+import { studioFixture, signIn } from "./fixture"
+import { saved } from "../fixtures/studio"
+
+async function frame(page: Page, info: TestInfo, name: string) {
+  await page.evaluate(() => document.fonts.ready)
+  await page.screenshot({ path: info.outputPath(name + ".png"), animations: "disabled" })
+  expect(await page.locator("html").evaluate((el) => el.scrollWidth <= window.innerWidth)).toBeTruthy()
+}
+test("eight desktop views, keyboard dismissal, dirty settings and large-text controls", async ({
+  page,
+}, info) => {
+  const f = studioFixture()
+  await f.install(page)
+  await page.setViewportSize({ width: 1440, height: 960 })
+  await page.emulateMedia({ reducedMotion: "reduce" })
+  await page.goto("/paths/")
+  await signIn(page)
+  await expect(page.getByRole("link", { name: saved.draft.title })).toBeVisible()
+  await frame(page, info, "learning-paths")
+  await page.getByRole("link", { name: saved.draft.title }).click()
+  const edit = page.getByRole("button", { name: "Edit step", exact: true })
+  await expect(edit).toBeVisible()
+  await frame(page, info, "path-builder")
+  await edit.focus()
+  await page.keyboard.press("Enter")
+  await expect(page.getByLabel("Case title")).toBeVisible()
+  await frame(page, info, "edit-practice")
+  await page.keyboard.press("Escape")
+  await expect(edit).toBeFocused()
+  await page.getByRole("button", { name: /Final patient call/ }).click()
+  const exam = page.getByRole("button", { name: "Edit exam", exact: true })
+  await exam.focus()
+  await page.keyboard.press("Enter")
+  await expect(page.getByLabel("Case title")).toBeVisible()
+  await frame(page, info, "edit-exam")
+  await page.keyboard.press("Escape")
+  await expect(exam).toBeFocused()
+  const preview = page.getByRole("button", { name: "Learner preview" })
+  await preview.focus()
+  await page.keyboard.press("Enter")
+  await expect(page.getByRole("heading", { name: "Exam call" })).toBeVisible()
+  await frame(page, info, "learner-preview")
+  await page.keyboard.press("Escape")
+  await expect(preview).toBeFocused()
+  await page.getByRole("button", { name: "Publish path", exact: true }).click()
+  await expect(page.getByRole("alertdialog")).toBeVisible()
+  await frame(page, info, "publish-path")
+  await page.keyboard.press("Escape")
+  await page.getByRole("link", { name: "Characters", exact: true }).click()
+  const editMara = page.getByRole("button", { name: "Edit Mara Weber" })
+  await expect(editMara).toBeVisible()
+  await frame(page, info, "characters")
+  await editMara.focus()
+  await page.keyboard.press("Enter")
+  await expect(page.getByLabel("Character name")).toBeVisible()
+  await frame(page, info, "character-settings")
+  await page.getByLabel("Character name").fill("Long fictional character name for layout checks")
+  await page.locator("html").evaluate((el) => {
+    el.style.zoom = "2"
+  })
+  await expect(page.getByRole("button", { name: "Save character" })).toBeInViewport()
+  await page.locator("html").evaluate((el) => {
+    el.style.zoom = ""
+  })
+  // A 720 CSS pixel viewport gives the layout width of the 1440 px reference at 200% zoom.
+  await page.setViewportSize({ width: 720, height: 480 })
+  await page.locator("html").evaluate((el) => {
+    el.style.fontSize = "125%"
+  })
+  await frame(page, info, "large-text-settings")
+  await expect(page.getByRole("button", { name: "Save character" })).toBeInViewport()
+  await page.keyboard.press("Escape")
+  await expect(page.getByRole("alertdialog")).toBeVisible()
+  await page.getByRole("button", { name: "Keep editing" }).click()
+  await page.getByRole("button", { name: "Cancel", exact: true }).click()
+  await page.getByRole("button", { name: "Discard changes", exact: true }).click()
+  await expect(editMara).toBeFocused()
+})
+test("creates a character through settings, persists an equal-valued explicit override and maintains exam order", async ({
+  page,
+}) => {
+  const f = studioFixture()
+  await f.install(page)
+  await page.goto("/characters/")
+  await signIn(page)
+  await page.getByRole("button", { name: /Add character/ }).click()
+  await page.getByLabel("Character name").fill("Sam Green")
+  await page.getByRole("button", { name: "Save character" }).click()
+  await expect(page.getByRole("button", { name: "Edit Sam Green" })).toBeVisible()
+  await page.getByRole("link", { name: "Learning paths" }).first().click()
+  await page.getByRole("link", { name: saved.draft.title }).click()
+  await page.getByRole("button", { name: "Edit step", exact: true }).click()
+  await page
+    .locator("label")
+    .filter({ has: page.getByRole("radio", { name: /Sam Green/ }) })
+    .click()
+  await page.getByRole("button", { name: "Keep Introductory for this step" }).click()
+  await page.getByRole("button", { name: "Save step" }).click()
+  await expect(page.getByText("Lesson saved.")).toBeVisible()
+  expect(f.paths.get(saved.path_id)!.draft.steps[0].difficulty_override).toBe("introductory")
+  await page.getByRole("button", { name: "Move later" }).click()
+  await expect(page.getByText("Step moved.")).toBeVisible()
+  expect(f.paths.get(saved.path_id)!.draft.steps.at(-1)?.mode).toBe("exam")
+})

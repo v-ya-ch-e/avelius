@@ -1,0 +1,40 @@
+# Compose paths resolve relative to backend/compose.yaml (the first manifest).
+x-private-cases: &ca-trust
+  - type: bind
+    source: ${STUDIO_CA_FILE:-/tmp/${COMPOSE_PROJECT_NAME}-studio-ca.crt}
+    target: /srv/backend/encounters/.venv/lib/python3.12/site-packages/certifi/cacert.pem
+    read_only: true
+    bind: {create_host_path: false}
+services:
+  postgres:
+    image: ${STUDIO_POSTGRES_IMAGE:-${COMPOSE_PROJECT_NAME}-postgres}
+    ports: !reset []
+  cases:
+    image: ${CASES_IMAGE:-${COMPOSE_PROJECT_NAME}-cases}
+    ports: !reset []
+  encounters:
+    image: ${ENCOUNTERS_IMAGE:-${COMPOSE_PROJECT_NAME}-encounters}
+    ports: !reset []
+    volumes: *ca-trust
+    environment:
+      CASES_URL: https://${PUBLIC_HOST:-studio.localhost}:8443
+      AVELIUS_MEDIA_ORIGINS: https://${PUBLIC_HOST:-studio.localhost}:${STUDIO_PORT:-58443},https://${PUBLIC_HOST:-studio.localhost}
+  worker:
+    image: ${ENCOUNTERS_IMAGE:-${COMPOSE_PROJECT_NAME}-encounters}
+    volumes: *ca-trust
+    environment:
+      CASES_URL: https://${PUBLIC_HOST:-studio.localhost}:8443
+  frontend:
+    image: ${FRONTEND_IMAGE:-avelius-studio:test}
+    environment: {PUBLIC_HOST: "${PUBLIC_HOST:-studio.localhost}"}
+    ports: ["127.0.0.1:${STUDIO_PORT:-58443}:443"]
+    networks:
+      default:
+        aliases: ["${PUBLIC_HOST:-studio.localhost}"]
+    volumes:
+      - ../deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - studio_caddy_data:/data
+      - studio_caddy_config:/config
+volumes:
+  studio_caddy_data:
+  studio_caddy_config:

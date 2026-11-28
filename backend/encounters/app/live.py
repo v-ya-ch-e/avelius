@@ -1,11 +1,12 @@
 """One private GPT-Live session with a timestamped copy of the outbound PCM stream."""
 import asyncio
 import hashlib
+import logging
 import os
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
 
 from websockets.asyncio.client import connect
-from websockets.exceptions import WebSocketException
+from websockets.exceptions import InvalidStatus, WebSocketException
 
 from .media_protocol import MediaFault, SAMPLE_RATE, UPSTREAM_MESSAGE_BYTES
 from .media_stream import identifier
@@ -13,6 +14,16 @@ from .realtime import SocketPeer, session_settings
 
 MODEL = "gpt-live-1.1"
 URL = "wss://api.openai.com/v1/live/sessions"
+log = logging.getLogger(__name__)
+
+
+def rejected(event):
+    # Only enumerated categories can cross the provider boundary into diagnostics.
+    error = event.get("error")
+    code = error.get("code") if isinstance(error, dict) else None
+    allowed = ("invalid_api_key", "insufficient_quota", "model_not_found", "rate_limit_exceeded",
+               "invalid_request_error", "invalid_value", "permission_denied", "unsupported_value")
+    return code if code in allowed else "provider_error"
 
 
 class LivePeer:
@@ -43,15 +54,21 @@ class LivePeer:
             event = await self.primary.receive()
             session = event.get("session", {})
             if event["type"] != "session.started" or not isinstance(session, dict):
+                log.warning("Live provider check: startup rejected (%s)", rejected(event))
                 raise MediaFault("Live session unavailable")
             self.session_id = identifier(session.get("id"))
             self.reader = asyncio.create_task(self.monitor())
             audio = session.get("audio") or {}
-            if (session.get("model") != MODEL or session.get("instructions") != config["instructions"]
-                    or session.get("store", False) is not False or audio.get("format") != config["audio"]["format"]
-                    or audio.get("output", {}).get("voice") != card["voice"]
-                    or (session.get("delegation") or {}).get("type") != "client"):
-                raise MediaFault("Live session configuration unavailable")
+            expected = {"model": MODEL, "instructions": config["instructions"], "store": False,
+                        "format": config["audio"]["format"], "voice": card["voice"], "delegation": "client"}
+            returned = {"model": session.get("model"), "instructions": session.get("instructions"),
+                        "store": session.get("store", False), "format": audio.get("format"),
+                        "voice": (audio.get("output") or {}).get("voice"),
+                        "delegation": (session.get("delegation") or {}).get("type")}
+            for field, value in expected.items():
+                if returned[field] != value:
+                    log.warning("Live provider check: unexpected session field (%s)", field)
+                    raise MediaFault("Live session configuration unavailable")
             # The primary socket has no audio timestamps. This is a second connection to
             # the SAME session. Only reflected PCM with a checked range reaches the client.
             socket = await self.stack.enter_async_context(connect(f"{URL}/{self.session_id}/attach", **self.options))
@@ -62,6 +79,7 @@ class LivePeer:
         while True:
             event = await self.primary.receive()
             if event["type"] == "error":
+                log.warning("Live provider check: active session rejected (%s)", rejected(event))
                 raise MediaFault("Live session reported an error")
             if event["type"] == "session.closed":
                 self.confirmed = (event.get("session") or {}).get("id") == self.session_id
@@ -107,5 +125,9 @@ async def open_live(binding):
             finally:
                 with suppress(TimeoutError, OSError, WebSocketException, MediaFault):
                     await peer.finish()
+    except InvalidStatus as error:
+        log.warning("Live provider check: WebSocket HTTP %d", error.response.status_code)
+        raise MediaFault("Live connection rejected") from None
     except (TimeoutError, OSError, WebSocketException):
+        log.warning("Live provider check: transport unavailable")
         raise MediaFault("Live connection interrupted") from None

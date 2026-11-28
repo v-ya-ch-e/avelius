@@ -1,0 +1,9 @@
+.next
+node_modules
+out
+*.tsbuildinfo
+next-env.d.ts
+playwright-report
+test-results
+coverage
+.env*

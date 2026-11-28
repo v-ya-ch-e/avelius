@@ -6,7 +6,7 @@ The active designs reviewed on 28 November 2026 are the [iPhone learner prototyp
 
 ## Educator workflow
 
-Case Studio opens on **Path builder**. Its sidebar also opens **Characters**. The header shows draft or published state and offers **Learner preview** and **Publish path**. The ordered list and the selected step’s inspector share the workspace. The educator can collapse the sidebar or inspector. [Path builder](https://www.figma.com/design/zoIt026PZw6BPAA2iw7O7y/Avelius-Design-System?node-id=114-94)
+Case Studio opens on **Path builder** for the current path. **Learning paths** in the sidebar and breadcrumb opens the authorized path catalogue. Selecting a row opens that path’s builder. The sidebar also opens **Characters**. The builder header shows draft or published state and offers **Learner preview** and **Publish path**. The ordered list and the selected step’s inspector share the workspace. The educator can collapse the sidebar or inspector. [Learning paths](https://www.figma.com/design/zoIt026PZw6BPAA2iw7O7y/Avelius-Design-System?node-id=139-382) · [Path builder](https://www.figma.com/design/zoIt026PZw6BPAA2iw7O7y/Avelius-Design-System?node-id=114-94) · [Case Studio frontend specification](CASE_STUDIO_FRONTEND_SPEC.md)
 
 | Educator action | Required result |
 |---|---|
@@ -17,7 +17,7 @@ Case Studio opens on **Path builder**. Its sidebar also opens **Characters**. Th
 | Preview the draft | Show the learner’s ordered path and the brief for the selected step using its draft title and assignment. Show practice objectives on practice briefs and a neutral instruction on the exam brief. Preview activity is excluded from learner progress and attempt counts. |
 | Publish | Confirm the step order, character assignments and timing of exam disclosure. Cancel keeps the draft. A successful publication makes one consistent version available to learners. Incomplete assignments, invalid objective references and conflicting edits must be recoverable without replacing a valid publication. |
 
-A publication fixes the order, step identities, case facts, character configuration, effective difficulty, objectives and rubric. Start binds the attempt to the version the learner saw. If that version is unavailable, refresh the brief before starting. Editing or republishing during a call must preserve its patient and assessment. Authorized educators can trace an attempt to that publication and inspect its evidence. The active desktop navigation specifies Path builder and Characters. Earlier attempts charts and disclosure editors in the component library supply reference patterns for supporting tools.
+A publication fixes the order, step identities, case facts, character configuration, effective difficulty, objectives and rubric. Start binds the attempt to the version the learner saw. If that version is unavailable, refresh the brief before starting. Editing or republishing during a call must preserve its patient and assessment. Authorized educators can trace an attempt to that publication and inspect its evidence. Earlier attempts charts and disclosure editors in the component library supply reference patterns for supporting tools.
 
 ## Learner path and case brief
 
@@ -78,6 +78,7 @@ The last step opens an **Exam call** using its published character and rubric. K
 
 | Journey | Passing evidence |
 |---|---|
+| Select a learning path | Return from the builder to Learning paths, open a different authorized path and verify that its title, ordered steps and publication status match the selected row. |
 | Author → preview → publish | Add a character and practice step, change an assignment, override difficulty and reorder practice. The exam stays last. Preview and the published learner path agree on order, brief and effective character. Cancelling an edit or publication preserves the previous state. |
 | Published step → live call | Start from the learner brief, republish during the call, and verify that both the original review and the authorized educator view resolve the same attempt, case, character and rubric. A later start uses the new publication. |
 | Different teaching tasks | Exercise a second authored step, such as Leyla explaining back the next steps. Change character and difficulty, then verify the assigned behavior and evidence for its own rubric. |
