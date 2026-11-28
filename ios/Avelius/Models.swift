@@ -14,7 +14,7 @@ struct LearningStep: Codable, Identifiable, Equatable {
     ageYears.map { String($0) + " years old · Simulated patient" } ?? "Simulated patient"
   }
   let objectives: [String]
-  let canStart: Bool
+  var canStart: Bool
   var latestAttemptId: String?
   let briefPresentation: String?
   var isExam: Bool { kind == "exam" }

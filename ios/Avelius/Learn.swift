@@ -7,6 +7,17 @@ struct LearnView: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var accessMenu = false
   @State private var selectedBrief: LearningStep?
+  @State private var selectedTopic: String?
+  private var topics: [String] {
+    (session.path?.steps ?? []).reduce(into: []) { names, step in
+      if !names.contains(step.topic) { names.append(step.topic) }
+    }
+  }
+  private var visibleSteps: [LearningStep] {
+    let steps = session.path?.steps ?? []
+    guard let selectedTopic, topics.contains(selectedTopic) else { return steps }
+    return steps.filter { $0.topic == selectedTopic }
+  }
   @State private var previewVersion = ""
   @State private var credential = ""
   @State private var pathID = ""
@@ -43,9 +54,9 @@ struct LearnView: View {
           Problem(text: session.pathError)
           Problem(text: session.notice)
           if let path = session.path, !path.steps.isEmpty {
-            ForEach(Array(path.steps.enumerated()), id: \.element.id) { index, step in
+            ForEach(Array(visibleSteps.enumerated()), id: \.element.id) { index, step in
               PathRow(
-                step: step, left: index.isMultiple(of: 2), last: index == path.steps.count - 1,
+                step: step, left: index.isMultiple(of: 2), last: index == visibleSteps.count - 1,
                 height: rowHeight
               ) {
                 if step.briefPresentation == "sheet"
@@ -71,18 +82,28 @@ struct LearnView: View {
             }
           }
         }.padding(.horizontal, Theme.inset).padding(.top, 8).padding(.bottom, Theme.inset)
-      }.scrollClipDisabled()
+      }.scrollClipDisabled().id(selectedTopic)
       if let path = session.path, !path.steps.isEmpty {
-        let completed = path.steps.filter { $0.status == "completed" }.count
-        VStack(alignment: .leading, spacing: 10) {
-          Text("\(completed) of \(path.steps.count) cases complete").font(
-            .subheadline.weight(.semibold))
-          HStack(spacing: 5) {
-            ForEach(path.steps) { step in
-              Capsule().fill(step.status == "completed" ? Theme.mint : Theme.border).frame(
-                height: 5)
-            }
-          }.accessibilityHidden(true)
+        let steps = visibleSteps
+        let completed = steps.filter { $0.status == "completed" }.count
+        let sections: [String?] = [nil] + topics.map(Optional.some)
+        let index = sections.firstIndex(of: selectedTopic) ?? 0
+        HStack(spacing: 10) {
+          IconControl(symbol: "chevron.backward", label: "Previous topic") {
+            selectedTopic = sections[index - 1]
+          }.disabled(index == 0).opacity(index == 0 ? 0.35 : 1)
+          VStack(alignment: .leading, spacing: 5) {
+            Text(sections[index] ?? "All topics").font(.subheadline.weight(.semibold))
+            Text("\(completed) of \(steps.count) cases complete").font(.caption).foregroundStyle(Theme.secondary)
+            HStack(spacing: 4) {
+              ForEach(steps) { step in
+                Capsule().fill(step.status == "completed" ? Theme.mint : Theme.border).frame(height: 4)
+              }
+            }.accessibilityHidden(true)
+          }.frame(maxWidth: .infinity, alignment: .leading).accessibilityElement(children: .combine)
+          IconControl(symbol: "chevron.forward", label: "Next topic") {
+            selectedTopic = sections[index + 1]
+          }.disabled(index + 1 == sections.count).opacity(index + 1 == sections.count ? 0.35 : 1)
         }.padding(.horizontal, 16).padding(.vertical, 12)
           .learnerGlass(in: RoundedRectangle(cornerRadius: Theme.radius), tint: Theme.panel)
           .padding(.horizontal, Theme.inset).padding(.vertical, 6)
@@ -91,10 +112,13 @@ struct LearnView: View {
               colors: [.clear, Theme.bg.opacity(0.92), Theme.bg], startPoint: .top,
               endPoint: .bottom)
           }
-          .accessibilityElement(children: .combine).accessibilityIdentifier("path-progress")
+          .accessibilityElement(children: .contain).accessibilityIdentifier("path-progress")
       }
     }.clipped()
       .animation(reduceMotion ? nil : .smooth(duration: 0.28), value: session.path)
+      .onChange(of: topics) { _, available in
+        if let selectedTopic, !available.contains(selectedTopic) { self.selectedTopic = nil }
+      }
       .onChange(of: session.showingPreview) { wasPreview, nowPreview in
         if wasPreview, !nowPreview, let selectedBrief {
           self.selectedBrief = session.publishedMatch(for: selectedBrief)
@@ -211,7 +235,7 @@ struct CaseBriefSheet: View {
         }.panel(fill: Theme.bg)
         if !step.isExam && !step.objectives.isEmpty { BriefGoals(goals: step.objectives) }
         if step.latestAttemptId != nil {
-          Button("View last attempt", action: lastAttempt).buttonStyle(CompactGlassButton())
+          ActionButton(title: "View last summary", icon: "doc.text", primary: false, action: lastAttempt)
         }
         if updated {
           Text("This brief has been updated. Review the changes before starting.").font(.callout)
@@ -223,7 +247,7 @@ struct CaseBriefSheet: View {
       ActionButton(
         title: updated
           ? "Use updated brief"
-          : sample ? "Preview call" : step.canStart ? "Start case" : "Upcoming",
+          : !step.canStart ? "Locked" : sample ? "Preview call" : "Start case",
         icon: updated ? "arrow.clockwise" : "phone.fill", action: start
       )
       .disabled(!step.canStart && !updated).padding(.horizontal, 16).padding(.vertical, 10)
@@ -248,14 +272,14 @@ private struct BriefGoals: View {
 private struct PathRow: View {
   let step: LearningStep, left: Bool, last: Bool, height: CGFloat, open: () -> Void
   var completed: Bool { step.status == "completed" }
-  var highlighted: Bool { step.status == "current" || completed || step.isExam }
+  var highlighted: Bool { step.canStart && (step.status == "current" || completed || step.isExam) }
   var body: some View {
     Button(action: open) {
       HStack(spacing: 15) {
         if left { avatar }
         VStack(alignment: .leading, spacing: 5) {
           Text(
-            step.isExam
+            !step.canStart ? (step.isExam ? "Locked exam" : "Locked") : step.isExam
               ? "Exam" : completed ? "Completed" : step.status == "current" ? "Up next" : "Upcoming"
           ).font(.subheadline.weight(.semibold)).foregroundStyle(
             highlighted ? Theme.mint : Theme.muted)
@@ -282,7 +306,9 @@ private struct PathRow: View {
           }.stroke(completed ? Theme.mint.opacity(0.5) : Theme.border, lineWidth: 4)
         }.allowsHitTesting(false)
       }
-    }.accessibilityElement(children: .combine)
+    }.disabled(!step.canStart && step.latestAttemptId == nil)
+      .accessibilityElement(children: .combine)
+      .accessibilityHint(step.canStart ? "" : "Pass the preceding cases to unlock.")
   }
   var avatar: some View {
     Portrait(step: step, size: 80).padding(4).background(Theme.bg, in: Circle()).overlay(
@@ -290,9 +316,9 @@ private struct PathRow: View {
         completed ? Theme.mint.opacity(0.53) : highlighted ? Theme.mint : Theme.border,
         lineWidth: step.status == "current" ? 3 : 1.5)
     ).overlay(alignment: .bottomTrailing) {
-      if completed {
-        Image(systemName: "checkmark").font(.caption.bold()).frame(width: 24, height: 24)
-          .background(Theme.mint, in: Circle()).foregroundStyle(Theme.bg)
+      if completed || !step.canStart {
+        Image(systemName: step.canStart ? "checkmark" : "lock.fill").font(.caption.bold()).frame(width: 24, height: 24)
+          .background(step.canStart ? Theme.mint : Theme.border, in: Circle()).foregroundStyle(step.canStart ? Theme.bg : Theme.text)
       }
     }
   }
@@ -335,8 +361,7 @@ struct BriefView: View {
             }
           }
           if step.latestAttemptId != nil {
-            Button("View last attempt") { session.openLastAttempt(step) }
-              .buttonStyle(CompactGlassButton())
+            ActionButton(title: "View last summary", icon: "doc.text", primary: false) { session.openLastAttempt(step) }
           }
           Problem(text: session.notice)
           Problem(text: session.pathError)
@@ -356,7 +381,7 @@ struct BriefView: View {
         ActionButton(
           title: session.changedBrief
             ? "Use updated brief"
-            : session.showingPreview
+            : !step.canStart ? "Locked" : session.showingPreview
               ? "Preview call"
               : session.busy ? "Joining…" : step.canStart ? "Start conversation" : "Upcoming"
         ) {

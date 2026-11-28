@@ -165,7 +165,7 @@ test("Mara · publish, connect, republish and inspect original evidence",async({
 });
 test("Leyla teach-back and post-completion exam criteria",async({browser},info)=>{
   await runFixture(browser,info,async(studio,learner,s,gate)=>{
-    const [,leyla,exam]=s.opened.draft.steps;
+    const [mara,leyla,exam]=s.opened.draft.steps;
     gate("second_assignment");
     await signIn(studio,s,leyla.id);
     const authored=await editStep(studio,s,leyla.id,"Planning the next appointment","Mara Weber","Challenging");
@@ -174,6 +174,14 @@ test("Leyla teach-back and post-completion exam criteria",async({browser},info)=
     const publication=await publish(studio,s.path);
     const path=await learn(learner,s.learner,s.pathId);
     check(path.publication_id===publication.publication_id,"second_publication");
+    const prerequisite=await start(learner,s.learner,path,mara.id);
+    const call=await openCall(learner,s.learner,prerequisite.attempt.id);
+    try {
+      for (let turn=0;turn<3;turn++) await call.evaluate(c=>c.turn());
+      await end(learner,s.learner,prerequisite.attempt.id);
+    } finally { await call.evaluate(c=>c.close()); await call.dispose(); }
+    const result=await review(learner,s.learner,prerequisite.attempt.id);
+    check((result.review.score_percent ?? 0)>=50,"passed_prerequisite");
     for (const [index,step] of [leyla,exam].entries()) {
       gate(index===0?"teach_back_feedback":"exam_pre_call");
       const {attempt,brief}=await start(learner,s.learner,path,step.id);

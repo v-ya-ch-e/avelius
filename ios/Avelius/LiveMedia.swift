@@ -20,8 +20,10 @@ import Foundation
   private var audioTeardown: Task<Void, Never>?
   private var active = false
   private var micSequence = 0
-  private var speechFrames = 0
-  var muted = false
+  private var inputGate = MicrophoneGate()
+  var muted = false {
+    didSet { if muted != oldValue { inputGate.reset() } }
+  }
   var caption: (String, String, String) -> Void = { _, _, _ in }
   var disconnected: () -> Void = {}
   private struct Segment {
@@ -200,8 +202,8 @@ import Foundation
         channel.continuation.finish()
         return
       }
-      for i in stride(from: 0, to: Int(converted.frameLength), by: 2400) {
-        let bytes = Data(bytes: samples + i, count: 2 * min(2400, Int(converted.frameLength) - i))
+      for i in stride(from: 0, to: Int(converted.frameLength), by: 480) {
+        let bytes = Data(bytes: samples + i, count: 2 * min(480, Int(converted.frameLength) - i))
         if case .dropped = channel.continuation.yield(bytes) {
           channel.continuation.finish()
           break
@@ -214,17 +216,13 @@ import Foundation
     capture = Task { [weak self] in
       for await frame in channel.stream {
         guard let self, self.active else { return }
-        if self.muted { continue }
-        if !self.items.isEmpty {
-          let sum = frame.withUnsafeBytes { raw in
-            raw.bindMemory(to: Int16.self).reduce(0.0) { $0 + pow(Double($1) / 32768, 2) }
-          }
-          self.speechFrames =
-            sum / Double(max(1, frame.count / 2)) > 0.0016 ? self.speechFrames + 1 : 0
-          if self.speechFrames >= 2 { self.cutoff() }
+        guard !self.muted else { continue }
+        let packet = self.inputGate.process(frame)
+        if packet.interrupts && !self.items.isEmpty { self.cutoff() }
+        for pcm in packet.frames {
+          self.send(["type": "audio", "seq": self.micSequence, "pcm": pcm.base64EncodedString()])
+          self.micSequence += 1
         }
-        self.send(["type": "audio", "seq": self.micSequence, "pcm": frame.base64EncodedString()])
-        self.micSequence += 1
       }
       if !Task.isCancelled { self?.lost() }
     }
@@ -328,7 +326,6 @@ import Foundation
       if engine.isRunning { player.play() }
     }
     tail = 0
-    speechFrames = 0
     output.reset()
     for (id, item) in pending {
       let samples = item.segments.reduce(item.played) { already, segment in
@@ -391,6 +388,58 @@ import Foundation
     writer?.cancel()
     socket?.cancel(with: .goingAway, reason: nil)
     socket = nil
+  }
+}
+
+/// Detect pauses in echo-cancelled, 24 kHz mono microphone audio. Preserve the start of
+/// quiet syllables and send a silence tail for providers that use server-side VAD.
+private struct MicrophoneGate {
+  private var floor = 0.003
+  private var quietSamples = 0
+  private var overlapSamples = 0
+  private var open = false
+  private var lead: [Data] = []
+  private var leadSamples = 0
+
+  mutating func reset() { self = Self() }
+
+  mutating func process(_ pcm: Data) -> (frames: [Data], interrupts: Bool) {
+    let count = pcm.count / 2
+    guard count > 0 else { return ([], false) }
+    let energy = pcm.withUnsafeBytes { raw in
+      raw.bindMemory(to: Int16.self).reduce(0.0) { sum, sample in
+        let value = Double(sample) / 32768
+        return sum + value * value
+      }
+    }
+    let rms = sqrt(energy / Double(count))
+    let seconds = Double(count) / 24_000
+    let alpha = 1 - exp(-seconds / (rms < floor ? 0.09 : 2.5))
+    floor += alpha * (min(rms, 0.035) - floor)
+    let speech = rms > max(open ? 0.005 : 0.009, floor * (open ? 1.7 : 2.6))
+    overlapSamples = rms > max(0.035, floor * 3.5) ? overlapSamples + count : 0
+    if speech {
+      open = true
+      quietSamples = 0
+      let frames = lead + [pcm]
+      lead.removeAll(keepingCapacity: true)
+      leadSamples = 0
+      return (frames, overlapSamples >= 2880)
+    }
+    if open {
+      quietSamples += count
+      // A short hangover preserves word endings. After that the patient hears a clean pause.
+      let tail = quietSamples <= 4320 ? pcm : Data(count: pcm.count)
+      if quietSamples >= 24_000 { open = false }
+      return ([tail], false)
+    }
+    lead.append(pcm)
+    leadSamples += count
+    while leadSamples > 2880, let first = lead.first {
+      leadSamples -= first.count / 2
+      lead.removeFirst()
+    }
+    return ([], false)
   }
 }
 

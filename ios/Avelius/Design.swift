@@ -116,16 +116,29 @@ struct FittedSheet<Header: View, Content: View, Footer: View>: View {
   @ViewBuilder var content: Content
   @ViewBuilder var footer: Footer
   @State private var height: CGFloat = 320
+  @State private var headerHeight: CGFloat = 56
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
-      measured(header, slot: 0)
       ScrollView {
-        measured(content, slot: 1)
-      }.scrollBounceBehavior(.basedOnSize).scrollDismissesKeyboard(.interactively)
+        measured(content, slot: 1).padding(.top, headerHeight)
+      }
+      .scrollBounceBehavior(.basedOnSize).scrollDismissesKeyboard(.interactively)
+      .overlay(alignment: .top) {
+        measured(header, slot: 0)
+          .background {
+            LinearGradient(stops: [
+              .init(color: Theme.panel.opacity(0.98), location: 0),
+              .init(color: Theme.panel.opacity(0.93), location: 0.55),
+              .init(color: Theme.panel.opacity(0), location: 1)
+            ], startPoint: .top, endPoint: .bottom)
+              .padding(.bottom, -14).allowsHitTesting(false)
+          }
+      }
       measured(footer, slot: 2)
     }
     .onPreferenceChange(SheetHeights.self) { parts in
+      if let header = parts[0], header > 0 { headerHeight = ceil(header) }
       let next = ceil(parts.values.reduce(0, +))
       if next > 0 && next != height { height = next }
     }

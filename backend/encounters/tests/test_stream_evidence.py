@@ -20,6 +20,8 @@ from test_path_attempts import path_token
 @pytest.fixture
 def call(monkeypatch):
     pin = v2.Bundle.model_validate(example_v2("bundle"))
+    published = v2.PublicPath.model_validate(example_v2("path"))
+    monkeypatch.setattr(cases_client, "published_path", lambda *_: published)
     monkeypatch.setattr(cases_client, "resolve_step", lambda *_: pin)
     monkeypatch.setenv("AVELIUS_V2_ADMISSIONS", "1")
     monkeypatch.setenv("AVELIUS_VOICE_MODE", "fixture")

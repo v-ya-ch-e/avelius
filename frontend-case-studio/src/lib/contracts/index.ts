@@ -48,7 +48,7 @@ export const publicationSchema = z.object({
 });
 const briefIdentity = {
   path_id: id, step_id: id, publication_id: id.nullable(), title: label, patient_name: label,
-  portrait_key: label, estimated_minutes: revision,
+  portrait_key: label, estimated_minutes: revision, topic: label.nullish(),
 };
 export const briefSchema = z.discriminatedUnion("mode", [
   z.strictObject({...briefIdentity, mode: z.literal("practice"), situation: line, task: line, objectives: z.array(label).max(16)}),

@@ -55,22 +55,18 @@ import SwiftUI
 
   private func previewPath() -> LearningPath {
     let originals = previewCalls.filter { !$0.isReplay && $0.previewRun?.durationMs != nil }
-    var foundNext = false
+    var previousPassed = true
     let steps = OfflinePreview.cases.map { scenario in
       var step = scenario.step
       let calls = originals.filter { $0.step.id == step.id }
       step.latestAttemptId = calls.last?.id
-      if calls.contains(where: {
-        $0.previewRun?.interrupted == false
-          && $0.previewRun?.offsets.count == scenario.dialogue.count
-      }) {
-        step.status = "completed"
-      } else if !foundNext {
-        step.status = "current"
-        foundNext = true
-      } else {
-        step.status = "upcoming"
+      let completed = calls.contains { call in
+        guard call.previewRun?.interrupted == false else { return false }
+        return (scenario.exampleReview(for: call).review?.rating?.percent ?? 0) >= 50
       }
+      step.canStart = previousPassed
+      step.status = completed ? "completed" : previousPassed ? "current" : "locked"
+      previousPassed = previousPassed && completed
       return step
     }
     return LearningPath(
@@ -267,7 +263,7 @@ import SwiftUI
     guard
       parent != nil
         || (version == path?.versionId && !changedBrief && step.canStart
-          && path?.steps.contains(where: { $0.id == step.id }) == true)
+          && path?.steps.contains(where: { $0.id == step.id && $0.canStart }) == true)
     else {
       changedBrief = true
       return
@@ -362,7 +358,7 @@ import SwiftUI
         }
         if !dismissedStart, (error as? ClientError)?.status == 409 && parent == nil {
           try? await refresh()
-          changedBrief = true
+          changedBrief = (error as? ClientError)?.code != "step_locked"
         }
       }
     }

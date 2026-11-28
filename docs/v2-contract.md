@@ -22,4 +22,4 @@ The repository contains backend services and design specifications. The educator
 
 Media uses `avelius.media.v2`, mono PCM16LE at 24 kHz and acknowledged source-sample offsets. Wait for server readiness before sending audio. A cutoff with no word alignment yields no patient quote. Provider session configuration stays inside Encounters. [Media protocol](v2-media.md)
 
-Counts describe observable activity. Product decisions on passing, eligibility and additional rating bands are pending. Fixture dialogues and approved human evaluations are recorded separately.
+Activity counts record calls. Each progress step also reports `completed` and `can_start`. A normally ended original with an available review scoring at least 50% on its current transcript revision completes the step. All preceding steps in the publication must pass before starting a later one. Starting a locked step returns HTTP 409 with `step_locked`. A later failed attempt preserves an earlier qualifying pass. A corrected review can change eligibility. Fixture dialogues and approved human evaluations are recorded separately.
