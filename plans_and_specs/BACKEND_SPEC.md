@@ -2,7 +2,7 @@
 
 An educator publishes an ordered learning path with practice steps and one final exam. Each step assigns a character to a case and defines observable communication objectives. A learner speaks English with that patient over OpenAI Realtime. A separate worker uses the OpenAI Responses API to assess delivered exchanges against the pinned rubric. A typical patient turn requires zero tool calls. The learner and authorized educator can inspect the same attempt and transcript revision. [Application requirements](APP_SPEC.md)
 
-This is the target contract. The shipped backend has two FastAPI services, separate PostgreSQL schemas, immutable single-case publications, a fixture voice path, a legacy ElevenLabs adapter and a Mara-specific reviewer. Existing endpoint examples remain in the [implemented API documentation](../docs/README.md). New path and call contracts below are additive under `/v2`. Fixture success does not establish live audio behavior. Delivery sequence and migration ownership are in the [implementation plan](BACKEND_PLAN.md).
+The path and call contracts are additive under `/v2`. Historical single-case attempts retain their v1 publication, rubric and provider identity. The release gates distinguish deterministic fixture behavior from verified live audio. [V2 wire contract](../docs/v2-contract.md) · [Media and device evidence](../docs/v2-media.md) · [Remaining acceptance gates](BACKEND_PLAN.md)
 
 ## 1. Service boundaries and authority
 

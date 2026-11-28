@@ -2,7 +2,13 @@
 
 Deliver a traceable conversation first, then use the same contracts for different patients, practice replay and the final exam. The [backend specification](BACKEND_SPEC.md) defines the target and the [application specification](APP_SPEC.md) defines what the learner and educator must experience. This plan is for implementation agents. It changes no live provider configuration.
 
-## Baseline and release slices
+## Integration status
+
+The v2 path loop runs through public HTTPS and WSS with isolated PostgreSQL and a background worker. The fixture suite covers Mara, Leyla, an alternative character assignment, exam visibility, progress and replay. An actual v1 image pair and a populated database exercise upgrade and application rollback. [Fixture gates](../docs/smoke.md) · [Upgrade record](../docs/v2-upgrade.md)
+
+V2 device and provider sign-off remains open. A verified OpenAI project, explicit time and spend budget, target clients, educator sign-off for additional content and real audio measurements are required before enabling paid voice. Production infrastructure recovery also requires a deployed environment. Keep the plan through those gates.
+
+## Original baseline and release slices
 
 | Existing entry point | Reuse | Change in the new version |
 |---|---|---|
