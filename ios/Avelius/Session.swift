@@ -4,7 +4,7 @@ import SwiftUI
 @MainActor final class Session: ObservableObject {
   let api: API
   @Published var destination: Destination = .learn
-  @Published var path: LearningPath? = OfflinePreview.path
+  @Published var path: LearningPath?
   @Published private(set) var showingPreview = true
   @Published var pathError = ""
   @Published var loaded = false
@@ -16,7 +16,120 @@ import SwiftUI
   private var startJob: Task<Void, Never>?
   private var closing = false
   private var sendingEnds = false
-  init(api: API = API()) { self.api = api }
+  private let defaults: UserDefaults
+  private var previewCalls: [Encounter]
+  private static let previewKey = "preview.calls." + OfflinePreview.versionId
+  private static let publishedKey = "learn.path." + API.storageScope
+
+  init(api: API = API(), defaults: UserDefaults = .standard) {
+    self.api = api
+    self.defaults = defaults
+    previewCalls =
+      defaults.data(forKey: Self.previewKey).flatMap {
+        try? JSONDecoder().decode([Encounter].self, from: $0)
+      } ?? []
+    // After a process exit the last revealed turn is the last observed activity.
+    let unfinished = previewCalls.indices.filter { previewCalls[$0].previewRun?.durationMs == nil }
+    for i in unfinished {
+      let elapsed = previewCalls[i].previewRun?.offsets.last ?? 0
+      previewCalls[i].previewRun?.durationMs = elapsed
+      previewCalls[i].previewRun?.interrupted = true
+    }
+    if !unfinished.isEmpty { savePreviewCalls() }
+    if let data = defaults.data(forKey: Self.publishedKey),
+      let published = try? JSONDecoder().decode(LearningPath.self, from: data)
+    {
+      path = published
+      showingPreview = false
+    } else {
+      path = previewPath()
+    }
+  }
+
+  private func savePreviewCalls() {
+    defaults.set(try? JSONEncoder().encode(previewCalls), forKey: Self.previewKey)
+  }
+
+  private func previewPath() -> LearningPath {
+    let originals = previewCalls.filter { !$0.isReplay && $0.previewRun?.durationMs != nil }
+    var foundNext = false
+    let steps = OfflinePreview.cases.map { scenario in
+      var step = scenario.step
+      let calls = originals.filter { $0.step.id == step.id }
+      step.latestAttemptId = calls.last?.id
+      if calls.contains(where: {
+        $0.previewRun?.interrupted == false
+          && $0.previewRun?.offsets.count == scenario.dialogue.count
+      }) {
+        step.status = "completed"
+      } else if !foundNext {
+        step.status = "current"
+        foundNext = true
+      } else {
+        step.status = "upcoming"
+      }
+      return step
+    }
+    return LearningPath(
+      versionId: OfflinePreview.versionId, title: "Conversation skills", steps: steps)
+  }
+
+  func openLastAttempt(_ step: LearningStep) {
+    guard let id = step.latestAttemptId else { return }
+    if showingPreview {
+      if let call = previewCalls.first(where: { $0.id == id }) { destination = .review(call) }
+    } else {
+      destination = .review(Encounter(id: id, version: path?.versionId ?? "", step: step))
+    }
+  }
+
+  func advancePreview(_ encounter: Encounter) {
+    guard case .call(let active) = destination, active.id == encounter.id,
+      let i = previewCalls.firstIndex(where: { $0.id == active.id }),
+      let scenario = OfflinePreview.scenario(for: active.step), var run = active.previewRun,
+      run.durationMs == nil,
+      scenario.firstLine(for: active) + run.offsets.count < scenario.dialogue.count
+    else { return }
+    run.offsets.append(run.elapsed())
+    previewCalls[i].previewRun = run
+    savePreviewCalls()
+    destination = .call(previewCalls[i])
+  }
+
+  private func timelineKey(_ encounter: Encounter, revision: Int) -> String {
+    "timeline." + API.storageScope + "." + encounter.version + "." + encounter.id + "."
+      + String(revision)
+  }
+  func lastMoment(_ encounter: Encounter, revision: Int) -> String? {
+    defaults.string(forKey: timelineKey(encounter, revision: revision))
+  }
+  func selectMoment(_ id: String, in encounter: Encounter, revision: Int) {
+    defaults.set(id, forKey: timelineKey(encounter, revision: revision))
+  }
+  func replayCount(_ moment: Moment, in encounter: Encounter, revision: Int) -> Int {
+    if encounter.isPreview {
+      return previewCalls.filter { call in
+        call.parent == encounter.id && call.version == encounter.version
+          && call.parentRevision == revision
+          && call.moment?.id == moment.id && call.previewRun?.durationMs != nil
+          && call.previewRun?.interrupted == false
+      }.count
+    }
+    let key = timelineKey(encounter, revision: revision) + ".replays." + moment.id
+    return defaults.stringArray(forKey: key)?.count ?? 0
+  }
+  private func recordReplay(_ encounter: Encounter) {
+    guard let parent = encounter.parent, let moment = encounter.moment,
+      let revision = encounter.parentRevision
+    else { return }
+    let original = Encounter(id: parent, version: encounter.version, step: encounter.step)
+    let key = timelineKey(original, revision: revision) + ".replays." + moment.id
+    var children = defaults.stringArray(forKey: key) ?? []
+    if !children.contains(encounter.id) {
+      children.append(encounter.id)
+      defaults.set(children, forKey: key)
+    }
+  }
   var shouldRefreshPath: Bool {
     switch destination {
     case .learn, .brief: return true
@@ -41,8 +154,12 @@ import SwiftUI
     let previous = path
     let wasPreview = showingPreview
     showingPreview = next == nil
-    let displayed = next ?? OfflinePreview.path
-    path = displayed
+    let displayed = next ?? previewPath()
+    if previous != displayed {
+      path = displayed
+      if let next { defaults.set(try JSONEncoder().encode(next), forKey: Self.publishedKey) }
+    }
+    if next == nil && !wasPreview { defaults.removeObject(forKey: Self.publishedKey) }
     pathError = ""
     if case .brief(let id) = destination {
       if let step = displayed.steps.first(where: { $0.id == id }) {
@@ -91,12 +208,22 @@ import SwiftUI
       return
     }
     if parent?.isPreview ?? showingPreview {
-      guard OfflinePreview.scenario(for: step) != nil else { return }
+      guard let scenario = OfflinePreview.scenario(for: step) else { return }
+      if let parent {
+        guard !parent.isReplay, !step.isExam, revision == 1, let moment,
+          scenario.exampleReview(for: parent).review?.moments.contains(where: { $0.id == moment.id }
+          ) == true
+        else { return }
+        selectMoment(moment.id, in: parent, revision: 1)
+      }
       notice = ""
-      destination = .call(
-        Encounter(
-          id: UUID().uuidString, version: version, step: step,
-          parent: parent?.id, moment: moment, parentRevision: revision, isPreview: true))
+      let call = Encounter(
+        id: UUID().uuidString, version: version, step: step,
+        parent: parent?.id, moment: moment, parentRevision: revision, isPreview: true,
+        previewRun: PreviewRun())
+      previewCalls.append(call)
+      savePreviewCalls()
+      destination = .call(call)
       return
     }
     busy = true
@@ -123,11 +250,11 @@ import SwiftUI
       let operation =
         "start." + API.storageScope + "." + route + "." + version + "." + (moment?.id ?? "") + "."
         + String(revision ?? 0)
-      let key = UserDefaults.standard.string(forKey: operation) ?? UUID().uuidString
-      UserDefaults.standard.set(key, forKey: operation)
+      let key = defaults.string(forKey: operation) ?? UUID().uuidString
+      defaults.set(key, forKey: operation)
       do {
         let record = try await api.fetch(route, Attempt.self, method: "POST", body: body, key: key)
-        UserDefaults.standard.removeObject(forKey: operation)
+        defaults.removeObject(forKey: operation)
         let encounter = Encounter(
           id: record.id, version: version, step: step, parent: parent?.id, moment: moment,
           parentRevision: revision)
@@ -150,7 +277,7 @@ import SwiftUI
         if let issue = error as? ClientError, (400..<500).contains(issue.status),
           issue.status != 429
         {
-          UserDefaults.standard.removeObject(forKey: operation)
+          defaults.removeObject(forKey: operation)
         }
         if (error as? ClientError)?.code == "version_changed" {
           try? await refresh()
@@ -183,9 +310,20 @@ import SwiftUI
   func finish(_ encounter: Encounter, interrupted: Bool = false) {
     guard !closing else { return }
     if encounter.isPreview {
-      destination = .review(encounter)
+      guard let i = previewCalls.firstIndex(where: { $0.id == encounter.id }),
+        var run = previewCalls[i].previewRun,
+        run.durationMs == nil
+      else { return }
+      run.durationMs = run.elapsed()
+      run.interrupted = interrupted
+      previewCalls[i].previewRun = run
+      let finished = previewCalls[i]
+      savePreviewCalls()
+      if showingPreview { path = previewPath() }
+      destination = .review(finished)
       return
     }
+    if !interrupted { recordReplay(encounter) }
     closing = true
     startJob?.cancel()
     let active = voice
@@ -203,29 +341,33 @@ import SwiftUI
   }
   private func rememberEnd(_ id: String, reason: String) {
     let key = "end." + API.storageScope
-    var commands = UserDefaults.standard.dictionary(forKey: key) as? [String: String] ?? [:]
+    var commands = defaults.dictionary(forKey: key) as? [String: String] ?? [:]
     commands[id] = reason
-    UserDefaults.standard.set(commands, forKey: key)
+    defaults.set(commands, forKey: key)
   }
   func flushEnds() async {
     guard !sendingEnds else { return }
     sendingEnds = true
     defer { sendingEnds = false }
     let key = "end." + API.storageScope
-    let commands = UserDefaults.standard.dictionary(forKey: key) as? [String: String] ?? [:]
+    let commands = defaults.dictionary(forKey: key) as? [String: String] ?? [:]
     for (id, reason) in commands {
       if case .call(let active) = destination, active.id == id { continue }
       do {
         try await api.data("attempts/" + id + "/end", method: "POST", body: ["reason": reason])
       } catch { if (error as? ClientError)?.status != 404 { continue } }
-      var current = UserDefaults.standard.dictionary(forKey: key) as? [String: String] ?? [:]
+      var current = defaults.dictionary(forKey: key) as? [String: String] ?? [:]
       current.removeValue(forKey: id)
-      UserDefaults.standard.set(current, forKey: key)
+      defaults.set(current, forKey: key)
     }
   }
   func original(_ replay: Encounter) {
     guard let id = replay.parent else {
       learn()
+      return
+    }
+    if replay.isPreview, let original = previewCalls.first(where: { $0.id == id }) {
+      destination = .review(original)
       return
     }
     destination = .review(

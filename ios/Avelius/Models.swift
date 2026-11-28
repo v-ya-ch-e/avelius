@@ -1,12 +1,13 @@
 import Foundation
 
-struct LearningPath: Codable {
+struct LearningPath: Codable, Equatable {
   let versionId: String
   let title: String
   let steps: [LearningStep]
 }
-struct LearningStep: Codable, Identifiable {
-  let id, kind, title, topic, patientName, portraitKey, brief, status: String
+struct LearningStep: Codable, Identifiable, Equatable {
+  let id, kind, title, topic, patientName, portraitKey, brief: String
+  var status: String
   let ageYears: Int?
   let estimatedMinutes: Int
   var patientSubtitle: String {
@@ -14,7 +15,8 @@ struct LearningStep: Codable, Identifiable {
   }
   let objectives: [String]
   let canStart: Bool
-  let latestAttemptId, briefPresentation: String?
+  var latestAttemptId: String?
+  let briefPresentation: String?
   var isExam: Bool { kind == "exam" }
 }
 struct PathResponse: Decodable { let path: LearningPath? }
@@ -71,6 +73,7 @@ struct Encounter: Codable {
   var moment: Moment?
   var parentRevision: Int?
   var isPreview = false
+  var previewRun: PreviewRun?
   var isReplay: Bool { parent != nil }
   var heading: String { isReplay ? "Replay call" : step.isExam ? "Exam call" : "Practice call" }
 }

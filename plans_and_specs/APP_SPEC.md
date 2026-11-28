@@ -21,7 +21,7 @@ A publication fixes the order, step identities, case facts, character configurat
 
 ## Learner path and case brief
 
-**Learn** presents a connected path of portraits. Each milestone identifies the lesson, patient, estimated duration and state in text. Completed, Up next, Upcoming and Exam have distinct treatments. Calculate progress from the learner’s recorded activity. The prototype opens briefs for completed and upcoming cases as well as the current one. A milestone’s appearance alone does not establish an access lock or passing threshold. [Learn](https://www.figma.com/design/zoIt026PZw6BPAA2iw7O7y/Avelius-Design-System?node-id=73-5)
+**Learn** presents a connected path of portraits. Each tappable milestone groups the patient portrait with their name, lesson, duration and current state. Small clinic illustrations sit along the connecting path. Completed, Up next, Upcoming and Exam have distinct treatments. Calculate progress from the learner’s recorded activity. The prototype opens briefs for completed and upcoming cases as well as the current one. A milestone’s appearance alone does not establish an access lock or passing threshold. [Learn](https://www.figma.com/design/zoIt026PZw6BPAA2iw7O7y/Avelius-Design-System?node-id=73-5)
 
 | Example milestone | Character | Brief or task |
 |---|---|---|
@@ -33,7 +33,7 @@ A publication fixes the order, step identities, case facts, character configurat
 
 Use the published order and assignments at runtime. Mara’s detailed **Before the call** brief shows practice objectives and **Start conversation**. Daniel, Leyla and Jonas have shorter case sheets with identity, context, duration, goals and **Start case**. A completed practice attempt can link back to its summary. Keep the patient, brief and call consistent when the educator changes an assignment. [Practice brief](https://www.figma.com/design/zoIt026PZw6BPAA2iw7O7y/Avelius-Design-System?node-id=73-120)
 
-Before the first publication is available, the iPhone offers a labeled five-patient preview with fictional sample calls and results. The learner can explore the screens without microphone permission. The visible path switches to the authoritative publication as soon as a read succeeds. In-progress sample activity stays local and never contributes to progress or assessment.
+Before the first publication is available, the iPhone offers a labeled five-patient preview with fictional sample calls and results. The learner can explore the screens without microphone permission. The visible path switches to the authoritative publication as soon as a read succeeds. The preview starts at zero. It remembers reached turns, elapsed time and ended originals on this device. A complete scripted exchange earns a local completion and reveals the example rating. An early End preserves the available transcript. Replays are separate and retain their link to the original moment. Published learner progress comes from the server.
 
 ## Conversation and patient behavior
 
@@ -53,7 +53,7 @@ Mara’s **Call summary** shows the patient, actual duration, call type, overall
 |---|---|
 | Overall rating | See the result counts, denominator and calculation. Demonstrated earns 1 point, Partly demonstrated earns ½, and Not observed earns 0. One of each across three assessable objectives gives 1½ out of 3, or 50%. The example label is Developing. |
 | Expected actions | Read each authored objective, its result and a short explanation. When supporting evidence exists, open its exchange in the timeline. “Not observed” requires enough transcript to assess the opportunity. |
-| Call timeline | Select a timestamped moment, inspect the actual exchange and read a specific coaching cue. **Retry selected moment** starts a replay at that exchange. |
+| Call timeline | Select a timestamped moment, inspect the actual exchange and read a specific coaching cue. **Retry selected moment** starts a replay at that exchange. Reopening a timeline restores the last selection and shows finished retries for that attempt and transcript revision on this device. |
 
 Use stable turn IDs and delivered speech from the evaluated transcript revision for quotes, evidence and moment navigation. Keep the available transcript accessible for review. Exclude interrupted, unplayed speech. Show preparing, partial, unavailable or updating feedback honestly. Missing evidence makes an objective unassessable. Show the assessable denominator and withhold a rating when evidence cannot support one. A delayed correction invalidates affected feedback. Retrying feedback processing preserves the attempt.
 

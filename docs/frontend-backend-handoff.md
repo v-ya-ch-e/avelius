@@ -32,6 +32,8 @@ PUT body is `{"base_revision":4,"draft":{...}}`. POST **/v1/studio/path/publicat
 
 ### Learner home, briefs and progress
 
+The iPhone currently targets the token-free v1 demo contract below. Its path read returned HTTP 404 on 28 November. The backend release branch defines path and progress reads by published path ID under v2, scoped learner bearer access, and a different media transport. A live rehearsal on that release needs the mobile v2 integration and a provisioned demo path and learner identity. The iPhone keeps scripted activity local and restores its last confirmed live path during outages. [Backend v2 wire contract](https://github.com/v-ya-ch-e/avelius/blob/codex/release-backend-v2/docs/v2-contract.md)
+
 **GET /v1/learn/path** returns `{"path":null}` until published. Otherwise return the following learner-safe document. Bundle five designed patients with portrait keys daniel, leyla, mara, jonas, eva. Support new characters with a stable portrait key or the neutral avatar. Scope progress to the same server-resolved demo learner across app launches. The server sets availability, current step and completion. Labels, durations and objectives come from the publication. Return an empty objectives array for exams until completion. A completed step may expose its latest attempt ID. Optional brief_presentation (page or sheet) selects the brief. Ending any attempt opens its own call summary immediately, including older publications carrying completion_view. A replay summary links back to the original attempt.
 
 ```json

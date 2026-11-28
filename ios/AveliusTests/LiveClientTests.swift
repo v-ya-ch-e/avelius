@@ -24,6 +24,14 @@ private final class HTTPContract: URLProtocol {
   override func stopLoading() {}
 }
 @MainActor final class LiveClientTests: XCTestCase {
+  private func isolatedDefaults() -> UserDefaults {
+    let name = "avelius.tests." + UUID().uuidString
+    addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: name) }
+    return UserDefaults(suiteName: name)!
+  }
+  private func testSession() -> Session {
+    Session(api: fakeAPI(), defaults: isolatedDefaults())
+  }
   private func fakeAPI() -> API {
     let config = URLSessionConfiguration.ephemeral
     config.protocolClasses = [HTTPContract.self]
@@ -58,7 +66,7 @@ private final class HTTPContract: URLProtocol {
     super.tearDown()
   }
   func testUpdatedBriefRequiresAcknowledgementAndActiveCallKeepsItsVersion() async throws {
-    let model = Session(api: fakeAPI())
+    let model = testSession()
     let first = path("v1")
     let second = path("v2")
     HTTPContract.handle = { req in
@@ -86,7 +94,7 @@ private final class HTTPContract: URLProtocol {
     XCTAssertEqual(active.version, "v1")
   }
   func testReplayReturnsToOriginalAttempt() throws {
-    let model = Session()
+    let model = testSession()
     let path = try API.decoder.decode(PathResponse.self, from: path("v1")).path!
     let replay = Encounter(id: "replay", version: "v1", step: path.steps[2], parent: "original")
     model.original(replay)
@@ -112,11 +120,14 @@ private final class HTTPContract: URLProtocol {
     XCTAssertEqual(calls, 1)
   }
   func testLearningScreensRenderWithBundledPortraits() async throws {
-    let model = Session()
+    let model = testSession()
     let published = try XCTUnwrap(try API.decoder.decode(PathResponse.self, from: path("v1")).path)
     model.path = published
     model.loaded = true
-    for key in ["wordmark", "daniel", "leyla", "mara", "jonas", "eva", "orb"] {
+    for key in [
+      "wordmark", "daniel", "leyla", "mara", "jonas", "eva", "orb", "path-waiting-room",
+      "path-notebook", "path-phone",
+    ] {
       XCTAssertNotNil(
         Bundle.main.url(forResource: key, withExtension: "png", subdirectory: "assets"))
     }
@@ -148,7 +159,7 @@ private final class HTTPContract: URLProtocol {
     XCTAssertEqual(displayed.attempt?.transcriptRevision, 2)
   }
   func testFivePatientPreviewSurvivesMissingRouteAndOfflineBriefBecomesPublished() async throws {
-    let model = Session(api: fakeAPI())
+    let model = testSession()
     XCTAssertTrue(model.showingPreview)
     XCTAssertEqual(
       model.path?.steps.map(\.patientName),
@@ -180,7 +191,7 @@ private final class HTTPContract: URLProtocol {
       return XCTFail("Expected the published Mara brief")
     }
     XCTAssertTrue(model.changedBrief)
-    model.start(mara, expectedVersion: OfflinePreview.path.versionId)
+    model.start(mara, expectedVersion: OfflinePreview.versionId)
     XCTAssertFalse(model.busy)
     model.acknowledge()
     XCTAssertFalse(model.changedBrief)
@@ -193,7 +204,7 @@ private final class HTTPContract: URLProtocol {
     XCTAssertFalse(model.showingPreview)
   }
   func testPreviewCallReviewAndReplayStayLocalAcrossRecovery() async throws {
-    let model = Session(api: fakeAPI())
+    let model = testSession()
     let scenario = OfflinePreview.cases[2]
     HTTPContract.handle = { _ in
       XCTFail("A preview attempted an API write")
@@ -211,6 +222,7 @@ private final class HTTPContract: URLProtocol {
       return (200, published)
     }
     try await model.refresh()
+    for _ in scenario.dialogue.dropFirst() { model.advancePreview(sample) }
     model.finish(sample)
     guard case .review(let review) = model.destination, review.isPreview else {
       return XCTFail("Expected sample review")
@@ -234,7 +246,7 @@ private final class HTTPContract: URLProtocol {
     XCTAssertEqual(model.path?.versionId, "live")
   }
   func testOfflineLearnerScreensRenderFromFreshSession() async throws {
-    let model = Session(api: fakeAPI())
+    let model = testSession()
     let step = try XCTUnwrap(model.path?.steps[2])
     await attach(LearnView().environmentObject(model), "Offline path")
     model.brief(step)
@@ -245,19 +257,24 @@ private final class HTTPContract: URLProtocol {
       CallView(encounter: sample, voice: model.voice).environmentObject(model),
       "Offline sample call")
     model.finish(sample)
-    await attach(ReviewView(encounter: sample).environmentObject(model), "Offline sample review")
+    guard case .review(let finished) = model.destination else { return XCTFail("Expected summary") }
+    await attach(ReviewView(encounter: finished).environmentObject(model), "Offline sample review")
   }
   func testPracticeExamAndReplaySummaryLayout() async throws {
-    let model = Session(api: fakeAPI())
+    let model = testSession()
     let scenario = OfflinePreview.cases[2]
     let practice = Encounter(
-      id: "practice", version: "preview", step: scenario.step, isPreview: true)
+      id: "practice", version: "preview", step: scenario.step, isPreview: true,
+      previewRun: PreviewRun(offsets: scenario.turns.map(\.startMs), durationMs: 222000))
     let exam = Encounter(
-      id: "exam", version: "preview", step: OfflinePreview.cases[4].step, isPreview: true)
+      id: "exam", version: "preview", step: OfflinePreview.cases[4].step, isPreview: true,
+      previewRun: PreviewRun(
+        offsets: OfflinePreview.cases[4].turns.map(\.startMs), durationMs: 30000))
     let moment = try XCTUnwrap(scenario.exampleReview(for: practice).review?.moments.first)
     let replay = Encounter(
       id: "replay", version: practice.version, step: practice.step,
-      parent: practice.id, moment: moment, parentRevision: 1, isPreview: true)
+      parent: practice.id, moment: moment, parentRevision: 1, isPreview: true,
+      previewRun: PreviewRun(offsets: [0], durationMs: 2000))
     for encounter in [practice, exam, replay] {
       let screen = ReviewView(encounter: encounter).environmentObject(model)
       await attach(screen, encounter.heading + " summary") { window in
@@ -281,7 +298,7 @@ private final class HTTPContract: URLProtocol {
         .environment(\.dynamicTypeSize, .accessibility2), "Practice summary large text")
   }
   func testVisiblePathPollObservesNextPublicationWithinTwoSeconds() async {
-    let model = Session(api: fakeAPI())
+    let model = testSession()
     let first = path("one")
     let second = path("two")
     let updated = expectation(description: "Second committed publication")
@@ -354,11 +371,12 @@ private final class HTTPContract: URLProtocol {
   }
 
   func testEveryPreviewEndsOnItsOwnSummary() throws {
-    let session = Session(api: fakeAPI())
+    let session = testSession()
     for scenario in OfflinePreview.cases {
       session.brief(scenario.step)
       session.start(scenario.step)
       guard case .call(let call) = session.destination else { return XCTFail("Expected call") }
+      for _ in scenario.dialogue.dropFirst() { session.advancePreview(call) }
       session.finish(call)
       guard case .review(let result) = session.destination else {
         return XCTFail("Expected final summary for " + scenario.key)
@@ -387,6 +405,110 @@ private final class HTTPContract: URLProtocol {
       }
       session.learn()
     }
+  }
+
+  func testProgressSurvivesRelaunchAndTracksOnlyReachedTurnsAndOriginals() async throws {
+    let defaults = isolatedDefaults()
+    let model = Session(api: fakeAPI(), defaults: defaults)
+    let mara = OfflinePreview.cases[2]
+    let eva = OfflinePreview.cases[4]
+    XCTAssertEqual(model.path?.steps.filter { $0.status == "completed" }.count, 0)
+    model.start(eva.step)
+    guard case .call(let exam) = model.destination else { return XCTFail("Missing exam") }
+    model.finish(exam)
+    guard case .review(let result) = model.destination else {
+      return XCTFail("Missing exam summary")
+    }
+    let short = eva.exampleReview(for: result)
+    XCTAssertEqual(short.transcript?.turns.map(\.id), [eva.turns[0].id])
+    XCTAssertNil(short.review?.rating)
+    XCTAssertEqual(model.path?.steps[4].latestAttemptId, exam.id)
+    XCTAssertNotEqual(model.path?.steps[4].status, "completed")
+    model.learn()
+    model.start(mara.step)
+    guard case .call(let practice) = model.destination else { return XCTFail("Missing practice") }
+    for _ in mara.dialogue { model.advancePreview(practice) }
+    model.finish(practice)
+    guard case .review(let parent) = model.destination else { return XCTFail("Missing summary") }
+    let review = mara.exampleReview(for: parent)
+    XCTAssertEqual(review.transcript?.turns.count, mara.dialogue.count)
+    let chosen = try XCTUnwrap(review.review?.moments.last)
+    model.start(mara.step, parent: parent, moment: chosen, revision: 1)
+    guard case .call(let replay) = model.destination else { return XCTFail("Missing replay") }
+    model.finish(replay)
+    model.finish(replay)
+    let reopened = Session(api: fakeAPI(), defaults: defaults)
+    HTTPContract.handle = { _ in (200, Data(#"{"path":null}"#.utf8)) }
+    try await reopened.refresh()
+    XCTAssertEqual(
+      reopened.path?.steps.filter { $0.status == "completed" }.map(\.id), [mara.step.id])
+    reopened.openLastAttempt(try XCTUnwrap(reopened.path?.steps[2]))
+    guard case .review(let restored) = reopened.destination else {
+      return XCTFail("Missing saved review")
+    }
+    XCTAssertEqual(restored.id, parent.id)
+    XCTAssertEqual(restored.previewRun?.offsets, parent.previewRun?.offsets)
+    XCTAssertEqual(reopened.lastMoment(restored, revision: 1), chosen.id)
+    XCTAssertEqual(reopened.replayCount(chosen, in: restored, revision: 1), 1)
+    XCTAssertEqual(reopened.replayCount(chosen, in: restored, revision: 2), 0)
+    let publication = path("published")
+    HTTPContract.handle = { _ in (200, publication) }
+    try await reopened.refresh()
+    let live = Session(api: fakeAPI(), defaults: defaults)
+    XCTAssertFalse(live.showingPreview)
+    XCTAssertEqual(live.path?.steps[2].status, "current")
+    HTTPContract.handle = { _ in (503, Data()) }
+    do {
+      try await live.refresh()
+      XCTFail("Expected outage")
+    } catch {}
+    XCTAssertEqual(live.path?.versionId, "published")
+  }
+  func testServerProgressChangeWithinSamePublicationReplacesCachedProgress() async throws {
+    let defaults = isolatedDefaults()
+    let session = Session(api: fakeAPI(), defaults: defaults)
+    let data = path("same")
+    HTTPContract.handle = { _ in (200, data) }
+    try await session.refresh()
+    var wire = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    var projection = try XCTUnwrap(wire["path"] as? [String: Any])
+    var steps = try XCTUnwrap(projection["steps"] as? [[String: Any]])
+    steps[2]["status"] = "completed"
+    steps[2]["latest_attempt_id"] = "server-call"
+    steps[3]["status"] = "current"
+    projection["steps"] = steps
+    wire["path"] = projection
+    let updated = try JSONSerialization.data(withJSONObject: wire)
+    HTTPContract.handle = { _ in (200, updated) }
+    try await session.refresh()
+    let reopened = Session(api: fakeAPI(), defaults: defaults)
+    let mara = try XCTUnwrap(reopened.path?.steps[2])
+    XCTAssertEqual(mara.status, "completed")
+    XCTAssertEqual(reopened.path?.steps[3].status, "current")
+    reopened.openLastAttempt(mara)
+    guard case .review(let last) = reopened.destination else {
+      return XCTFail("Missing live review")
+    }
+    XCTAssertEqual(last.id, "server-call")
+    XCTAssertFalse(last.isPreview)
+  }
+  func testUnfinishedPreviewRestoresOnlyObservedActivity() throws {
+    let defaults = isolatedDefaults()
+    let model = Session(api: fakeAPI(), defaults: defaults)
+    let scenario = OfflinePreview.cases[2]
+    model.start(scenario.step)
+    guard case .call(let call) = model.destination else { return XCTFail("Expected active call") }
+    model.advancePreview(call)
+    let reopened = Session(api: fakeAPI(), defaults: defaults)
+    reopened.openLastAttempt(try XCTUnwrap(reopened.path?.steps[2]))
+    guard case .review(let recovered) = reopened.destination else {
+      return XCTFail("Missing interrupted review")
+    }
+    let review = scenario.exampleReview(for: recovered)
+    XCTAssertEqual(review.transcript?.turns.map(\.id), Array(scenario.turns.prefix(2)).map(\.id))
+    XCTAssertEqual(review.attempt?.outcome, "interrupted")
+    XCTAssertNil(review.review?.rating)
+    XCTAssertNotEqual(reopened.path?.steps[2].status, "completed")
   }
 
   func testEverySpokenPreviewTurnHasAudibleSamples() throws {
@@ -426,7 +548,9 @@ private final class HTTPContract: URLProtocol {
     for (name, size) in [
       ("Case sheet", DynamicTypeSize.large), ("Case sheet large text", .accessibility2),
     ] {
-      let presented = LearnView().environmentObject(Session()).sheet(isPresented: .constant(true)) {
+      let presented = LearnView().environmentObject(testSession()).sheet(
+        isPresented: .constant(true)
+      ) {
         sheet.environment(\.dynamicTypeSize, size).preferredColorScheme(.dark)
       }
       await attach(presented, name, settle: .milliseconds(850)) { window in
@@ -443,7 +567,7 @@ private final class HTTPContract: URLProtocol {
     }
   }
   func testLearningPathScrollLeavesWordmarkAndProgressInPlace() async {
-    let view = LearnView().environmentObject(Session(api: fakeAPI()))
+    let view = LearnView().environmentObject(testSession())
     await attach(view, "Path scrolled to progress") { window in
       guard let scroll = self.scrollView(in: window),
         scroll.contentSize.height > scroll.bounds.height

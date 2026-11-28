@@ -8,7 +8,6 @@ struct CallView: View {
   @AppStorage("captions") private var captions = true
   @AppStorage("callNoise") private var noise = false
   @StateObject private var sampleSpeech = SampleSpeech()
-  @State private var sampleLine = 0
   @State private var sampleMuted = false
   @State private var sampleCaptions = true
   @State private var sampleNoise = false
@@ -40,12 +39,10 @@ struct CallView: View {
           .padding(.top, 32).padding(.bottom, 38)
           if encounter.isPreview, let scenario = OfflinePreview.scenario(for: encounter.step) {
             let lines = scenario.turns
-            let offset =
-              encounter.moment.flatMap { moment in
-                lines.firstIndex { $0.id == moment.excerpt.turnId }
-              } ?? 0
-            let line = lines[offset + sampleLine % (lines.count - offset)]
-            Text(clockText(line.startMs)).font(.subheadline.bold()).monospacedDigit()
+            let run = encounter.previewRun
+            let index = scenario.firstLine(for: encounter) + (run?.offsets.count ?? 1) - 1
+            let line = lines[min(index, lines.count - 1)]
+            Text(clockText(run?.offsets.last ?? 0)).font(.subheadline.bold()).monospacedDigit()
               .foregroundStyle(Theme.muted)
             if showCaptions {
               caption(
@@ -67,9 +64,16 @@ struct CallView: View {
               }
               Button {
                 sampleSpeech.stop()
-                sampleLine += 1
+                if index + 1 == lines.count {
+                  ending = true
+                } else {
+                  session.advancePreview(encounter)
+                }
               } label: {
-                Label("Next sample line", systemImage: "arrow.right").font(
+                Label(
+                  index + 1 == lines.count ? "Finish sample call" : "Next sample line",
+                  systemImage: index + 1 == lines.count ? "checkmark" : "arrow.right"
+                ).font(
                   .subheadline.weight(.semibold)
                 )
                 .padding(.horizontal, 16).frame(minHeight: 44).learnerGlass(
@@ -132,7 +136,9 @@ struct CallView: View {
       .onChange(of: voice.started) { _, _ in voice.setNoise(noise) }.onChange(of: noise) {
         _, value in voice.setNoise(value)
       }
-      .animation(reduceMotion ? nil : .smooth(duration: 0.22), value: sampleLine)
+      .animation(
+        reduceMotion ? nil : .smooth(duration: 0.22), value: encounter.previewRun?.offsets.count
+      )
       .animation(reduceMotion ? nil : .smooth(duration: 0.2), value: showCaptions)
       .animation(reduceMotion ? nil : .smooth(duration: 0.2), value: micMuted)
       .onDisappear { if encounter.isPreview { sampleSpeech.stop() } }
@@ -154,12 +160,12 @@ struct CallView: View {
         Button("Keep talking", role: .cancel) {}
         Button("End call", role: .destructive) {
           if encounter.isPreview { sampleSpeech.stop() }
-          session.finish(encounter, interrupted: voice.interrupted)
+          session.finish(encounter, interrupted: !encounter.isPreview && voice.interrupted)
         }
       } message: {
         Text(
           encounter.isPreview
-            ? "Open the example result for this call."
+            ? "Save the sample turns you reached and open the summary."
             : "Your available conversation will be saved.")
       }
       .sheet(isPresented: $details) {

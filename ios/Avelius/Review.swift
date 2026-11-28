@@ -27,9 +27,6 @@ struct ReviewView: View {
     if encounter.isPreview, let example = OfflinePreview.scenario(for: encounter.step) {
       let result = example.exampleReview(for: encounter)
       _current = State(initialValue: result)
-      if example.key == "mara" {
-        _selected = State(initialValue: result.review?.moments.dropFirst().first?.id)
-      }
     }
   }
   @State private var receivedTranscript = false
@@ -45,7 +42,16 @@ struct ReviewView: View {
   @State private var selected: String?
   @State private var error = ""
   private var moments: [Moment] { review?.moments.sorted { $0.atMs < $1.atMs } ?? [] }
-  private var focused: Moment? { moments.first { $0.id == selected } ?? moments.first }
+  private var focused: Moment? {
+    let saved = review.flatMap { session.lastMoment(encounter, revision: $0.transcriptRevision) }
+    return moments.first { $0.id == (selected ?? saved) } ?? moments.first
+  }
+  private func select(_ moment: Moment) {
+    selected = moment.id
+    if let review {
+      session.selectMoment(moment.id, in: encounter, revision: review.transcriptRevision)
+    }
+  }
   private func refresh() async throws {
     let api = session.api
     let detail = try await api.fetch("attempts/" + encounter.id, AttemptDetail.self)
@@ -55,8 +61,9 @@ struct ReviewView: View {
       selected = nil
       evidenceTurn = nil
     }
+    let statusChanged = attempt?.transcriptStatus != detail.attempt.transcriptStatus
     current.apply(detail)
-    if transcript == nil {
+    if transcript == nil || statusChanged || detail.attempt.transcriptStatus != "complete" {
       do {
         let result = try await api.fetch(
           "attempts/" + encounter.id + "/transcript?revision=" + String(rev), Transcript.self)
@@ -86,7 +93,10 @@ struct ReviewView: View {
         VStack(alignment: .leading, spacing: 16) {
           VStack(alignment: .leading, spacing: 12) {
             IconControl(symbol: "chevron.left", label: backTitle, action: goBack)
-            Text("Call summary").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+            Text(
+              encounter.step.isExam
+                ? "Exam summary" : encounter.isReplay ? "Replay summary" : "Call summary"
+            ).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
             HStack(spacing: 12) {
               Portrait(step: encounter.step, size: 50)
               VStack(alignment: .leading, spacing: 2) {
@@ -110,7 +120,7 @@ struct ReviewView: View {
               Text(moment.title).font(.headline)
             }.panel()
           }
-          if let review {
+          if let review, !encounter.isPreview || review.rating != nil {
             Button {
               sheet = .rating
             } label: {
@@ -212,18 +222,22 @@ struct ReviewView: View {
     if encounter.isReplay { session.original(encounter) } else { session.learn() }
   }
   @ViewBuilder private var reviewItems: some View {
-    let hasPracticeReview = review != nil && !encounter.step.isExam && !encounter.isReplay
+    let practice = !encounter.step.isExam && !encounter.isReplay
+    let hasObjectives = practice && !(review?.objectives.isEmpty ?? true)
+    let hasTimeline = practice && (hasObjectives || !moments.isEmpty)
     let count = visibleTurns.count
-    if hasPracticeReview || count > 0 {
+    if hasTimeline || count > 0 {
       VStack(alignment: .leading, spacing: 8) {
-        if hasPracticeReview {
+        if hasTimeline {
           Text("Review your call").font(.title2.bold()).accessibilityAddTraits(.isHeader)
         }
         VStack(spacing: 0) {
-          if hasPracticeReview {
+          if hasObjectives {
             reviewLink(
               "Expected actions", "See how you did against the objectives", "checklist", .actions,
               divider: true)
+          }
+          if hasTimeline {
             reviewLink(
               "Call timeline", "Review and retry key moments", "clock", .timeline,
               divider: count > 0)
@@ -238,7 +252,11 @@ struct ReviewView: View {
     }
   }
   private var statusTitle: String {
-    switch attempt?.reviewStatus {
+    if encounter.isPreview, let scenario = OfflinePreview.scenario(for: encounter.step) {
+      return "You reached " + String(visibleTurns.count) + " of " + String(scenario.dialogue.count)
+        + " sample turns. Finish the conversation to see its example rating."
+    }
+    return switch attempt?.reviewStatus {
     case "failed": "Feedback could not be prepared."
     case "unavailable": "There is insufficient evidence for feedback."
     default: "Preparing your feedback…"
@@ -248,7 +266,7 @@ struct ReviewView: View {
     VStack(alignment: .leading, spacing: 8) {
       if disclosure {
         HStack {
-          Text("Overall rating").font(.subheadline)
+          Text(encounter.isPreview ? "Example rating" : "Overall rating").font(.subheadline)
           Spacer()
           Image(systemName: "chevron.right")
         }.foregroundStyle(Theme.secondary)
@@ -388,7 +406,7 @@ struct ReviewView: View {
             ForEach(moments) { m in
               let active = focused?.id == m.id
               Button {
-                withAnimation(reduceMotion ? nil : .smooth(duration: 0.24)) { selected = m.id }
+                withAnimation(reduceMotion ? nil : .smooth(duration: 0.24)) { select(m) }
               } label: {
                 HStack(spacing: 12) {
                   GeometryReader { g in
@@ -403,8 +421,15 @@ struct ReviewView: View {
                   }.frame(width: 10)
                   Text(clockText(m.atMs)).font(.caption.monospacedDigit().weight(.semibold))
                     .foregroundStyle(active ? Theme.mint : Theme.secondary)
-                  Text(m.title).font(.subheadline.weight(active ? .semibold : .regular))
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 12)
+                  VStack(alignment: .leading, spacing: 3) {
+                    Text(m.title).font(.subheadline.weight(active ? .semibold : .regular))
+                    let count = session.replayCount(
+                      m, in: encounter, revision: review.transcriptRevision)
+                    if count > 0 {
+                      Text(count == 1 ? "Replayed once" : "Replayed " + String(count) + " times")
+                        .font(.caption).foregroundStyle(Theme.mint)
+                    }
+                  }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 12)
                 }.padding(.horizontal, 12).frame(minHeight: 52)
                   .background(
                     active ? Theme.surface : .clear, in: RoundedRectangle(cornerRadius: 12)
@@ -424,7 +449,10 @@ struct ReviewView: View {
             .font(.caption.weight(.semibold)).foregroundStyle(Theme.secondary)
             Text(m.title).font(.title3.bold())
             if let turn = transcript?.turns.first(where: { $0.id == m.excerpt.turnId }) {
-              Text(turn.speaker == "patient" ? encounter.step.patientName : "You").font(
+              Text(
+                turn.speaker == "patient"
+                  ? encounter.step.patientName : encounter.isPreview ? "Sample learner" : "You"
+              ).font(
                 .caption.bold()
               ).foregroundStyle(Theme.mint)
               Text(m.excerpt.quote)
@@ -463,7 +491,7 @@ struct ReviewView: View {
                   if let moment = moments.first(where: { $0.excerpt.turnId == evidence.turnId })
                     ?? moments.first(where: { $0.turnIds.contains(evidence.turnId) })
                   {
-                    selected = moment.id
+                    select(moment)
                     sheet = .timeline
                   } else {
                     evidenceTurn = evidence.turnId
@@ -481,7 +509,8 @@ struct ReviewView: View {
     let patient = turn.speaker == "patient"
     return VStack(alignment: .leading, spacing: 5) {
       HStack(alignment: .firstTextBaseline, spacing: 6) {
-        Text(patient ? encounter.step.patientName : "You").font(.caption.weight(.semibold))
+        Text(patient ? encounter.step.patientName : encounter.isPreview ? "Sample learner" : "You")
+          .font(.caption.weight(.semibold))
           .foregroundStyle(patient ? Theme.mint : Theme.secondary)
         Spacer()
         Text(clockText(turn.startMs)).monospacedDigit().font(.caption2).foregroundStyle(Theme.muted)
