@@ -88,6 +88,9 @@ jobs:
       - name: Q2 encounter loop
         working-directory: backend/encounters
         run: uv run --frozen pytest -q -s tests/integration/test_encounter_loop.py
+      - name: Published path, TLS media, exam and replay
+        working-directory: backend/encounters
+        run: uv run --frozen pytest -q -s tests/integration/test_path_loop.py
       - name: Package the tested API images
         if: needs.changes.outputs.release == 'true' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: |

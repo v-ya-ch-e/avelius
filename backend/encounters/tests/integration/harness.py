@@ -180,9 +180,11 @@ class Stack:
         return response
 
     def c(self, method, path, **kwargs):
+        __tracebackhide__ = True
         return self.call("cases", method, path, **kwargs)
 
     def e(self, method, path, **kwargs):
+        __tracebackhide__ = True
         return self.call("encounters", method, path, **kwargs)
 
     def studio(self):
