@@ -1,0 +1,42 @@
+{
+  "transcript_revision": 1,
+  "summary": "You invited Mara to describe her week. Your question gave her room to answer.",
+  "summary_evidence": [
+    {
+      "turn_id": "00000000-0000-0000-0000-000000000004",
+      "quote": "What does a typical week look like for you?"
+    }
+  ],
+  "objectives": [
+    {
+      "objective_id": "00000000-0000-0000-0000-000000000006",
+      "label": "Invite the patient's account",
+      "status": "demonstrated",
+      "explanation": "The question invited Mara's account.",
+      "evidence": [
+        {
+          "turn_id": "00000000-0000-0000-0000-000000000004",
+          "quote": "What does a typical week look like for you?"
+        }
+      ],
+      "limitation": null
+    }
+  ],
+  "moments": [
+    {
+      "id": "00000000-0000-0000-0000-00000000000a",
+      "at_ms": 200,
+      "type": "useful_question",
+      "title": "An open question",
+      "explanation": "You asked about her week.",
+      "turn_ids": [
+        "00000000-0000-0000-0000-000000000004"
+      ],
+      "excerpt": {
+        "turn_id": "00000000-0000-0000-0000-000000000004",
+        "quote": "What does a typical week look like for you?"
+      },
+      "objective_id": "00000000-0000-0000-0000-000000000006"
+    }
+  ]
+}

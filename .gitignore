@@ -17,3 +17,6 @@ thumbs.db
 
 # Logs and temproraries
 *.log
+.venv/
+.pytest_cache/
+.env

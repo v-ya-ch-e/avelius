@@ -1,0 +1,11 @@
+{
+  "id": "00000000-0000-0000-0000-000000000004",
+  "speaker": "student",
+  "start_ms": 200,
+  "end_ms": 2400,
+  "text": "What does a typical week look like for you?",
+  "finality": "final",
+  "interrupted": false,
+  "delivery": "captured",
+  "verified_prefix_chars": 43
+}

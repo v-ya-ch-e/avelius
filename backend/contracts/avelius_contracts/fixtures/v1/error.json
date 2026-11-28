@@ -1,0 +1,8 @@
+{
+  "error": {
+    "code": "stale_draft",
+    "message": "Reload the saved draft.",
+    "fields": [],
+    "current_revision": 8
+  }
+}

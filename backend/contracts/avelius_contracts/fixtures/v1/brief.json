@@ -1,0 +1,19 @@
+{
+  "title": "Understanding the patient's routine",
+  "task": "Explore a daily medication routine.",
+  "course_label": "Patient conversations",
+  "student_brief": "Mara has come for a routine follow-up.",
+  "estimated_minutes": 4,
+  "case_id": "00000000-0000-0000-0000-000000000001",
+  "version_id": "00000000-0000-0000-0000-000000000002",
+  "version_number": 1,
+  "language": "en",
+  "patient": {
+    "name": "Mara Weber",
+    "age_years": 46,
+    "portrait_url": "/assets/mara-v1.svg"
+  },
+  "focus": [
+    "Invite the patient's account"
+  ]
+}

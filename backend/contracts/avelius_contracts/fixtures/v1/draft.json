@@ -1,0 +1,75 @@
+{
+  "schema_version": 1,
+  "language": "en",
+  "lesson": {
+    "title": "Understanding the patient's routine",
+    "task": "Explore a daily medication routine.",
+    "course_label": "Patient conversations",
+    "student_brief": "Mara has come for a routine follow-up.",
+    "estimated_minutes": 4
+  },
+  "patient": {
+    "name": "Mara Weber",
+    "age_years": 46,
+    "portrait_key": "mara-v1"
+  },
+  "facts": [
+    {
+      "id": "00000000-0000-0000-0000-000000000005",
+      "label": "Daily routine",
+      "truth": "Mara takes a tablet each day.",
+      "knowledge": "known",
+      "patient_wording": "I take a tablet once a day.",
+      "uncertainty_note": null
+    }
+  ],
+  "rules": [
+    {
+      "id": "00000000-0000-0000-0000-000000000007",
+      "fact_id": "00000000-0000-0000-0000-000000000005",
+      "stage": "opening",
+      "mode": "opening",
+      "initial_response": null,
+      "suitable_approaches": [],
+      "boundaries": [],
+      "objective_id": null
+    }
+  ],
+  "objectives": [
+    {
+      "id": "00000000-0000-0000-0000-000000000006",
+      "public_focus": "Invite the patient's account",
+      "demonstrated": "Ask an open, non-leading question.",
+      "partly_demonstrated": "Invite an account with a narrow prompt.",
+      "fact_ids": [
+        "00000000-0000-0000-0000-000000000005"
+      ]
+    }
+  ],
+  "missing_detail_reply": "I'm not sure.",
+  "presets": [
+    {
+      "key": "reserved",
+      "voice_key": "mara-en-v1",
+      "style": "Brief",
+      "opening": "I take a tablet once a day.",
+      "opening_fact_ids": [
+        "00000000-0000-0000-0000-000000000005"
+      ],
+      "private_concern_fact_id": null,
+      "reluctance": null
+    },
+    {
+      "key": "talkative",
+      "voice_key": "mara-en-v1",
+      "style": "Expansive",
+      "opening": "I take a tablet once a day.",
+      "opening_fact_ids": [
+        "00000000-0000-0000-0000-000000000005"
+      ],
+      "private_concern_fact_id": null,
+      "reluctance": null
+    }
+  ],
+  "active_preset": "reserved"
+}

@@ -1,0 +1,57 @@
+name: avelius
+x-encounters-env: &encounters-env
+  DATABASE_URL: postgresql+psycopg://encounters:encounters_local@postgres/avelius
+  CASES_URL: http://cases:8000
+  ADAPTER_MODE: fixture
+  LOCAL_HTTP: '1'
+  DEMO_JWT_KEY: local-demo-key-aaaaaaaaaaaaaaaaaaaaaaaa
+  SERVICE_TOKEN: local-service-aaaaaaaaaaaaaaaaaaaaaaaa
+  ADAPTER_TOKEN: local-adapter-aaaaaaaaaaaaaaaaaaaaaaaa
+  WEBHOOK_SECRET: local-webhook-aaaaaaaaaaaaaaaaaaaaaaaa
+  JOIN_ENCRYPTION_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+x-ready: &ready
+  test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+  interval: 2s
+  timeout: 5s
+  retries: 30
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: avelius
+      POSTGRES_PASSWORD: admin_local
+    ports: ["127.0.0.1:${POSTGRES_PORT:-55432}:5432"]
+    volumes:
+      - data:/var/lib/postgresql/data
+      - ./postgres/init.sql:/docker-entrypoint-initdb.d/10-roles.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d avelius"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  cases:
+    build: {context: ., dockerfile: cases/Dockerfile}
+    environment:
+      DATABASE_URL: postgresql+psycopg://cases:cases_local@postgres/avelius
+      LOCAL_HTTP: '1'
+      DEMO_JWT_KEY: local-demo-key-aaaaaaaaaaaaaaaaaaaaaaaa
+      SERVICE_TOKEN: local-service-aaaaaaaaaaaaaaaaaaaaaaaa
+    ports: ["127.0.0.1:${CASES_PORT:-58001}:8000"]
+    healthcheck: *ready
+  encounters:
+    image: avelius-encounters:local
+    build: {context: ., dockerfile: encounters/Dockerfile}
+    environment: *encounters-env
+    ports: ["127.0.0.1:${ENCOUNTERS_PORT:-58002}:8000"]
+    healthcheck: *ready
+  worker:
+    image: avelius-encounters:local
+    command: ["python", "-m", "app.worker"]
+    environment: *encounters-env
+    healthcheck:
+      test: ["CMD", "python", "-m", "app.worker", "--check"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+volumes:
+  data:
