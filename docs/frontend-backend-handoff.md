@@ -2,6 +2,8 @@
 
 These clients poll visible data every second and refresh on foreground entry. Voice uses the provider's bidirectional audio connection. The two-second update target starts when the backend commits. Review generation and voice latency are measured separately.
 
+The [backend release runbook](backend-release.md) documents the deployed single-case route `GET /v1/practice` and its bearer requirement. The production proxy also needs a route for `GET /v1/learn/path`. During verification the former returned 401 without a token and the latter returned 404. The iPhone bundles five fictional patients so the presenter can explore learner screens until an ordered publication is available. Sample calls, grades and replays stay on the device. Each real attempt still requires the published contract.
+
 ## Existing interfaces
 
 Both clients call `https://doubleu.team/v1/` directly and send no application access token for the single-presenter demo. The existing services expect scoped bearer credentials. The backend owner must reconcile that access policy at the demo deployment so Studio and the learner can use their respective routes. Provider join credentials remain short-lived and server-issued. The deployed origin must route Cases and Encounters under one host. Current canonical [models and examples](../backend/contracts/), [attempt lifecycle](attempts.md), [transcript events](transcript.md), [auth](access.md), [review](review.md) and [voice](voice.md) apply. Existing single-case Practice and Studio routes serve an individual case, while the new path routes below coordinate an ordered publication.

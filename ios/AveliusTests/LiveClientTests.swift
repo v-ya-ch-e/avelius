@@ -146,6 +146,106 @@ private final class HTTPContract: URLProtocol {
     XCTAssertNil(displayed.transcript)
     XCTAssertEqual(displayed.attempt?.transcriptRevision, 2)
   }
+  func testFivePatientPreviewSurvivesMissingRouteAndOfflineBriefBecomesPublished() async throws {
+    let model = Session(api: fakeAPI())
+    XCTAssertTrue(model.showingPreview)
+    XCTAssertEqual(
+      model.path?.steps.map(\.patientName),
+      ["Daniel Brooks", "Leyla Demir", "Mara Weber", "Jonas Fischer", "Eva Park"])
+    XCTAssertEqual(model.path?.steps.last?.objectives, [])
+    let mara = try XCTUnwrap(model.path?.steps[2])
+    model.brief(mara)
+    for status in [404, 503] {
+      HTTPContract.handle = { req in
+        XCTAssertEqual(req.httpMethod, "GET")
+        return (status, Data())
+      }
+      do {
+        try await model.refresh()
+        XCTFail("Expected unavailable path")
+      } catch {}
+      XCTAssertEqual(model.path?.steps.count, 5)
+      XCTAssertTrue(model.showingPreview)
+    }
+    HTTPContract.handle = { _ in (200, Data(#"{"path":null}"#.utf8)) }
+    try await model.refresh()
+    XCTAssertTrue(model.showingPreview)
+    let live = path("published")
+    HTTPContract.handle = { _ in (200, live) }
+    try await model.refresh()
+    XCTAssertFalse(model.showingPreview)
+    XCTAssertEqual(model.path?.versionId, "published")
+    guard case .brief("s2") = model.destination else {
+      return XCTFail("Expected the published Mara brief")
+    }
+    XCTAssertTrue(model.changedBrief)
+    model.start(mara, expectedVersion: OfflinePreview.path.versionId)
+    XCTAssertFalse(model.busy)
+    model.acknowledge()
+    XCTAssertFalse(model.changedBrief)
+    HTTPContract.handle = { _ in (503, Data()) }
+    do {
+      try await model.refresh()
+      XCTFail("Expected unavailable path")
+    } catch {}
+    XCTAssertEqual(model.path?.versionId, "published")
+    XCTAssertFalse(model.showingPreview)
+  }
+  func testPreviewCallReviewAndReplayStayLocalAcrossRecovery() async throws {
+    let model = Session(api: fakeAPI())
+    let scenario = OfflinePreview.cases[2]
+    HTTPContract.handle = { _ in
+      XCTFail("A preview attempted an API write")
+      throw URLError(.badURL)
+    }
+    model.brief(scenario.step)
+    model.start(scenario.step)
+    guard case .call(let sample) = model.destination, sample.isPreview else {
+      return XCTFail("Expected sample call")
+    }
+    let published = path("live")
+    HTTPContract.handle = { req in
+      XCTAssertEqual(req.httpMethod, "GET")
+      XCTAssertEqual(req.url?.path, "/v1/learn/path")
+      return (200, published)
+    }
+    try await model.refresh()
+    model.finish(sample)
+    guard case .review(let review) = model.destination, review.isPreview else {
+      return XCTFail("Expected sample review")
+    }
+    let result = scenario.exampleReview(for: review)
+    let moment = try XCTUnwrap(result.review?.moments.first)
+    XCTAssertTrue(
+      result.transcript?.turns.contains(where: { $0.id == moment.excerpt.turnId }) == true)
+    model.start(sample.step, parent: review, moment: moment, revision: 1)
+    guard case .call(let replay) = model.destination, replay.isPreview else {
+      return XCTFail("Expected local replay")
+    }
+    model.finish(replay)
+    model.original(replay)
+    guard case .review(let original) = model.destination else {
+      return XCTFail("Expected original review")
+    }
+    XCTAssertEqual(original.id, sample.id)
+    XCTAssertTrue(original.isPreview)
+    model.learn()
+    XCTAssertEqual(model.path?.versionId, "live")
+  }
+  func testOfflineLearnerScreensRenderFromFreshSession() async throws {
+    let model = Session(api: fakeAPI())
+    let step = try XCTUnwrap(model.path?.steps[2])
+    await attach(LearnView().environmentObject(model), "Offline path")
+    model.brief(step)
+    await attach(BriefView(step: step).environmentObject(model), "Offline brief")
+    model.start(step)
+    guard case .call(let sample) = model.destination else { return XCTFail("Expected sample call") }
+    await attach(
+      CallView(encounter: sample, voice: model.voice).environmentObject(model),
+      "Offline sample call")
+    model.finish(sample)
+    await attach(ReviewView(encounter: sample).environmentObject(model), "Offline sample review")
+  }
   func testVisiblePathPollObservesNextPublicationWithinTwoSeconds() async {
     let model = Session(api: fakeAPI())
     let first = path("one")

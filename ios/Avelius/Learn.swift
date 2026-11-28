@@ -1,30 +1,6 @@
 import AVFAudio
 import SwiftUI
 
-private struct PathUpdates: ViewModifier {
-  @EnvironmentObject var session: Session
-  @Environment(\.scenePhase) var phase
-  func body(content: Content) -> some View {
-    content.task(id: phase) {
-      guard phase == .active else { return }
-      var hadFailure = false
-      await pollVisible(
-        {
-          try await session.refresh()
-          if hadFailure {
-            session.notice = ""
-            hadFailure = false
-          }
-        },
-        failed: {
-          hadFailure = true
-          session.notice =
-            ($0 as? ClientError)?.status == 503
-            ? "The learning path is temporarily unavailable. Retrying…" : $0.localizedDescription
-        })
-    }
-  }
-}
 struct LearnView: View {
   @EnvironmentObject var session: Session
   @ScaledMetric(relativeTo: .body) private var rowHeight: CGFloat = 149
@@ -44,6 +20,11 @@ struct LearnView: View {
               Theme.border, in: Circle())
           }.buttonStyle(.plain).accessibilityLabel("Learner account")
         }.padding(.bottom, 14)
+        if session.showingPreview {
+          Label("Sample path · updates when published", systemImage: "eye")
+            .font(.subheadline).foregroundStyle(Theme.mint).padding(.bottom, 8)
+        }
+        Problem(text: session.pathError)
         Problem(text: session.notice)
         if let path = session.path, !path.steps.isEmpty {
           ForEach(Array(path.steps.enumerated()), id: \.element.id) { index, step in
@@ -68,68 +49,79 @@ struct LearnView: View {
           ProgressView("Loading learning path").padding(.vertical, 50)
         }
       }.padding(.horizontal, Theme.inset).padding(.top, 8)
-    }.modifier(PathUpdates())
-      .sheet(item: $selectedBrief) { initial in
-        if let step = session.path?.steps.first(where: { $0.id == initial.id }) {
-          VStack(alignment: .leading, spacing: 16) {
-            HStack {
-              Text("Case brief").font(.title.bold())
-              Spacer()
-              Button("Done") { selectedBrief = nil }
+    }
+    .onChange(of: session.showingPreview) { wasPreview, nowPreview in
+      if wasPreview, !nowPreview, let selectedBrief {
+        self.selectedBrief = session.publishedMatch(for: selectedBrief)
+      }
+    }
+    .sheet(item: $selectedBrief) { initial in
+      if let step = session.path?.steps.first(where: { $0.id == initial.id }) {
+        VStack(alignment: .leading, spacing: 16) {
+          HStack {
+            Text("Case brief").font(.title.bold())
+            Spacer()
+            Button("Done") { selectedBrief = nil }
+          }
+          if session.showingPreview {
+            Text("Sample brief").font(.subheadline).foregroundStyle(Theme.mint)
+          }
+          HStack {
+            Portrait(step: step, size: 60)
+            VStack(alignment: .leading) {
+              Text(step.patientName).font(.headline)
+              Text(step.patientSubtitle).font(.caption)
             }
-            HStack {
-              Portrait(step: step, size: 60)
-              VStack(alignment: .leading) {
-                Text(step.patientName).font(.headline)
-                Text(String(step.ageYears) + " years old · Simulated patient").font(.caption)
-              }
+          }
+          Text(step.title).font(.title2.bold())
+          Text(step.brief)
+          Label(String(step.estimatedMinutes) + " min", systemImage: "clock")
+          if !step.isExam {
+            Text("Practice goals").font(.headline)
+            ForEach(Array(step.objectives.enumerated()), id: \.offset) { _, o in
+              Label(o, systemImage: "checkmark.circle")
             }
-            Text(step.title).font(.title2.bold())
-            Text(step.brief)
-            Label(String(step.estimatedMinutes) + " min", systemImage: "clock")
-            if !step.isExam {
-              Text("Practice goals").font(.headline)
-              ForEach(Array(step.objectives.enumerated()), id: \.offset) { _, o in
-                Label(o, systemImage: "checkmark.circle")
-              }
-            }
-            if previewVersion != session.path?.versionId {
-              Text("This brief has been updated. Review the changes before starting.")
-            }
-            if let id = step.latestAttemptId {
-              Button("View last attempt") {
-                selectedBrief = nil
-                session.destination = .review(
-                  Encounter(id: id, version: session.path?.versionId ?? "", step: step))
-              }
-            }
-            ActionButton(
-              title: previewVersion != session.path?.versionId ? "Use updated brief" : "Start case"
-            ) {
-              if previewVersion != session.path?.versionId {
-                previewVersion = session.path?.versionId ?? ""
-                return
-              }
+          }
+          if previewVersion != session.path?.versionId {
+            Text("This brief has been updated. Review the changes before starting.")
+          }
+          if let id = step.latestAttemptId {
+            Button("View last attempt") {
               selectedBrief = nil
-              if UserDefaults.standard.bool(forKey: "transcriptionAcknowledged")
-                && AVAudioApplication.shared.recordPermission == .granted
-              {
-                session.start(step, expectedVersion: previewVersion)
-              } else {
-                session.brief(step)
-              }
-            }.disabled(!step.canStart)
-          }.padding(Theme.inset).presentationDetents([.large]).presentationDragIndicator(.visible)
-            .presentationBackground(Theme.panel)
-        } else {
-          Text("This step changed.").onAppear { selectedBrief = nil }
-        }
+              session.destination = .review(
+                Encounter(id: id, version: session.path?.versionId ?? "", step: step))
+            }
+          }
+          ActionButton(
+            title: previewVersion != session.path?.versionId
+              ? "Use updated brief" : session.showingPreview ? "Preview call" : "Start case"
+          ) {
+            if previewVersion != session.path?.versionId {
+              previewVersion = session.path?.versionId ?? ""
+              return
+            }
+            selectedBrief = nil
+            if session.showingPreview {
+              session.start(step, expectedVersion: previewVersion)
+            } else if UserDefaults.standard.bool(forKey: "transcriptionAcknowledged")
+              && AVAudioApplication.shared.recordPermission == .granted
+            {
+              session.start(step, expectedVersion: previewVersion)
+            } else {
+              session.brief(step)
+            }
+          }.disabled(!step.canStart && previewVersion == session.path?.versionId)
+        }.padding(Theme.inset).presentationDetents([.large]).presentationDragIndicator(.visible)
+          .presentationBackground(Theme.panel)
+      } else {
+        Text("This step changed.").onAppear { selectedBrief = nil }
       }
-      .alert("Learner workspace", isPresented: $accessMenu) {
-        Button("Done", role: .cancel) {}
-      } message: {
-        Text("Single-user demo on doubleu.team")
-      }
+    }
+    .alert("Learner workspace", isPresented: $accessMenu) {
+      Button("Done", role: .cancel) {}
+    } message: {
+      Text("Single-user demo on doubleu.team")
+    }
   }
 }
 private struct PathRow: View {
@@ -193,6 +185,9 @@ struct BriefView: View {
         VStack(alignment: .leading, spacing: 24) {
           BackControl { session.learn() }.disabled(session.busy)
           Text("Before the call").font(.largeTitle.bold())
+          if session.showingPreview {
+            Text("Sample brief").font(.subheadline).foregroundStyle(Theme.mint)
+          }
           VStack(alignment: .leading, spacing: 16) {
             Label("Patient conversations", systemImage: "graduationcap").font(
               .caption.weight(.semibold)
@@ -202,7 +197,7 @@ struct BriefView: View {
               Portrait(step: step, size: 56)
               VStack(alignment: .leading, spacing: 4) {
                 Text(step.patientName).font(.headline)
-                Text(String(step.ageYears) + " years old · Simulated patient").font(.caption)
+                Text(step.patientSubtitle).font(.caption)
                   .foregroundStyle(Theme.secondary)
               }
             }
@@ -226,7 +221,8 @@ struct BriefView: View {
             }
           }
           Problem(text: session.notice)
-          if AVAudioApplication.shared.recordPermission == .denied {
+          Problem(text: session.pathError)
+          if !session.showingPreview && AVAudioApplication.shared.recordPermission == .denied {
             Link(
               "Open microphone settings",
               destination: URL(string: UIApplication.openSettingsURLString)!)
@@ -240,10 +236,14 @@ struct BriefView: View {
         ActionButton(
           title: session.changedBrief
             ? "Use updated brief"
-            : session.busy ? "Joining…" : step.canStart ? "Start conversation" : "Upcoming"
+            : session.showingPreview
+              ? "Preview call"
+              : session.busy ? "Joining…" : step.canStart ? "Start conversation" : "Upcoming"
         ) {
           if session.changedBrief {
             session.acknowledge()
+          } else if session.showingPreview {
+            session.start(step, expectedVersion: OfflinePreview.path.versionId)
           } else if !acknowledged || AVAudioApplication.shared.recordPermission != .granted {
             permission = true
           } else {
@@ -251,7 +251,7 @@ struct BriefView: View {
           }
         }.disabled(session.busy || (!step.canStart && !session.changedBrief))
       }.padding(.horizontal, Theme.inset).padding(.bottom, 8)
-    }.modifier(PathUpdates()).sheet(isPresented: $permission) {
+    }.sheet(isPresented: $permission) {
       VStack(alignment: .leading, spacing: 15) {
         Image(systemName: "mic.fill").font(.title).foregroundStyle(Theme.mint)
         Text("Enable your microphone").font(.title.bold())

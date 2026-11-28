@@ -7,7 +7,11 @@ struct LearningPath: Codable {
 }
 struct LearningStep: Codable, Identifiable {
   let id, kind, title, topic, patientName, portraitKey, brief, status: String
-  let ageYears, estimatedMinutes: Int
+  let ageYears: Int?
+  let estimatedMinutes: Int
+  var patientSubtitle: String {
+    ageYears.map { String($0) + " years old · Simulated patient" } ?? "Simulated patient"
+  }
   let objectives: [String]
   let canStart: Bool
   let latestAttemptId, briefPresentation, completionView: String?
@@ -66,6 +70,7 @@ struct Encounter: Codable {
   var parent: String?
   var moment: Moment?
   var parentRevision: Int?
+  var isPreview = false
   var isReplay: Bool { parent != nil }
   var heading: String { isReplay ? "Replay call" : step.isExam ? "Exam call" : "Practice call" }
 }

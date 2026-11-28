@@ -4,7 +4,9 @@ import SwiftUI
 @MainActor final class Session: ObservableObject {
   let api: API
   @Published var destination: Destination = .learn
-  @Published var path: LearningPath?
+  @Published var path: LearningPath? = OfflinePreview.path
+  @Published private(set) var showingPreview = true
+  @Published var pathError = ""
   @Published var loaded = false
   @Published var notice = ""
   @Published var busy = false
@@ -15,7 +17,14 @@ import SwiftUI
   private var closing = false
   private var sendingEnds = false
   init(api: API = API()) { self.api = api }
+  var shouldRefreshPath: Bool {
+    switch destination {
+    case .learn, .brief: return true
+    case .call(let e), .review(let e), .complete(let e): return e.isPreview
+    }
+  }
   func learn() {
+    briefVersion = ""
     destination = .learn
     notice = ""
     changedBrief = false
@@ -29,16 +38,36 @@ import SwiftUI
   func refresh() async throws {
     let next = try await api.fetch("learn/path", PathResponse.self).path
     try Task.checkCancellation()
+    let previous = path
+    let wasPreview = showingPreview
+    showingPreview = next == nil
+    let displayed = next ?? OfflinePreview.path
+    path = displayed
+    pathError = ""
     if case .brief(let id) = destination {
-      if next?.steps.contains(where: { $0.id == id }) != true {
-        learn()
-        notice = "This step changed. Choose a case from the updated path."
-      } else if next?.versionId != briefVersion {
+      if let step = displayed.steps.first(where: { $0.id == id }) {
+        if displayed.versionId != briefVersion || wasPreview != showingPreview {
+          changedBrief = true
+          destination = .brief(step.id)
+        }
+      } else if wasPreview, !showingPreview,
+        let old = previous?.steps.first(where: { $0.id == id }),
+        let replacement = publishedMatch(for: old)
+      {
+        destination = .brief(replacement.id)
         changedBrief = true
+      } else {
+        learn()
+        notice = "The path has changed. Choose a case from the updated path."
       }
     }
-    path = next
     loaded = true
+  }
+  func publishedMatch(for preview: LearningStep) -> LearningStep? {
+    let matches = path?.steps.filter {
+      $0.kind == preview.kind && $0.patientName == preview.patientName
+    }
+    return matches?.count == 1 ? matches?.first : nil
   }
   func acknowledge() {
     briefVersion = path?.versionId ?? ""
@@ -53,8 +82,21 @@ import SwiftUI
     let version =
       parent?.version ?? expectedVersion
       ?? (briefVersion.isEmpty ? path?.versionId ?? "" : briefVersion)
-    guard parent != nil || (version == path?.versionId && !changedBrief && step.canStart) else {
+    guard
+      parent != nil
+        || (version == path?.versionId && !changedBrief && step.canStart
+          && path?.steps.contains(where: { $0.id == step.id }) == true)
+    else {
       changedBrief = true
+      return
+    }
+    if parent?.isPreview ?? showingPreview {
+      guard OfflinePreview.scenario(for: step) != nil else { return }
+      notice = ""
+      destination = .call(
+        Encounter(
+          id: UUID().uuidString, version: version, step: step,
+          parent: parent?.id, moment: moment, parentRevision: revision, isPreview: true))
       return
     }
     busy = true
@@ -118,7 +160,7 @@ import SwiftUI
     }
   }
   func retryConnection(_ encounter: Encounter) {
-    guard !busy, !closing else { return }
+    guard !encounter.isPreview, !busy, !closing else { return }
     busy = true
     startJob = Task {
       defer {
@@ -140,6 +182,12 @@ import SwiftUI
   }
   func finish(_ encounter: Encounter, interrupted: Bool = false) {
     guard !closing else { return }
+    if encounter.isPreview {
+      destination =
+        encounter.isReplay || encounter.step.completionView == "completion"
+        ? .complete(encounter) : .review(encounter)
+      return
+    }
     closing = true
     startJob?.cancel()
     let active = voice
@@ -185,7 +233,8 @@ import SwiftUI
       learn()
       return
     }
-    destination = .review(Encounter(id: id, version: replay.version, step: replay.step))
+    destination = .review(
+      Encounter(id: id, version: replay.version, step: replay.step, isPreview: replay.isPreview))
   }
 }
 

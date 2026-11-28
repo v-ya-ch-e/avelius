@@ -20,6 +20,12 @@ struct ReviewView: View {
   @Environment(\.scenePhase) private var phase
   let encounter: Encounter
   @State private var current = CurrentReview()
+  init(encounter: Encounter) {
+    self.encounter = encounter
+    if encounter.isPreview, let example = OfflinePreview.scenario(for: encounter.step) {
+      _current = State(initialValue: example.exampleReview(for: encounter))
+    }
+  }
   @State private var receivedTranscript = false
   private var visibleTurns: [SpokenTurn] {
     if let transcript { return transcript.turns }
@@ -68,7 +74,12 @@ struct ReviewView: View {
       ScrollView {
         VStack(alignment: .leading, spacing: 20) {
           BackControl { session.learn() }
-          Text("Call summary").font(.largeTitle.bold())
+          Text(encounter.isPreview ? "Sample call summary" : "Call summary").font(
+            .largeTitle.bold())
+          if encounter.isPreview {
+            Text("Example feedback from a scripted exchange.").font(.subheadline).foregroundStyle(
+              Theme.mint)
+          }
           HStack {
             Portrait(step: encounter.step, size: 50)
             VStack(alignment: .leading) {
@@ -133,7 +144,7 @@ struct ReviewView: View {
         .horizontal, Theme.inset
       ).padding(.bottom, 8)
     }.task(id: phase) {
-      guard phase == .active else { return }
+      guard phase == .active, !encounter.isPreview else { return }
       await pollVisible({ try await refresh() }, failed: { error = $0.localizedDescription })
     }
     .sheet(item: $sheet) { item in
@@ -235,7 +246,7 @@ struct ReviewView: View {
         }
         Button("Show full transcript") { evidenceTurn = nil }
       } else {
-        if !receivedTranscript && !visibleTurns.isEmpty {
+        if !encounter.isPreview && !receivedTranscript && !visibleTurns.isEmpty {
           Text("On-device captions · awaiting transcript").font(.footnote).foregroundStyle(
             Theme.muted)
         }

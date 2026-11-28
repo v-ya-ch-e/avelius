@@ -33,6 +33,8 @@ A publication fixes the order, step identities, case facts, character configurat
 
 Use the published order and assignments at runtime. Mara’s detailed **Before the call** brief shows practice objectives and **Start conversation**. Daniel, Leyla and Jonas have shorter case sheets with identity, context, duration, goals and **Start case**. A completed practice attempt can link back to its summary. Keep the patient, brief and call consistent when the educator changes an assignment. [Practice brief](https://www.figma.com/design/zoIt026PZw6BPAA2iw7O7y/Avelius-Design-System?node-id=73-120)
 
+Before the first publication is available, the iPhone offers a labeled five-patient preview with fictional sample calls and results. The learner can explore the screens without microphone permission. The visible path switches to the authoritative publication as soon as a read succeeds. In-progress sample activity stays local and never contributes to progress or assessment.
+
 ## Conversation and patient behavior
 
 Explain transcription before starting. Request microphone access when needed. **Not now** returns to the brief. A connected call shows the mode (Practice, Exam or Replay), patient identity, elapsed time, a voice orb and labelled Microphone, Captions and End call controls. Mute and caption states are independent. Call details identify the patient and task. **Realistic call noise** switches between clear audio and simulated background noise with brief drops in clarity. Preserve the call and control states when dismissing details. Distinguish simulated interference from an actual disconnection. [Live call](https://www.figma.com/design/zoIt026PZw6BPAA2iw7O7y/Avelius-Design-System?node-id=73-190)

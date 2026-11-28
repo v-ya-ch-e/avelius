@@ -26,6 +26,14 @@ struct Root: View {
       case .complete(let encounter): CompletionView(encounter: encounter)
       }
     }.foregroundStyle(Theme.text).tint(Theme.mint)
+      .task(id: phase == .active && session.shouldRefreshPath) {
+        guard phase == .active, session.shouldRefreshPath else { return }
+        await pollVisible(
+          { try await session.refresh() },
+          failed: {
+            if !session.showingPreview { session.pathError = $0.localizedDescription }
+          })
+      }
       .task(id: phase) {
         guard phase == .active else { return }
         while !Task.isCancelled {
@@ -50,6 +58,9 @@ struct CompletionView: View {
   var body: some View {
     VStack(spacing: 20) {
       Spacer()
+      if encounter.isPreview {
+        Text("Sample completion").font(.subheadline).foregroundStyle(Theme.mint)
+      }
       Image(systemName: "checkmark.circle").font(.system(size: 60)).foregroundStyle(Theme.mint)
       Text(encounter.isReplay ? "Replay complete" : "Practice complete").font(.largeTitle.bold())
       Text(encounter.moment?.title ?? encounter.step.title).font(.title3)
@@ -61,11 +72,17 @@ struct CompletionView: View {
       Spacer()
       ActionButton(title: "Try again") {
         if let parent = encounter.parent, let moment = encounter.moment {
-          let original = Encounter(id: parent, version: encounter.version, step: encounter.step)
+          let original = Encounter(
+            id: parent, version: encounter.version, step: encounter.step,
+            isPreview: encounter.isPreview)
           session.start(
             encounter.step, parent: original, moment: moment, revision: encounter.parentRevision)
         } else {
-          session.brief(encounter.step)
+          if encounter.isPreview && !session.showingPreview {
+            session.learn()
+          } else {
+            session.brief(encounter.step)
+          }
         }
       }.disabled(session.busy)
       ActionButton(

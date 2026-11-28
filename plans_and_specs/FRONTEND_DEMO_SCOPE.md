@@ -17,4 +17,4 @@ One educator uses the desktop workspace to prepare the path. One learner uses th
 4. Open the summary while the review is preparing. Confirm new evidence appears automatically. Inspect a moment and its neighboring turns, replay it, then return to the original result. Reconnect after a short outage and repeat End after response loss.
 5. Finish Eva’s exam, view the grading criteria, return to Learn, and relaunch. Progress belongs to the same learner. Exam criteria become visible after the exam.
 
-The server provides all lessons, character assignments, progression and results. Use one stable demo learner and fictional clinical content. For wire formats and deployment dependencies see the [frontend/backend handoff](../docs/frontend-backend-handoff.md).
+The server provides all published lessons, character assignments, progression and results. Before publication the learner can explore a labeled five-patient sample, including scripted call and review screens. Use one stable demo learner and fictional clinical content. For wire formats and deployment dependencies see the [frontend/backend handoff](../docs/frontend-backend-handoff.md).
