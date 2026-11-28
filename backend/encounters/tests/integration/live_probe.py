@@ -15,27 +15,31 @@ import wave
 
 import httpx
 
-from .harness import Stack, wait_for
+from .harness import BACKEND, Stack, wait_for
 from .path_client import PATH, STEPS, WIRE_KEYS, private_free, proxied_path
 
 VOICE = "gpt-live-1.1"
-REVIEW = "gpt-6.2-astra"
+LIVE_PROFILE = dict(line.split("=", 1) for line in
+                    (BACKEND.parent / "deploy/production-live.env").read_text(encoding="utf-8").splitlines())
+REVIEW_POLICY = LIVE_PROFILE["AVELIUS_REVIEWER_POLICY_VERSION"]
+REVIEW = REVIEW_POLICY.split("/", 1)[1]
 
 
 def configure(stack):
     services = stack.config["services"]
-    versions = dict(AVELIUS_PROVIDER_CONFIG_VERSION="live-en-v1/" + VOICE,
-                    AVELIUS_REVIEWER_POLICY_VERSION="communication-v2/" + REVIEW)
-    services["cases"]["environment"].update(versions)
+    voice_version = "live-en-v1/" + VOICE
+    services["cases"]["environment"].update(
+        AVELIUS_PROVIDER_CONFIG_VERSION=voice_version, AVELIUS_REVIEWER_POLICY_VERSION=REVIEW_POLICY,
+        AVELIUS_REVIEW_MODELS=REVIEW)
     services["encounters"]["environment"].update(
-        versions, AVELIUS_VOICE_MODE="openai", OPENAI_REALTIME_MODEL=VOICE,
+        AVELIUS_PROVIDER_CONFIG_VERSION=voice_version, AVELIUS_VOICE_MODE="openai", OPENAI_REALTIME_MODEL=VOICE,
         OPENAI_REALTIME_API_KEY="${OPENAI_REALTIME_API_KEY:?}",
         AVELIUS_OPENAI_RETENTION_VERIFIED="1", AVELIUS_OPENAI_PROJECT_VERIFIED="1",
         AVELIUS_VOICE_MAX_SECONDS="55", AVELIUS_VOICE_DAILY_CALLS="1",
         MAX_GLOBAL_CALLS="1", MAX_SIMULTANEOUS_CALLS="1", MAX_JOINS_PER_MINUTE="1")
     services["worker"]["environment"].update(
         AVELIUS_REVIEW_MODE="openai", OPENAI_REVIEW_API_KEY="${OPENAI_REVIEW_API_KEY:?}",
-        AVELIUS_REVIEW_MODEL=REVIEW, AVELIUS_REVIEW_MODELS=REVIEW, AVELIUS_OPENAI_PROJECT_VERIFIED="1",
+        AVELIUS_REVIEW_MODELS=REVIEW, AVELIUS_OPENAI_PROJECT_VERIFIED="1",
         AVELIUS_REVIEW_DAILY_REQUESTS="4", AVELIUS_OBSERVATIONS_PER_CALL="0")
 
 
@@ -126,6 +130,7 @@ def exercise(p):
     inspection = p.stack.e("GET", f"/v2/studio/paths/{PATH}/steps/{STEPS[0]}/attempts/{aid}",
         auth=p.teacher, params={"publication_id":publication}).json()
     assert inspection["review"] == detail["review"] and detail["attempt"]["transcript_revision"] == rev
+    assert inspection["pin"]["reviewer_policy_version"] == REVIEW_POLICY
     print(f"Live {VOICE}, review {REVIEW}, simulated playout, attempt {aid}, revision {rev}, "
           f"{len(evidence)} verified citations, confirmed closure", flush=True)
 
@@ -134,14 +139,13 @@ def review_only():
     from app.assessment import Sample, assess
     from avelius_contracts.examples import example_v2
 
-    os.environ.update(AVELIUS_REVIEW_MODE="openai", AVELIUS_REVIEW_MODEL=REVIEW,
-                      AVELIUS_REVIEW_MODELS=REVIEW, AVELIUS_OPENAI_PROJECT_VERIFIED="1")
+    os.environ.update(AVELIUS_REVIEW_MODE="openai", AVELIUS_REVIEW_MODELS=REVIEW, AVELIUS_OPENAI_PROJECT_VERIFIED="1")
     words = "Could you walk me through a typical morning and your medication routine?"
     turn = dict(id=str(uuid4()), speaker="student", text=words, start_ms=1000, finality="final",
                 delivery="captured", verified_prefix_chars=len(words))
     objectives = example_v2("draft")["steps"][0]["objectives"][:1]
     review = assess(Sample(uuid4(), 1, objectives, [turn], "practice", True,
-                           reviewer_policy_version="communication-v2/" + REVIEW))
+                           reviewer_policy_version=REVIEW_POLICY))
     assert review["objectives"] and review["objectives"][0]["evidence"]
     print(f"Independent {REVIEW} Responses assessment and citation check passed with fictional text.")
 

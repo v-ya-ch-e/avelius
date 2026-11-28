@@ -42,6 +42,8 @@ Use GitHub OIDC for short-lived release credentials and GitHub Actions Secrets f
 
 Use private Amazon ECR for images. Deliver the Compose manifest, image digests and protected runtime file to EC2 via a private encrypted S3 release prefix. Use Systems Manager Run Command to invoke deployment with the release reference. No inbound SSH access is required. Pass the dotenv secret as step environment data and write it verbatim to a permission-restricted file. Keep secret values out of command arguments, logs, images, build contexts, browser bundles and Actions artifacts. On EC2 keep the runtime file readable only by the deploy account, and remove temporary transfer copies on success or failure with expiry as a backstop. Validate Compose quietly so the expanded configuration stays private. [ECR image pulls](https://docs.aws.amazon.com/AmazonECR/latest/userguide/docker-pull-ecr-image.html) · [Systems Manager command handling](https://docs.aws.amazon.com/systems-manager/latest/userguide/running-commands.html)
 
+Give Cases and the worker the same approved Responses model list. The live publication default is GPT-6 Luna with medium reasoning effort. Keep GPT-6.2 Astra approved for existing publications and explicit choices. Give only the worker the Responses credential.
+
 ## GitHub Actions release gates
 
 Markdown-only changes skip CI and deployment. Run quick checks for affected components on pull requests and main. Keep browser journeys, learner simulator builds, integration stacks and paid calls on explicit manual entry points.

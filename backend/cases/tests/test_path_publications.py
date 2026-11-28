@@ -6,7 +6,9 @@ import pytest
 from avelius_contracts import v2
 from fastapi.testclient import TestClient
 
+from app.db import transaction
 from app.main import app
+from app.models import PathRevision
 from test_path_authoring import authored_path, grants
 
 
@@ -79,6 +81,62 @@ def test_blocked_draft_keeps_existing_publication(authored_path):
     learner = TestClient(app, headers=grants(key, role="learner"))
     assert learner.get(f"/v2/paths/{key}").json()["publication_id"] == old["publication_id"]
     assert client.get("/v2/studio/paths").json()["paths"][0]["status"] == "draft"
+
+
+def test_review_model_selection_is_pinned_per_step(authored_path, service, monkeypatch):
+    client, key, draft_url = authored_path
+    publish_url = draft_url.replace("/draft", "/publications")
+    luna, astra = "gpt-6-luna", "gpt-6.2-astra"
+
+    def resolve(step, **selector):
+        url = f"/internal/v2/paths/{key}/steps/{step['id']}/resolve"
+        return client.post(url, headers=service, json=selector).raise_for_status().json()
+
+    monkeypatch.setenv("AVELIUS_REVIEW_MODELS", f"{luna}, {astra}")
+    monkeypatch.setenv("AVELIUS_REVIEWER_POLICY_VERSION", f"communication-v2/{astra}")
+    old = client.post(publish_url, json={"draft_revision": 1}).json()["publication_id"]
+
+    monkeypatch.setenv("AVELIUS_REVIEWER_POLICY_VERSION", f"communication-v2/{luna}")
+    assets = client.get("/v2/studio/assets").json()
+    assert assets["review_models"] == {"default": luna, "models": [luna, astra]}
+    learner = grants(key, role="learner")
+    assert client.get("/v2/studio/assets", headers=learner).status_code == 403
+
+    draft = client.get(draft_url).json()["draft"]
+    first = draft["steps"][0]
+    assert resolve(first, expected_publication_id=old)["reviewer_policy_version"] == f"communication-v2/{astra}"
+    assert "review_model" not in first
+    first["review_model"] = "unapproved-model"
+    rejected = client.put(draft_url, json={"base_revision": 1, "draft": draft})
+    assert rejected.status_code == 422
+    assert rejected.json()["error"]["fields"][0]["path"] == "/draft/steps/0/review_model"
+
+    first["review_model"] = astra
+    client.put(draft_url, json={"base_revision": 1, "draft": draft}).raise_for_status()
+    # A save from the previous Studio client omits the new field.
+    del first["review_model"]
+    saved = client.put(draft_url, json={"base_revision": 2, "draft": draft}).raise_for_status().json()
+    assert saved["draft"]["steps"][0]["review_model"] == astra
+    with transaction() as session:
+        stored = session.get_one(PathRevision, (key, 3))
+        assert "review_model" not in stored.document["steps"][0]
+        assert stored.review_model_overrides == {first["id"]: astra}
+    new = client.post(publish_url, json={"draft_revision": 3}).raise_for_status().json()["publication_id"]
+
+    second = draft["steps"][1]
+    assert resolve(first, expected_publication_id=new)["reviewer_policy_version"] == f"communication-v2/{astra}"
+    assert resolve(second, expected_publication_id=new)["reviewer_policy_version"] == f"communication-v2/{luna}"
+    public = client.get(f"/v2/paths/{key}", headers=learner, params={"publication_id": new}).raise_for_status()
+    assert luna not in public.text and astra not in public.text
+
+    monkeypatch.setenv("AVELIUS_REVIEW_MODELS", luna)
+    assert client.get(draft_url).json()["checks"][0]["path"] == "/draft/steps/0/review_model"
+    assert client.get(draft_url.replace("/draft", "/preview"), params={"draft_revision": 3}).status_code == 422
+    first["review_model"] = None
+    reset = client.put(draft_url, json={"base_revision": 3, "draft": draft}).raise_for_status().json()
+    assert "review_model" not in reset["draft"]["steps"][0]
+    assert resolve(first, draft_revision=4)["reviewer_policy_version"] == f"communication-v2/{luna}"
+    assert resolve(first, expected_publication_id=new)["reviewer_policy_version"] == f"communication-v2/{astra}"
 
 
 def test_concurrent_character_edit_and_publication(authored_path, service):

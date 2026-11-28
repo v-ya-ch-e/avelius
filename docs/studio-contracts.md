@@ -20,6 +20,8 @@ Enter a team-issued short-lived credential in the masked sign-in field over HTTP
 
 All product API requests use same-origin paths, no-store, scoped bearer and cancellation on navigation. Surface 422 JSON pointer issues at the edited field, retry 429 after its interval, retain pending values on transport/503 failures, and resolve a lost acknowledgement before submitting another operation. See the [v2 API contract](v2-contract.md) for learner, internal and media routes.
 
+The backend exposes the educator-only `review_models` catalogue on the assets response and an optional `review_model` on each draft step. The Studio control can use the catalogue's default and approved IDs, submit the selected ID, and send null to restore the default. Existing saves without this field preserve an explicit selection. [Review model API](review.md#select-the-assessment-model)
+
 ## Pending projection field
 
 The frontend specification asks the learner preview to show a separate topic label. Neither `PracticeBrief` nor `ExamBrief` exposes a learner-approved topic in `GET /v2/studio/paths/{path}/preview` or the published learner brief. The preview renders the public title and task supplied by Cases. Displaying a separate practice topic requires Cases to designate and return a learner-safe value. The exam remains neutral.
