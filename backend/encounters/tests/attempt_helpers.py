@@ -34,3 +34,15 @@ def owner_records():
 
 def now():
     return datetime.now(UTC)
+
+
+def auth(owner, role="learner", cases=None):
+    import time
+
+    import jwt
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    key = Ed25519PrivateKey.from_private_bytes(bytes(range(32)))
+    claims = {"sub": owner, "role": role, "case_ids": cases if cases is not None else [example("bundle")["case_id"]],
+              "iss": "avelius-team", "aud": "avelius-api", "iat": int(time.time()), "exp": int(time.time()) + 60}
+    return {"Authorization": "Bearer " + jwt.encode(claims, key, algorithm="EdDSA")}
