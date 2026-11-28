@@ -1,6 +1,6 @@
 # Avelius deployment specification
 
-Deploy Case Studio, the Cases and Encounters APIs, and the Encounters worker as one Docker Compose release on one AWS EC2 instance. Store application data in one private Amazon RDS for PostgreSQL database. Automatic releases start on pushes that change production inputs on `main`. A manual release can also run from `main`. Every check required for the candidate must pass before activation on EC2. The native iOS app consumes the deployed API.
+Deploy Case Studio, the Cases and Encounters APIs, and the Encounters worker as one Docker Compose release on one AWS EC2 instance. Store application data in one private Amazon RDS for PostgreSQL database. Automatic releases start on pushes that change production inputs on `main`. Manual runs qualify a candidate and produce verification evidence. Every check required for the candidate must pass before activation on EC2. The native iOS app consumes the deployed API.
 
 ## Independent backend availability
 
@@ -17,7 +17,7 @@ The backend-only release gates cover the two API images, populated upgrades, bin
 | `encounters` | Built from `backend/encounters/`, same Uvicorn entry point | Own attempt pins, the private OpenAI GPT-Live connection, authenticated media relay, transcripts, replay, progress, reviews and Studio counts. Own the `encounters` schema. |
 | `worker` | Same image **digest** as `encounters`, runs `python -m app.worker` | Claim durable jobs in PostgreSQL to finalize transcripts, close provider sessions and run provisional observations and generate revision-bound feedback using OpenAI Responses. Resume eligible work after restart or lease expiry. |
 
-Keep the developer stack at `backend/compose.yaml` with its local PostgreSQL container. The production Compose file at `deploy/compose.yaml` references release images by digest and connects to RDS. Each API installs from its own `pyproject.toml` and `uv.lock` using its pinned Python runtime and `uv sync --frozen`. Build the frontend from its checked-in manifest and lockfile. Containers can be replaced without losing drafts, publications, attempts or jobs. [Backend service and data contracts](BACKEND_SPEC.md)
+Keep the developer stack at `backend/compose.yaml` with its local PostgreSQL container. The production Compose file at `deploy/compose.yaml` references release images by digest and connects to RDS. Each API installs from its own `pyproject.toml` and `uv.lock` using its pinned Python runtime and `uv sync --frozen`. Build the frontend from its checked-in manifest and lockfile. The final Caddy image contains the static Next.js export. Fixed page URLs must resolve identities created after the build. Revalidate page and navigation files, and use immutable caching only for existing content-hashed assets. Containers can be replaced without losing drafts, publications, attempts or jobs. [Backend service and data contracts](BACKEND_SPEC.md)
 
 ## Network and data boundaries
 

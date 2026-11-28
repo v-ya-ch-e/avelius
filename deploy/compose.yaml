@@ -1,0 +1,103 @@
+name: avelius-production
+x-api: &api
+  restart: unless-stopped
+  volumes:
+    - /opt/avelius/trust/rds.pem:/opt/avelius/trust/rds.pem:ro
+x-ready: &ready
+  test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+  interval: 5s
+  timeout: 5s
+  retries: 12
+x-auth: &auth
+  DEMO_PUBLIC_KEY: ${DEMO_PUBLIC_KEY:?}
+  DEMO_ISSUER: ${DEMO_ISSUER:-avelius-team}
+  DEMO_AUDIENCE: ${DEMO_AUDIENCE:-avelius-api}
+  SERVICE_TOKEN: ${SERVICE_TOKEN:?}
+  FORWARDED_ALLOW_IPS: '*'
+x-encounters: &encounters
+  <<: *auth
+  DATABASE_URL: ${ENCOUNTERS_DATABASE_URL:?}
+  CASES_URL: https://${PUBLIC_HOST:?}:8443
+  ADAPTER_MODE: elevenlabs
+  ADAPTER_TOKEN: ${ADAPTER_TOKEN:?}
+  JOIN_ENCRYPTION_KEY: ${JOIN_ENCRYPTION_KEY:?}
+  ELEVENLABS_API_KEY: ${ELEVENLABS_API_KEY:-}
+  ELEVENLABS_BINDINGS: ${ELEVENLABS_BINDINGS:-}
+  WEBHOOK_SECRET: ${WEBHOOK_SECRET:-}
+  AVELIUS_RETENTION_DAYS: ${AVELIUS_RETENTION_DAYS:-7}
+services:
+  cases:
+    <<: *api
+    image: ${CASES_IMAGE:?}
+    environment:
+      <<: *auth
+      DATABASE_URL: ${CASES_DATABASE_URL:?}
+      AVELIUS_PROVIDER_CONFIG_VERSION: ${AVELIUS_PROVIDER_CONFIG_VERSION:-realtime-en-v1}
+      AVELIUS_REVIEWER_POLICY_VERSION: ${AVELIUS_REVIEWER_POLICY_VERSION:-communication-v2}
+    healthcheck: *ready
+  encounters:
+    <<: *api
+    image: ${ENCOUNTERS_IMAGE:?}
+    command: [uvicorn, app.main:app, --host, "0.0.0.0", --port, "8000", --ws, websockets, --ws-max-size, "8192", --ws-max-queue, "8", --no-access-log, --log-level, warning]
+    environment:
+      <<: *encounters
+      AVELIUS_VOICE_MODE: ${AVELIUS_VOICE_MODE:-disabled}
+      AVELIUS_V2_REPLAY: ${AVELIUS_V2_REPLAY:-0}
+      AVELIUS_V2_ADMISSIONS: ${AVELIUS_V2_ADMISSIONS:-0}
+      AVELIUS_MEDIA_ORIGINS: ${AVELIUS_MEDIA_ORIGINS:-}
+      AVELIUS_VOICE_MAX_SECONDS: ${AVELIUS_VOICE_MAX_SECONDS:-}
+      AVELIUS_VOICE_DAILY_CALLS: ${AVELIUS_VOICE_DAILY_CALLS:-0}
+      AVELIUS_OPENAI_PROJECT_VERIFIED: ${AVELIUS_OPENAI_PROJECT_VERIFIED:-0}
+      AVELIUS_OPENAI_RETENTION_VERIFIED: ${AVELIUS_OPENAI_RETENTION_VERIFIED:-0}
+      OPENAI_REALTIME_API_KEY: ${OPENAI_REALTIME_API_KEY:-}
+      AVELIUS_PROVIDER_CONFIG_VERSION: ${AVELIUS_PROVIDER_CONFIG_VERSION:-realtime-en-v1}
+      OPENAI_REALTIME_MODEL: ${OPENAI_REALTIME_MODEL:-}
+      MAX_JOINS_PER_MINUTE: ${MAX_JOINS_PER_MINUTE:-6}
+      MAX_SIMULTANEOUS_CALLS: ${MAX_SIMULTANEOUS_CALLS:-1}
+      MAX_GLOBAL_CALLS: ${MAX_GLOBAL_CALLS:-10}
+    healthcheck: *ready
+  worker:
+    <<: *api
+    image: ${ENCOUNTERS_IMAGE:?}
+    command: [python, -m, app.worker]
+    environment:
+      <<: *encounters
+      AVELIUS_REVIEW_MODE: ${AVELIUS_REVIEW_MODE:-disabled}
+      AVELIUS_REVIEW_MODEL: ${AVELIUS_REVIEW_MODEL:-}
+      AVELIUS_REVIEW_MODELS: ${AVELIUS_REVIEW_MODELS:-}
+      AVELIUS_REVIEW_DAILY_REQUESTS: ${AVELIUS_REVIEW_DAILY_REQUESTS:-0}
+      AVELIUS_OBSERVATIONS_PER_CALL: ${AVELIUS_OBSERVATIONS_PER_CALL:-2}
+      AVELIUS_OPENAI_PROJECT_VERIFIED: ${AVELIUS_OPENAI_PROJECT_VERIFIED:-0}
+      OPENAI_REVIEW_API_KEY: ${OPENAI_REVIEW_API_KEY:-}
+    healthcheck:
+      test: [CMD, python, -m, app.worker, --check]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+  migrate-cases:
+    profiles: [migration]
+    image: ${CASES_IMAGE:?}
+    environment: {DATABASE_URL: "${CASES_MIGRATION_DATABASE_URL:?}"}
+    command: [alembic, upgrade, head]
+    volumes: [/opt/avelius/trust/rds.pem:/opt/avelius/trust/rds.pem:ro]
+  migrate-encounters:
+    profiles: [migration]
+    image: ${ENCOUNTERS_IMAGE:?}
+    environment: {DATABASE_URL: "${ENCOUNTERS_MIGRATION_DATABASE_URL:?}"}
+    command: [alembic, upgrade, head]
+    volumes: [/opt/avelius/trust/rds.pem:/opt/avelius/trust/rds.pem:ro]
+  frontend:
+    image: ${FRONTEND_IMAGE:?Use the tested frontend image digest}
+    restart: unless-stopped
+    environment: {PUBLIC_HOST: "${PUBLIC_HOST:?}"}
+    ports: ['80:80', '443:443']
+    networks:
+      default:
+        aliases: ["${PUBLIC_HOST:?}"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+volumes:
+  caddy_data:
+  caddy_config:
