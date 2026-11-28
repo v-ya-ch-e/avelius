@@ -4,7 +4,7 @@ from fastapi import FastAPI
 from avelius_contracts.access import install
 
 from .db import check_database
-from . import authoring
+from . import authoring, publications
 
 
 @asynccontextmanager
@@ -16,6 +16,7 @@ async def lifespan(app):
 app = FastAPI(title="Avelius Cases", lifespan=lifespan)
 install(app)
 app.include_router(authoring.router)
+app.include_router(publications.router)
 
 
 @app.get("/health")

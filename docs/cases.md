@@ -11,3 +11,24 @@ Send a scoped educator bearer token. `GET /v1/studio/case` returns the seeded ca
 `PUT /v1/studio/cases/{case_id}/draft` accepts both tabs in one document. For example, start with the returned draft, change its `active_preset` to `"talkative"`, and send `{"base_revision":1,"draft":<edited document>}`. A successful save returns the Studio case with revision 2. The inactive preset retains its authored data. After response loss, reload and compare the complete draft to the submitted document. A concurrent save returns 409 `stale_draft` with `current_revision`; preserve local edits while reloading the head.
 
 Invalid structure and references return 422 `invalid_fields` with submitted-document paths such as `/draft/rules/0/fact_id`. Incomplete drafts can save with blocking `checks`. The educator can audition an opening assembled from neutral wording and the approved patient wording of referenced opening facts. Edit these together when changing the patient's opening. Appraise the meaning of what the patient will say before publishing. Keep each fact's alternative approaches in a single rule. Unknown and uncertain facts require a documented recall limit and patient wording expressing that limit. Learner tokens receive 403 on Studio routes. Cases outside the educator's scope return 404.
+
+## Publications and Practice
+
+Save both tabs before publishing, then use the revision in the response. A scoped educator sends `POST /v1/studio/cases/{case_id}/publications` with `{"draft_revision":1}`. A first publication returns 201. For example,
+
+```json
+{"case_id":"00000000-0000-0000-0000-000000000001","version_id":"4b5b8930-3210-4525-b281-150973132b20","version_number":1,"draft_revision":1,"published_at":"2026-11-28T10:00:00Z"}
+```
+
+Retrying that revision returns 200 with the original metadata, including after a later publication. Only a new publication moves the current pointer. A stale unpublished revision returns 409 `stale_draft`. Readiness issues return 422 `invalid_draft` and field paths. Publication and pointer changes commit together.
+
+`GET /v1/studio/cases/{case_id}/publications?limit=25` returns `{"items":[],"next_cursor":null}` before publication. Each item has the publication shape above. Pass the returned cursor to continue newest-first history within that case. An invalid cursor or a limit outside 1–100 returns 422.
+
+A scoped learner sends `GET /v1/practice` with no body. Before publication the response is `{"brief":null}`. After publication it carries a public `brief` with the exact version, learner task, public patient card and focus labels. A temporary load error returns 503. A caller without a valid token receives 401. See the [fictional Brief wire example](../backend/contracts/avelius_contracts/fixtures/v1/brief.json).
+
+## Encounters service exchanges
+
+Both routes require the private service bearer. A product token receives 401.
+
+- `POST /internal/v1/cases/{case_id}/resolve` accepts either `{"expected_version_id":"4b5b8930-3210-4525-b281-150973132b20"}` or `{"draft_revision":1}`. It returns a complete selected bundle under the same case lock used by publication. The latter request pins the saved head, with null version ID and number. Two selectors, an empty selector, or an explicit null returns 422. A changed publication returns 409 `version_changed`, a stale preview returns 409 `stale_draft`, and an incomplete preview returns 422 `invalid_draft`. Missing case IDs return 404. [Published bundle](../backend/contracts/avelius_contracts/fixtures/v1/bundle.json) · [Preview bundle](../backend/contracts/avelius_contracts/fixtures/v1/preview_bundle.json)
+- `GET /internal/v1/cases/{case_id}/publications/{version_id}/objectives` accepts no body and returns `{"objectives":[{"id":"00000000-0000-0000-0000-000000000006","public_focus":"Invite the patient's account"}]}` for an example single-objective historical publication. The Mara seed has three objectives. Availability begins at publication and persists across subsequent edits and publications. Unknown or mismatched case/publication IDs return 404.
