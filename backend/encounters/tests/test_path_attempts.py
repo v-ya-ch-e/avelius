@@ -40,7 +40,10 @@ def path_call(monkeypatch):
                 update={"publication_id": None})})
         if selector.expected_publication_id != bundle.publication_id:
             raise SafeError(409, "version_changed", "Refresh your brief.")
-        return bundle
+        brief = next((step for step in published.steps if step.step_id == step_id), None)
+        if brief is None:
+            raise SafeError(404, "not_found", "Resource not found.")
+        return bundle.model_copy(update={"step_id": step_id, "brief": brief})
     monkeypatch.setattr(cases_client, "resolve_step", resolve)
     monkeypatch.setenv("AVELIUS_V2_ADMISSIONS", "1")
     monkeypatch.setenv("AVELIUS_VOICE_MODE", "fixture")
@@ -226,7 +229,8 @@ def test_next_step_requires_passing_current_review(path_call):
     with transaction() as session:
         result = session.get(PathReview, (first, 1))
         result.content = result.content | {"score_percent": 50}
-    assert start_next().status_code == 201
+    admitted = start_next()
+    assert admitted.status_code == 201, admitted.text
     with transaction() as session:
         session.get(PathAttempt, first).transcript_revision = 2
     assert start_next().json()["error"]["code"] == "step_locked"
