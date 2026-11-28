@@ -23,7 +23,8 @@ PROGRESS = text("""
            count(*) FILTER (WHERE outcome = 'ended_by_student') AS ended,
            count(*) FILTER (WHERE outcome = 'interrupted') AS interrupted,
            count(*) FILTER (WHERE outcome = 'failed_to_start') AS failed_to_start,
-           (array_agg(id ORDER BY created_at DESC,id DESC))[1] AS latest_attempt_id,
+           (array_agg(id ORDER BY created_at DESC,id DESC) FILTER (
+              WHERE outcome IS DISTINCT FROM 'failed_to_start'))[1] AS latest_attempt_id,
            (array_agg(id ORDER BY created_at DESC,id DESC) FILTER (WHERE phase <> 'ended'))[1] AS in_progress_attempt_id,
            (array_agg(id ORDER BY ended_at DESC,id DESC) FILTER (
               WHERE phase = 'ended' AND started_at IS NOT NULL))[1] AS latest_finished_attempt_id
@@ -104,15 +105,18 @@ def inspect_attempt(path_id: UUID, step_id: UUID, publication_id: UUID, attempt_
 
 # Evaluate the cohort and its revision-matching review under a single PostgreSQL statement snapshot.
 GROUPS = text("""
-    SELECT a.phase, a.outcome, a.review_status, a.transcript_status, scores.by_objective, count(*) AS size
+    SELECT a.phase, a.outcome, a.review_status, a.transcript_status,
+           (a.mode = 'exam' AND a.phase = 'ended' AND a.outcome <> 'ended_by_student') AS incomplete_exam,
+           scores.by_objective, count(*) AS size
       FROM path_attempts a
       LEFT JOIN path_reviews r ON r.attempt_id = a.id AND r.revision = a.transcript_revision
                                AND a.phase = 'ended' AND a.review_status = 'available'
+                               AND (a.mode <> 'exam' OR a.outcome = 'ended_by_student')
       LEFT JOIN LATERAL (SELECT jsonb_object_agg(item->>'objective_id', item->'status') AS by_objective
         FROM jsonb_array_elements(r.content->'objectives') item) scores ON true
      WHERE a.path_id = :path AND a.step_id = :step AND a.publication_id = :pub
            AND a.mode IN ('practice','exam')
-     GROUP BY a.phase,a.outcome,a.review_status,a.transcript_status,scores.by_objective
+     GROUP BY a.mode,a.phase,a.outcome,a.review_status,a.transcript_status,scores.by_objective
 """)
 
 
@@ -133,7 +137,7 @@ def stats(path_id: UUID, step_id: UUID, publication_id: UUID, claims: Claims = D
                     objective.assessable += group.size
                     if status == "demonstrated":
                         objective.demonstrated += group.size
-                elif status == "cannot_assess" or group.transcript_status == "unavailable":
+                elif status == "cannot_assess" or group.transcript_status == "unavailable" or group.incomplete_exam:
                     objective.cannot_assess += group.size
                 else:
                     objective.awaiting_or_failed_review += group.size

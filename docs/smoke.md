@@ -17,7 +17,11 @@ Q1 checks access, response projections, the two private Cases contracts, adapter
 
 Q2 publishes Reserved, previews a changed draft, and publishes Talkative during a Reserved call. It also finishes a second, interrupted call and a failed start on Reserved. It sends signed fixture finals, replays and corrects evidence, stops the worker and forces invalid fixture feedback before retry. The line beginning `Q2_FIXTURE_EVIDENCE` contains the actual version IDs, attempt ID, transcript revisions, linked turn IDs and counts for that run. Test fixture transcripts, playback attestations and process restarts provide deterministic backend evidence.
 
-## Bounded LIVE exercise
+## Published path fixture
+
+Run `uv run --frozen pytest -q -s tests/integration/test_path_loop.py` from Encounters. It publishes Mara's path and changes the draft during a synthetic call. It interrupts a response, repeats End, corrects a student final while the worker is stopped, and compares the revised evidence in learner and Studio reads. The second scenario exercises Leyla's explanation task, a different character assignment, a separate child replay and exam criteria visibility. The proxy uses both production routing blocks with a disposable TLS root. Only synthetic microphone frames, scripted transcripts and simulated playback receipts are used. [Client media contract and live verification](v2-media.md)
+
+## Historical v1 live exercise
 
 Use one private ElevenLabs account, the selected English voice, one microphone-enabled iPhone client and the private browser preview connected to a reachable development callback. Budget one fictional session of up to three minutes per client, six minutes total. End one session during playback and the other while the patient reply is pending. Confirm zero audio retention and the configured transcript expiry at the provider before beginning. The educator should audition the approved opening. Record the device, OS, SDK, transport, voice, timings, observed playback boundary and closure status. Save the measurement results without raw audio, transcripts or credentials.
 

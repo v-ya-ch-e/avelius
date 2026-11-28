@@ -48,7 +48,7 @@ def test_publication_scoped_progress_studio_and_current_revision(monkeypatch):
             parent = make(session, outcome="ended_by_student", review_status="available", transcript_revision=1)
             make(session, owner=other, outcome="interrupted", review_status="preparing", transcript_revision=2)
             active = make(session)
-            make(session, outcome="failed_to_start", started=False, transcript_status="unavailable")
+            failure = make(session, outcome="failed_to_start", started=False, transcript_status="unavailable")
             make(session, mode="preview", publication=None)
             make(session, mode="replay", parent_attempt_id=parent, moment_id=uuid4(), parent_revision=1, checkpoint_turn_id=uuid4())
             review = example_v2("review")
@@ -70,6 +70,7 @@ def test_publication_scoped_progress_studio_and_current_revision(monkeypatch):
             progress_url = f"/v2/paths/{path}/progress"
             activity = client.get(progress_url, params={"publication_id":str(pub)}, headers=learner).json()["steps"][0]
             assert (activity["started"], activity["ended"], activity["failed_to_start"], activity["interrupted"]) == (2,1,1,0)
+            assert activity["latest_attempt_id"] != str(failure)
             assert activity["in_progress_attempt_id"] == str(active) and activity["latest_finished_attempt_id"] == str(parent)
             assert client.get(progress_url, params={"publication_id":str(another_pub)}, headers=learner).json()["steps"][0]["started"] == 0
             assert client.get(url+"/stats", params={"publication_id":str(pub)}, headers=learner).status_code == 403
