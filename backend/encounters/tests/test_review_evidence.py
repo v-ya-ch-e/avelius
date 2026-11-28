@@ -47,10 +47,18 @@ def test_specific_missed_opportunity_requires_complete_context(service):
     assert service.make_review(data, complete=False).objectives[1].status == "cannot_assess"
 
 
-def test_grounded_summary_checks_what_the_patient_actually_said(service):
-    data = review_input(("patient", ACCOUNT), ("student", "So you never miss a dose. Is that right?"))
+@pytest.mark.parametrize("statement", ["So you never miss a dose. Is that right?",
+                                       "So you never missed three doses, is that right?",
+                                       "So you missed five doses in the last seven days, is that right?"])
+def test_grounded_summary_checks_what_the_patient_actually_said(service, statement):
+    data = review_input(("patient", ACCOUNT), ("student", statement))
     result = service.make_review(data, complete=True).objectives[2]
     assert result.status != "demonstrated"
+
+
+def test_clinical_information_question_is_not_an_invitation_to_share_an_account(service):
+    data = review_input(("student", "How do you know this medicine is safe?"))
+    assert service.make_review(data, complete=True).objectives[0].status == "cannot_assess"
 
 
 def test_authored_criteria_edit_and_empty_moments(service):

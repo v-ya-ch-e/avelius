@@ -36,6 +36,9 @@ RUBRICS = {
 ROUTINE = re.compile(r"\b(routine|schedule|shift\w*|week|day|tablet\w*|medicine|medication|dose\w*|work)\b")
 OPEN = re.compile(r"^(?:what (?:does|is|has|happens)|how (?:do|does|has|have|is|are)|"
                   r"(?:can|could|would) you (?:tell|describe|walk)|tell me|walk me through|describe)\b")
+ACCOUNT_TOPIC = re.compile(r"\b(routine|schedule|shifts?|typical|usual|going|manag\w*|experience|"
+                           r"week|like for you|take your|taking your|taking the)\b")
+NEGATION = re.compile(r"\b(no|not|never|none|without|didn't|don't|haven't|can't|didnt|dont)\b")
 NARROW = re.compile(r"^(?:is|are|does|do|did|have|has|can|could|would) (?:it|you|your|there)\b")
 AMBIGUOUS = re.compile(r"\b(usually|sometimes|mostly|sort of|kind of|most days|i guess|it varies)\b")
 SPECIFIC = re.compile(r"\b(how (?:many|often)|what do you mean|which days|when (?:was|were|did)|"
@@ -69,10 +72,10 @@ def open_question(turns, complete):
         statement = words(turn.text)
         if turn.speaker != "student" or not ROUTINE.search(statement):
             continue
-        if OPEN.search(statement) and not re.search(r"\b(?:surely|obviously|don't you|isn't it)\b", statement):
+        if OPEN.search(statement) and ACCOUNT_TOPIC.search(statement) and not re.search(r"\b(?:surely|obviously|don't you|isn't it)\b", statement):
             return Finding("demonstrated", "You invited the patient to describe the routine in their own words.",
                            (turn,), "useful_question", "Inviting an account")
-        if NARROW.search(statement):
+        if NARROW.search(statement) and ACCOUNT_TOPIC.search(statement):
             partial = Finding("partly_demonstrated", "Your question addressed the routine with a narrow prompt.",
                               (turn,), "useful_question", "A narrow question about the routine")
     return partial or insufficient("The available exchange contains no clear invitation to describe the routine.")
@@ -110,8 +113,18 @@ def summarize(turns, complete):
         # repetitions of generic language cannot establish a grounded summary.
         linked = None
         if RESTATE.search(statement):
+            # A check such as "is that right?" does not validate a negated or
+            # materially altered restatement. Abstain when polarity is unclear.
             for prior in reversed(patient_turns):
-                tokens = words(prior.text).split()
+                previous = words(prior.text)
+                if bool(NEGATION.search(statement)) != bool(NEGATION.search(previous)):
+                    continue
+                # Compare quantities immediately governing a counted item. A shared
+                # time phrase alone cannot support a changed count of missed doses.
+                quantities = r"\b(\d+|one|two|three|four|five|six|seven) (dose|day|tablet|week)s?\b"
+                if set(re.findall(quantities, statement)) - set(re.findall(quantities, previous)):
+                    continue
+                tokens = previous.split()
                 detail_phrases = [" ".join(tokens[i:i+3]) for i in range(len(tokens)-2)]
                 if any(ROUTINE.search(phrase) and phrase in statement for phrase in detail_phrases):
                     linked = prior
