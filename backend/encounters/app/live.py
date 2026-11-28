@@ -36,6 +36,7 @@ class LivePeer:
         self.reader = None
         self.confirmed = False
         self.closing = False
+        self.failed = False
 
     async def configure(self, card, history, replay):
         messages = []
@@ -79,22 +80,34 @@ class LivePeer:
         while True:
             event = await self.primary.receive()
             if event["type"] == "error":
-                log.warning("Live provider check: active session rejected (%s)", rejected(event))
-                raise MediaFault("Live session reported an error")
-            if event["type"] == "session.closed":
-                self.confirmed = (event.get("session") or {}).get("id") == self.session_id
+                if not self.failed:
+                    log.warning("Live provider check: session command rejected (%s)", rejected(event))
+                self.failed = True
+                # The relay stops media on error. Keep reading the authenticated
+                # primary so a later terminal event can still confirm closure.
+            elif self.terminal(event):
                 return
 
+    def terminal(self, event):
+        if event["type"] != "session.closed":
+            return False
+        session = event.get("session")
+        if self.session_id and isinstance(session, dict) and session.get("id") == self.session_id:
+            self.confirmed = True
+        return True
+
     async def receive(self):
-        if self.reader.done():
+        if self.failed or self.reader.done():
             raise MediaFault("Live session ended")
-        return await self.reflected.receive()
+        event = await self.reflected.receive()
+        self.terminal(event)
+        return event
 
     async def send(self, event):
         await self.primary.send(event)
 
     async def request_close(self):
-        if not self.closing and self.reader and not self.reader.done():
+        if not self.closing and not self.confirmed and self.reader and not self.reader.done():
             self.closing = True
             await self.send({"type": "session.close"})
 
