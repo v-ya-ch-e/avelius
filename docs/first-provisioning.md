@@ -18,6 +18,8 @@ aws cloudformation deploy --profile avelius-bootstrap --region "$region" \
 
 ## Production change set
 
+To stage the initial install, pass `ParameterKey=ProvisionDatabase,ParameterValue=false` alongside PostgresVersion on CREATE, then use UPDATE with `ParameterKey=ProvisionDatabase,ParameterValue=true` to add the database. Keep the database enabled on later updates. Inspect each change set before execution.
+
 Select an orderable PostgreSQL 17 minor in this region. The Compose fixture uses 17.12. Use CREATE on first install (also for an empty REVIEW_IN_PROGRESS stack) or UPDATE for an existing deployment. Each change set needs a unique name.
 
 ```sh
@@ -46,3 +48,7 @@ Use an authorized operations session to confirm the instance is SSM Online, clou
 ## DNS cutover
 
 Verify the authoritative hosted zone, the apex and www records, any other names on the old address, and whether the old host retains its IP after a stop. Preserve the existing record sets and TTLs for recovery. Verify the new origin with the intended hostname and certificate, then change the application records together, leaving mail and certificate-validation records in place. Check public resolution and HTTPS and allow cached records to expire before stopping the old instance. If its address was dynamically assigned, restarting it can require new DNS values.
+
+## First-install HTTPS maintenance
+
+For an explicitly scheduled outage, install the two maintenance files together on the host, set `PUBLIC_HOST` to the apex domain, and run `docker compose -f maintenance.compose.yaml up -d` in that directory. Point apex and www A records to the assigned Elastic IP. Caddy obtains certificates and responds with HTTP 503 until the first tested application release is ready. Verify the certificate and status for each name. Use the same Compose project and certificate volumes for the serving proxy. This maintenance response is separate from application readiness.

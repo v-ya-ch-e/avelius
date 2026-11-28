@@ -47,4 +47,10 @@ jobs:
         with:
           version: '0.13.9'
       - name: Validate Frankfurt CloudFormation templates
-        run: uvx --from cfn-lint==1.43.3 cfn-lint -r eu-central-1 -t deploy/*.yaml
+        run: uvx --from cfn-lint==1.43.3 cfn-lint -r eu-central-1 -t deploy/bootstrap-role.yaml deploy/production-access.yaml deploy/production.yaml deploy/budget.yaml
+      - name: Validate first-install maintenance configuration
+        env:
+          PUBLIC_HOST: avelius.example
+        run: |
+          docker compose -f deploy/maintenance.compose.yaml config --quiet
+          docker compose -f deploy/maintenance.compose.yaml run --rm --no-deps frontend caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile

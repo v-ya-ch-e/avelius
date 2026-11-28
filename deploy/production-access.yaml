@@ -163,6 +163,13 @@ Resources:
                   - !Sub 'arn:${AWS::Partition}:rds:${AWS::Region}:${AWS::AccountId}:subgrp:avelius-production'
                   - !Sub 'arn:${AWS::Partition}:rds:${AWS::Region}:${AWS::AccountId}:og:default:postgres-17'
                   - !Sub 'arn:${AWS::Partition}:rds:${AWS::Region}:${AWS::AccountId}:snapshot:avelius-*'
+              - Sid: InspectAwsManagedDatabaseKeys
+                Effect: Allow
+                Action: kms:DescribeKey
+                Resource: !Sub 'arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:key/*'
+                Condition:
+                  ForAnyValue:StringEquals:
+                    kms:ResourceAliases: [alias/aws/rds, alias/aws/secretsmanager]
               - Sid: RdsManagedMasterPassword
                 Effect: Allow
                 Action: [secretsmanager:CreateSecret, secretsmanager:TagResource]
