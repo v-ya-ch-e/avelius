@@ -51,6 +51,7 @@ class Sample:
     complete: bool
     case_context: tuple[str, ...] = ()
     reviewer_policy_version: str = PROMPT_VERSION
+    disclosures: tuple[dict, ...] = ()
 
     def payload(self):
         # Include only corroborated dialogue. Omit uncertain spans, provider controls and case truth.
@@ -60,7 +61,8 @@ class Sample:
         if self.reviewer_policy_version != version:
             raise AssessmentError("unsupported_reviewer_policy")
         turns = [{key: t[key] for key in ("id", "speaker", "text", "start_ms")}
-                 for t in self.turns if t["text"] and (
+                 for t in self.turns if t["text"] and t["finality"] == "final"
+                 and t["verified_prefix_chars"] == len(t["text"]) and (
                      (t["speaker"] == "patient" and t["delivery"] == "played")
                      or (t["speaker"] == "student" and t["delivery"] == "captured"))]
         if len(turns) != len({t["id"] for t in turns}):
@@ -70,6 +72,7 @@ class Sample:
                                            "partly_demonstrated", "opportunity")} for o in self.objectives]
         payload = {"attempt_id": str(self.attempt_id), "revision": self.revision,
                    "objectives": rubric, "turns": selected, "case_context": self.case_context,
+                   "actor_disclosures": self.disclosures,
                    "complete": self.complete and len(turns) == len(self.turns) == len(selected)}
         # Silently dropping the end of a long conversation would misrepresent missing evidence.
         if len(turns) > MAX_TURNS or len(json.dumps(payload).encode()) > MAX_INPUT_BYTES:
@@ -172,6 +175,12 @@ def build_review(sample, payload, selection):
     results, moments = [], []
     for obj in sample.objectives:
         j = by_id[obj["id"]]
+        # An early reveal can invalidate an elicitation opportunity. Preserve independently
+        # demonstrated actions, but withhold judgments that cite that contaminated exchange.
+        cited = {c.turn_id for c in (j.action, j.opportunity) if c}
+        if any(d["state"] == "early" and d["fact_id"] in obj.get("fact_ids", [])
+               and cited.intersection((d["turn_id"], d["trigger_turn_id"])) for d in sample.disclosures):
+            j = Judgment(objective_id=obj["id"], status="cannot_assess", action=None, opportunity=None)
         evidence = []
         for cite in (j.opportunity, j.action):
             if cite is None:
@@ -220,7 +229,8 @@ def build_review(sample, payload, selection):
     elif denominator and half_points*3 == denominator*5:
         rating = "Strong"
     next_step = next((o["demonstrated"] for o in sample.objectives
-                      if by_id[o["id"]].status in ("partly_demonstrated", "not_observed")), None)
+                      if any(r["objective_id"] == o["id"] and r["status"] in
+                             ("partly_demonstrated", "not_observed") for r in results)), None)
     return Review(transcript_revision=sample.revision, objectives=results,
                   moments=sorted(moments, key=lambda m: (m["at_ms"], m["id"]))[:5],
                   summary=f"{full} of {denominator} assessable objectives fully demonstrated." if denominator

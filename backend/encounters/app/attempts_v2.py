@@ -11,14 +11,13 @@ from avelius_contracts import v2
 from avelius_contracts.access import Claims, SafeError, educator, learner, require_path, user_auth
 from fastapi import APIRouter, Depends, Request
 from sqlalchemy import func, or_, select
-from sqlalchemy.dialects.postgresql import insert
 
 from . import cases_client
 from .attempts import Preview, StartKey, lock_key
 from .db import transaction
 from .jobs import utcnow
 from .lifecycle import seconds
-from .models_v2 import PathAttempt, PathJob, PathReview, PathWorkerState
+from .models_v2 import PathAttempt, PathReview, PathWorkerState
 
 router = APIRouter()
 
@@ -138,13 +137,9 @@ def _finish(session, attempt, reason, now):
 
 
 def settle_review(session, attempt):
-    if not attempt.transcript_revision:
-        attempt.review_status = "unavailable"
-        attempt.review_reason = "no_usable_transcript"
-    else:
-        attempt.review_status = "preparing"
-        session.execute(insert(PathJob).values(attempt_id=attempt.id, kind="review", revision=attempt.transcript_revision,
-                                               run_after=utcnow(), tries=0).on_conflict_do_nothing())
+    from .assessment_jobs import changed
+
+    changed(session, attempt)
 
 
 @router.post("/v2/attempts/{attempt_id}/end")

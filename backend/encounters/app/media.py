@@ -52,9 +52,9 @@ class Call:
         self.tasks = []
         self.supervisor = None
 
-    def observe(self, event_key, item_key, version, turn):
+    def observe(self, event_key, item_key, version, turn, evidence):
         try:
-            self.evidence.put_nowait((self.epoch, event_key, item_key, version, turn))
+            self.evidence.put_nowait((self.epoch, event_key, item_key, version, turn, evidence))
         except asyncio.QueueFull:
             raise MediaFault("Call storage unavailable") from None
 
@@ -65,9 +65,9 @@ class Call:
     async def persist(self):
         from .stream_evidence import record
         while True:
-            epoch, event, item, revision, turn = await self.evidence.get()
+            epoch, event, item, revision, turn, evidence = await self.evidence.get()
             try:
-                await asyncio.to_thread(record, self.id, self.provider_id, epoch, event, item, revision, turn)
+                await asyncio.to_thread(record, self.id, self.provider_id, epoch, event, item, revision, turn, evidence)
             finally:
                 self.evidence.task_done()
 
@@ -153,15 +153,16 @@ class Call:
             # Drain the old epoch's observation queue before issuing another ticket.
             async with asyncio.timeout(3):
                 await self.evidence.join()
-            self.detached_until = time.monotonic() + RECONNECT_SECONDS
             await asyncio.to_thread(attempts_v2.mark_detached, self.id, self.epoch)
+            self.detached_until = time.monotonic() + RECONNECT_SECONDS
 
 
 async def new_call(binding):
     stack = AsyncExitStack()
     try:
         peer, model = await stack.enter_async_context(realtime.open_peer(binding))
-        provider_id = await realtime.configure(peer, binding.actor_card, model, binding.playback_history)
+        provider_id = await realtime.configure(peer, binding.actor_card, model, binding.playback_history,
+                                               replay=getattr(binding, "attempt_mode", None) == "replay")
         await asyncio.to_thread(attempts_v2.mark_open, binding.attempt_id, binding.epoch, provider_id)
         call = Call(binding, peer, provider_id, stack)
         _calls[binding.attempt_id] = call
@@ -203,7 +204,7 @@ async def media(socket: WebSocket, attempt_id: UUID):
     except WebSocketDisconnect:
         if call and call.supervisor:
             try:
-                await call.detach(socket)
+                await asyncio.shield(call.detach(socket))
                 return
             except (TimeoutError, MediaFault, OSError):
                 pass

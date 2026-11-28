@@ -1,0 +1,206 @@
+import { z } from "zod";
+import {
+  assetsSchema, assignmentSchema, attemptPageSchema, characterSchema, detailSchema, draftViewSchema,
+  pathDraftSchema, publicationSchema, publicPathSchema, statsSchema, transcriptSchema, workspaceSchema,
+  type Character, type DraftView, type PathDraft, type Publication, type Workspace,
+} from "../contracts";
+import { decode, positive, requireMatch, resourceId, StudioError, StudioTransport, type AccessLost } from "./http";
+
+export { StudioError } from "./http";
+export { rebaseDraft } from "./rebase";
+export { useStudioRead } from "./use-studio-read";
+
+export interface EvidenceScope { pathId: string; stepId: string; publicationId: string }
+const charactersUrl = "/v2/studio/characters";
+const pathUrl = (id: string) => "/v2/studio/paths/" + resourceId(id);
+const characterUrl = (id: string) => charactersUrl + "/" + resourceId(id);
+const stepUrl = (s: EvidenceScope) => pathUrl(s.pathId) + "/steps/" + resourceId(s.stepId);
+const cohort = (s: EvidenceScope) => new URLSearchParams({publication_id: resourceId(s.publicationId)});
+const inScope = (a: {path_id:string;step_id:string;publication_id:string|null}, s: EvidenceScope) =>
+  a.path_id === s.pathId && a.step_id === s.stepId && a.publication_id === s.publicationId;
+const unique = (ids: string[]) => new Set(ids).size === ids.length;
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+const historySchema = z.object({items:z.array(publicationSchema), next_cursor:z.string().nullable()});
+
+function ambiguous(error: unknown) {
+  return error instanceof StudioError && (error.status === 0 || error.status >= 500);
+}
+function acceptedDraft(opened: DraftView, pending: PathDraft, current: DraftView) {
+  if (current.draft_revision !== opened.draft_revision + 1) return false;
+  // Cases advances each changed case revision as part of the atomic draft save.
+  const cases = pending.cases.map(c => {
+    const base = opened.draft.cases.find(old => old.id === c.id);
+    return base && !same(base, c) ? {...c, revision: c.revision + 1} : c;
+  });
+  return same({...pending, cases}, current.draft);
+}
+class EducatorClient {
+  #identity?: string;
+  constructor(private transport: StudioTransport) {}
+  close() { this.transport.close(); }
+  portrait(key: string, signal?: AbortSignal) { return this.transport.portrait(key, signal); }
+  async workspace(signal?: AbortSignal) {
+    const value = await this.transport.json("/v2/studio/paths", workspaceSchema, signal);
+    requireMatch(unique(value.paths.map(p => p.path_id)) &&
+      (value.current_path_id === null || value.paths.some(p => p.path_id === value.current_path_id)));
+    requireMatch(this.#identity === undefined || this.#identity === value.educator_id);
+    this.#identity = value.educator_id;
+    return value;
+  }
+  assets(signal?: AbortSignal) { return this.transport.json("/v2/studio/assets", assetsSchema, signal); }
+  async characters(signal?: AbortSignal) {
+    const rows = await this.transport.json(charactersUrl, characterSchema.array(), signal);
+    requireMatch(unique(rows.map(c => c.id)));
+    return rows;
+  }
+  async character(id: string, signal?: AbortSignal) {
+    const value = await this.transport.json(characterUrl(id), characterSchema, signal);
+    requireMatch(value.id === id);
+    return value;
+  }
+  async draft(pathId: string, signal?: AbortSignal) {
+    const value = await this.transport.json(pathUrl(pathId) + "/draft", draftViewSchema, signal);
+    requireMatch(value.path_id === pathId && unique(value.draft.steps.map(s => s.id)) && unique(value.draft.cases.map(c => c.id)));
+    return value;
+  }
+  async saveDraft(opened: DraftView, pending: PathDraft, signal?: AbortSignal) {
+    let draft: PathDraft;
+    try { draft = decode(pathDraftSchema, pending, true); }
+    catch (error) {
+      if (!(error instanceof StudioError)) throw error;
+      throw new StudioError(422, error.code, error.fields.map(field => ({...field, path:"/draft" + field.path})));
+    }
+    const path = pathUrl(opened.path_id) + "/draft";
+    try {
+      const value = await this.transport.json(path, draftViewSchema, signal, "PUT",
+        {base_revision: opened.draft_revision, draft});
+      requireMatch(value.path_id === opened.path_id && acceptedDraft(opened, draft, value));
+      return value;
+    } catch (error) {
+      if (!ambiguous(error) && !(error instanceof StudioError && error.status === 409)) throw error;
+      const head = await this.draft(opened.path_id, signal);
+      if (acceptedDraft(opened, draft, head)) return head;
+      if (head.draft_revision !== opened.draft_revision) {
+        throw new StudioError(409, "stale_revision", [], head.draft_revision);
+      }
+      throw error;
+    }
+  }
+  async saveCharacter(pending: Character, isNew: boolean, signal?: AbortSignal) {
+    const body = decode(characterSchema, pending, true);
+    const targetRevision = isNew ? 1 : body.revision + 1;
+    const expected = {...body, revision: targetRevision};
+    try {
+      const value = await this.transport.json(isNew ? charactersUrl : characterUrl(body.id),
+        characterSchema, signal, isNew ? "POST" : "PUT", body);
+      requireMatch(same(value, expected));
+      return value;
+    } catch (error) {
+      if (!ambiguous(error) && !(error instanceof StudioError && error.status === 409)) throw error;
+      try {
+        const head = await this.character(body.id, signal);
+        if (same(head, expected)) return head;
+        if (head.revision !== body.revision || isNew) throw new StudioError(409, "stale_revision", [], head.revision);
+      } catch (lookup) {
+        if (!(isNew && lookup instanceof StudioError && lookup.status === 404)) throw lookup;
+      }
+      throw error;
+    }
+  }
+  async preview(pathId: string, revision: number, signal?: AbortSignal) {
+    const value = await this.transport.json(pathUrl(pathId) + "/preview?draft_revision=" + positive(revision), publicPathSchema, signal);
+    requireMatch(value.path_id === pathId && value.publication_id === null);
+    return value;
+  }
+  async assignment(pathId: string, stepId: string, revision: number, signal?: AbortSignal) {
+    const path = pathUrl(pathId) + "/steps/" + resourceId(stepId) + "/assignment?draft_revision=" + positive(revision);
+    const value = await this.transport.json(path, assignmentSchema, signal);
+    requireMatch(value.draft_revision === revision && value.brief.step_id === stepId &&
+      value.brief.path_id === pathId && value.brief.publication_id === null);
+    return value;
+  }
+  private async history(pathId: string, query: URLSearchParams, signal?: AbortSignal) {
+    const page = await this.transport.json(pathUrl(pathId) + "/publications?" + query, historySchema, signal);
+    requireMatch(page.items.every(p => p.path_id === pathId));
+    return page;
+  }
+  async publications(pathId: string, signal?: AbortSignal) {
+    const result: Publication[] = [];
+    const seen = new Set<string>();
+    const query = new URLSearchParams({limit:"100"});
+    for (;;) {
+      const page = await this.history(pathId, query, signal);
+      result.push(...page.items);
+      if (page.next_cursor === null) break;
+      requireMatch(!seen.has(page.next_cursor) && page.items.length > 0);
+      seen.add(page.next_cursor);
+      query.set("cursor", page.next_cursor);
+    }
+    requireMatch(unique(result.map(p => p.publication_id)));
+    return result;
+  }
+  async publish(pathId: string, revision: number, signal?: AbortSignal) {
+    positive(revision);
+    try {
+      const value = await this.transport.json(pathUrl(pathId) + "/publications", publicationSchema,
+        signal, "POST", {draft_revision: revision});
+      requireMatch(value.path_id === pathId && value.draft_revision === revision);
+      return value;
+    } catch (error) {
+      if (!ambiguous(error)) throw error;
+      const history = await this.history(pathId, new URLSearchParams({draft_revision:String(revision)}), signal);
+      if (!history.items.length) throw error;
+      requireMatch(history.items.length === 1 && history.items[0].draft_revision === revision);
+      return history.items[0];
+    }
+  }
+  async stats(scope: EvidenceScope, signal?: AbortSignal) {
+    const value = await this.transport.json(stepUrl(scope) + "/stats?" + cohort(scope), statsSchema, signal);
+    requireMatch(inScope(value, scope));
+    return value;
+  }
+  async attempts(scope: EvidenceScope, cursor: string | null = null, signal?: AbortSignal) {
+    const query = cohort(scope);
+    if (cursor !== null) query.set("cursor", cursor);
+    const value = await this.transport.json(stepUrl(scope) + "/attempts?" + query, attemptPageSchema, signal);
+    requireMatch(value.items.every(a => inScope(a, scope) && (a.mode === "practice" || a.mode === "exam")) &&
+      unique(value.items.map(a => a.id)));
+    return value;
+  }
+  async detail(scope: EvidenceScope, attemptId: string, signal?: AbortSignal) {
+    const value = await this.transport.json(stepUrl(scope) + "/attempts/" + resourceId(attemptId) + "?" + cohort(scope), detailSchema, signal);
+    const {attempt, pin, review} = value;
+    requireMatch(attempt.id === attemptId && inScope(attempt, scope) && inScope(pin, scope) &&
+      attempt.draft_revision === pin.draft_revision && (attempt.mode === "practice" || attempt.mode === "exam"));
+    requireMatch(review === null || (attempt.phase === "ended" && attempt.review_status === "available" &&
+      review.transcript_revision === attempt.transcript_revision));
+    return value;
+  }
+  async transcript(attemptId: string, revision: number, signal?: AbortSignal) {
+    if (!Number.isSafeInteger(revision) || revision < 0) throw new StudioError(422, "invalid_revision");
+    const value = await this.transport.json("/v2/attempts/" + resourceId(attemptId) + "/transcript?revision=" + revision, transcriptSchema, signal);
+    requireMatch(value.attempt_id === attemptId && value.revision === revision && unique(value.turns.map(t => t.id)));
+    return value;
+  }
+  async retryReview(scope: EvidenceScope, attemptId: string, signal?: AbortSignal) {
+    const before = await this.detail(scope, attemptId, signal);
+    if (before.attempt.review_status !== "failed") throw new StudioError(409, "review_ineligible", [], undefined,
+      undefined, "Refresh the current assessment before requesting another review.");
+    const result = await this.transport.json("/v2/attempts/" + resourceId(attemptId) + "/review/retry",
+      detailSchema.omit({pin:true}), signal, "POST");
+    requireMatch(result.attempt.id === attemptId && inScope(result.attempt, scope));
+    return this.detail(scope, attemptId, signal);
+  }
+}
+export type StudioApi = EducatorClient;
+export async function openStudio(token:string, options: {signal?:AbortSignal; onAccessLost?:AccessLost} = {}):
+    Promise<{api: StudioApi; workspace: Workspace}> {
+  const api = new EducatorClient(new StudioTransport(token, options.onAccessLost));
+  try {
+    return {api, workspace:await api.workspace(options.signal)};
+  } catch (error) {
+    api.close();
+    if (error instanceof StudioError && error.status === 404) throw new StudioError(503, "studio_unavailable");
+    throw error;
+  }
+}

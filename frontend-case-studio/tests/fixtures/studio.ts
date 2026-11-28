@@ -7,12 +7,12 @@ import {
 export const characters = characterSchema.array().parse(wire.characters);
 export const publication = publicationSchema.parse(wire.publication);
 export const saved = draftViewSchema.parse({
-  path_id: publication.path_id, draft_revision: publication.draft_revision, draft: wire.draft,
+  checks: [], path_id: publication.path_id, draft_revision: publication.draft_revision, draft: wire.draft,
   current_publication_id: publication.publication_id,
 });
 export const secondPathId = "00000000-0000-0000-0000-000000008002";
 export const incomplete = draftViewSchema.parse({
-  path_id: secondPathId, draft_revision: 1, current_publication_id: null,
+  checks: [{path:"/draft/steps/0/case_id",code:"required",message:"Select a case."}], path_id: secondPathId, draft_revision: 1, current_publication_id: null,
   draft: { ...saved.draft, title: "Discharge conversations", cases: [],
     steps: [{ ...saved.draft.steps.at(-1), case_id: null, character_id: null, character_revision: null, objectives: [] }] },
 });
@@ -32,12 +32,16 @@ export const preview = publicPathSchema.parse({...wire.path, publication_id: nul
 export const attempt = attemptSchema.parse({...wire.attempt, started_at:wire.attempt.created_at, ended_at:"2026-11-28T12:03:00Z",
   duration_ms:180000, phase:"ended", outcome:"ended_by_student", closure:"confirmed",
   transcript_status:"complete", transcript_revision:1, review_status:"available"});
-export const completed = detailSchema.parse({attempt,review:wire.review});
+const pin = {path_id: saved.path_id, step_id: attempt.step_id, publication_id: publication.publication_id,
+  draft_revision:saved.draft_revision, case_id:saved.draft.steps[0].case_id, case_revision:1,
+  character_id:saved.draft.steps[0].character_id, character_revision:1,
+  provider_config_version:"fixture-v2", reviewer_policy_version:"fixture-rubric-v2"};
+export const completed = detailSchema.parse({attempt,review:wire.review,pin});
 export const transcript = transcriptSchema.parse(wire.transcript);
 export const correctedTranscript = transcriptSchema.parse({...transcript,revision:2,turns:[{
   ...transcript.turns[0],text:"Could you repeat that?", verified_prefix_chars:22,
 }]});
 export const corrected = detailSchema.parse({attempt:{...attempt,transcript_status:"partial",
-  transcript_revision:2,review_status:"preparing"},review:null});
+  transcript_revision:2,review_status:"preparing"},review:null,pin});
 export const stats = statsSchema.parse({ path_id:saved.path_id,publication_id:publication.publication_id,step_id:attempt.step_id,
   attempt_count:1,in_progress:0,ended_by_student:1,interrupted:0,failed_to_start:0,objectives:[]});
