@@ -1,0 +1,4 @@
+# Plans and specifications
+
+- The [design and requirements handoff](Avelius_Design_and_Requirements.md) defines the learner and educator screens, the fictional demo case, and the foundation acceptance checks.
+- The [backend specification](BACKEND_SPEC.md) defines the FastAPI services, HTTP and voice contracts, PostgreSQL tables, and verification for those screens.
