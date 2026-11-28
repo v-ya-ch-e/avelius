@@ -101,3 +101,73 @@ def test_daily_budget_blocks_provider_call(attempt, monkeypatch):
     with transaction() as session:
         row = session.get(PathAttempt, attempt)
         assert row.review_reason == "review_budget" and row.review_status == "failed"
+
+
+def test_educator_and_owner_retry_one_failed_review_without_new_attempt(attempt):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from fastapi.testclient import TestClient
+    from sqlalchemy import func, select
+
+    from app.main import app
+    from app.models_v2 import PathJob
+    from test_path_attempts import path_token
+
+    change(attempt, ended=True)
+    with transaction() as session:
+        a = session.get(PathAttempt, attempt)
+        owner, path_id = a.owner_sub, a.path_id
+        a.review_status, a.review_reason = "failed", "review_refused"
+        session.execute(delete(PathJob).where(PathJob.attempt_id == attempt))
+    url = f"/v2/attempts/{attempt}/review/retry"
+    with TestClient(app) as client:
+        assert client.post(url, headers=path_token("other-learner", paths=[path_id])).status_code == 404
+        assert client.post(url, headers=path_token("other-educator","educator")).status_code == 404
+        callers = [path_token(owner, paths=[path_id]), path_token("teacher", "educator", [path_id])]
+        with ThreadPoolExecutor(2) as workers:
+            results = list(workers.map(lambda headers: client.post(url, headers=headers), callers))
+        for res in results:
+            assert res.status_code == 200
+            assert res.json()["attempt"]["id"] == str(attempt)
+            assert res.json()["attempt"]["review_status"] == "preparing" and res.json()["review"] is None
+        with transaction() as session:
+            assert session.scalar(select(func.count()).select_from(PathJob).where(PathJob.attempt_id == attempt)) == 1
+            assert session.get(PathAttempt, attempt).transcript_revision == 1
+
+
+def test_retry_keeps_previews_private_and_withholds_active_exam_feedback():
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+    from test_path_attempts import path_token
+
+    stamp = utcnow()
+    source = example_v2("bundle")
+    exam_brief = example_v2("exam_brief")
+    preview, exam = uuid4(), uuid4()
+    source["step_id"] = exam_brief["step_id"]
+    source["brief"] = exam_brief
+    with transaction() as session:
+        for aid, mode in ((preview, "preview"), (exam, "exam")):
+            pub = source["publication_id"] if mode == "exam" else None
+            pin = dict(source, publication_id=pub, brief=dict(exam_brief, publication_id=pub))
+            session.add(PathAttempt(id=aid, path_id=UUID(pin["path_id"]), publication_id=UUID(pub) if pub else None,
+                        step_id=UUID(pin["step_id"]), pin=pin, mode=mode, draft_revision=1,
+                        owner_sub="author" if mode == "preview" else "student", start_key=uuid4(),
+                        phase="active", created_at=stamp, started_at=stamp))
+    try:
+        with TestClient(app) as client:
+            def retry(aid, sub, role):
+                return client.post(f"/v2/attempts/{aid}/review/retry", headers=path_token(sub,role,[source["path_id"]]))
+            assert retry(preview, "peer-educator", "educator").status_code == 404
+            assert retry(preview, "author", "learner").status_code == 404
+            assert retry(preview, "author", "educator").status_code == 409
+            response = retry(exam, "teacher", "educator")
+            assert response.status_code == 409 and response.json()["error"]["code"] == "call_active"
+            change(exam, ended=True)
+            with transaction() as session:
+                session.get(PathAttempt, exam).review_status = "failed"
+            assert retry(exam, "teacher", "educator").json()["attempt"]["review_status"] == "preparing"
+    finally:
+        with transaction() as session:
+            session.execute(delete(PathAttempt).where(PathAttempt.id.in_([preview,exam])))
