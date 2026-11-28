@@ -98,6 +98,9 @@ def test_invalid_types_and_lengths(monkeypatch, change, location):
 
 def test_knowledge_permission_and_objective_checks():
     draft = mara_draft()
+    # Stage is an organizational label; moving a rule across tabs keeps its permission.
+    draft.rules[0].stage = "context"
+    assert playable_checks(draft) == []
     sensitive = draft.rules[2]
     draft.presets[0].opening_fact_ids.append(sensitive.fact_id)
     draft.presets[0].opening = draft.facts[2].patient_wording

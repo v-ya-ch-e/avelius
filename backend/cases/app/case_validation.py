@@ -117,8 +117,6 @@ def playable_checks(draft: Draft) -> list[FieldError]:
             issue(f"facts/{draft.facts.index(fact)}/patient_wording", "Author what the patient may say.")
         if rule.mode != "opening" and not any(s.strip() for s in rule.suitable_approaches):
             issue(f"rules/{i}/suitable_approaches", "Describe a suitable way to ask.")
-        if rule.mode == "opening" and rule.stage != "opening":
-            issue(f"rules/{i}/stage", "Place opening permissions at the opening stage.")
 
     opening_words = {key: spoken_words(facts[key].patient_wording)
                      for key, rule in by_fact.items() if rule.mode == "opening" and key in facts}
