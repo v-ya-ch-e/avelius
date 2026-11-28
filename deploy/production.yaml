@@ -198,7 +198,7 @@ Resources:
         ImageId: !Ref HostImage
         MetadataOptions: {HttpTokens: required, HttpEndpoint: enabled, HttpPutResponseHopLimit: 1}
         IamInstanceProfile: {Name: AveliusProductionHost}
-        CreditSpecification: {CpuCredits: standard}
+        CreditSpecification: {CpuCredits: unlimited}
         BlockDeviceMappings:
           - DeviceName: /dev/xvda
             Ebs: {Encrypted: true, VolumeType: gp3, VolumeSize: 32, DeleteOnTermination: true}
