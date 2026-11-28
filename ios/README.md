@@ -10,7 +10,7 @@ While these screens are visible, the app checks for a published path, backs off 
 
 During practice, open the info button to check off published tasks. Checks stay with the current call and the reviewer scores the transcript separately. Exams start with an unknown patient, a neutral avatar and an invitation to discover their concerns in conversation.
 
-Live calls use a one-use admission and a WebSocket to the API origin. The native audio engine streams echo-cancelled 24 kHz mono PCM continuously and meters patient playback. Mute substitutes silence for every capture frame. A sustained speech onset can interrupt queued patient audio once per utterance. The relay receives a playout or cutoff receipt for each heard or interrupted turn. The API owns the provider session and review. See the [wire contract and rehearsal](../docs/frontend-backend-handoff.md).
+Live calls use a one-use admission and a WebSocket to the API origin. The native audio engine streams echo-cancelled 24 kHz mono PCM continuously and meters patient playback. Each new call opens the voice-processing microphone unmuted. Reconnect restores the learner’s mute choice. Mute substitutes silence for every capture frame. End immediately mutes capture and releases the shared iOS mute once the input tap has stopped. A sustained speech onset can interrupt queued patient audio once per utterance. The relay receives a playout or cutoff receipt for each heard or interrupted turn. The API owns the provider session and review. See the [wire contract and rehearsal](../docs/frontend-backend-handoff.md).
 
 For simulator builds use `xcodebuild -project Avelius.xcodeproj -scheme Avelius -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build`.
 
