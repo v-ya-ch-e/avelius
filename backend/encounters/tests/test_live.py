@@ -53,6 +53,52 @@ def test_one_live_session_private_card_replay_and_remote_close(monkeypatch, comm
     asyncio.run(scenario())
 
 
+def test_cutoff_context_can_stall_or_be_rejected_without_stopping_audio():
+    async def scenario():
+        primary, reflected = asyncio.Queue(), asyncio.Queue()
+        writing, release = asyncio.Event(), asyncio.Event()
+        mic = []
+
+        async def send(frame):
+            if frame["type"] == "session.thinking.append":
+                writing.set()
+                await release.wait()
+            else:
+                mic.append(frame)
+
+        peer = live.LivePeer(SimpleNamespace(send=send, receive=primary.get), None, None)
+        peer.session_id = "test"
+        peer.reflected = SimpleNamespace(receive=reflected.get)
+        peer.reader = asyncio.create_task(peer.monitor())
+        try:
+            await peer.send({"type": "session.thinking.append", "delegation_id": None, "event_id": "cutoff-one",
+                             "content": "The previous reply was interrupted."})
+            await asyncio.wait_for(writing.wait(), 1)
+            frame = {"type": "session.input_audio.append", "audio": "AAA="}
+            await asyncio.wait_for(peer.send(frame), 1)
+            assert mic == [frame]
+            release.set()
+            rejection = {"type": "error", "error": {"client_event_id": "cutoff-one", "code": "invalid_request_error"}}
+            await primary.put(rejection)
+            await reflected.put(rejection)
+            audio = {"type": "session.output_audio.delta", "start_ms": 0, "end_ms": 20,
+                     "delta": base64.b64encode(b"\x00\x10" * 480).decode()}
+            await reflected.put(audio)
+            await asyncio.sleep(0)
+            assert not peer.failed and await peer.receive() == audio
+            await primary.put({"type": "error", "error": {"client_event_id": "other"}})
+            await primary.put({"type": "session.closed", "session": {"id": "test"}})
+            await asyncio.wait_for(peer.reader, 1)
+            assert peer.failed and peer.confirmed
+        finally:
+            release.set()
+            peer.reader.cancel()
+            await asyncio.gather(peer.reader, return_exceptions=True)
+            await peer.finish()
+
+    asyncio.run(scenario())
+
+
 def test_reflected_terminal_must_identify_the_bound_session():
     peer = live.LivePeer(None, None, None)
     peer.session_id = "bound"
@@ -89,6 +135,7 @@ def test_timestamped_playout_correction_and_caption_isolation():
         await stream.client(Receipt(type="cutoff", turn_id=item.turn_id, samples=1000))
         assert evidence[-1][3]["text"] == "" and evidence[-1][3]["delivery"] == "partial"
         assert sent[-1]["type"] == "session.thinking.append"
+        assert sent[-1]["delegation_id"] is None and sent[-1]["event_id"] == f"cutoff-{item.turn_id}"
         await stream.provider({**fragment, "event_id":"in1", "type":"session.input_transcript.delta", "delta":"How "})
         await stream.provider({**fragment, "event_id":"in2", "type":"session.input_transcript.delta", "delta":"often?"})
         assert evidence[-1][3]["text"] == "How often?"

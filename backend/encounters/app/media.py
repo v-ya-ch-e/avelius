@@ -1,5 +1,6 @@
 """Authenticated Avelius WebSocket and its single process-owned private upstream."""
 import asyncio
+import logging
 import os
 import time
 from contextlib import AsyncExitStack, suppress
@@ -14,6 +15,7 @@ from .media_stream import Stream
 from .live import LivePeer
 from .live_stream import LiveStream
 
+log = logging.getLogger(__name__)
 router = APIRouter()
 _calls = {}
 RECONNECT_SECONDS = 10
@@ -102,6 +104,12 @@ class Call:
         try:
             done, _ = await asyncio.wait(self.tasks, return_when=asyncio.FIRST_COMPLETED)
             ended = self.tasks[1] in done and not self.tasks[1].cancelled() and self.tasks[1].exception() is None
+            if not ended:
+                for task, stage in zip(self.tasks, ("upstream", "watchdog", "evidence")):
+                    if task in done and not task.cancelled() and (error := task.exception()):
+                        # MediaFault contains only our static descriptions. Other exceptions can contain payloads.
+                        log.warning("Media stopped in %s: %s", stage,
+                                    str(error) if isinstance(error, MediaFault) else type(error).__name__)
             await self.close("ended" if ended else "interrupted")
         finally:
             # A failed writer or upstream reader can contain sensitive exception data.
@@ -223,8 +231,9 @@ async def media(socket: WebSocket, attempt_id: UUID):
                 return
             except (TimeoutError, MediaFault, OSError):
                 pass
-    except (SafeError, MediaFault, TimeoutError, OSError, ValueError, RuntimeError):
-        pass
+    except (SafeError, MediaFault, TimeoutError, OSError, ValueError, RuntimeError) as error:
+        if call and not call.closed:
+            log.warning("Media client stopped: %s", str(error) if isinstance(error, MediaFault) else type(error).__name__)
     finally:
         if call and not call.closed and call.socket is socket:
             if call.supervisor:
