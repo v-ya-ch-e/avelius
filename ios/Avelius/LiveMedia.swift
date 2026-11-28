@@ -22,7 +22,11 @@ import Foundation
   private var micSequence = 0
   private var bargeIn = SpeechOnset()
   var muted = false {
-    didSet { if muted != oldValue { bargeIn = SpeechOnset() } }
+    didSet {
+      guard muted != oldValue else { return }
+      bargeIn = SpeechOnset()
+      if active && inputTap { engine.inputNode.isVoiceProcessingInputMuted = muted }
+    }
   }
   var caption: (String, String, String) -> Void = { _, _, _ in }
   var disconnected: () -> Void = {}
@@ -165,6 +169,8 @@ import Foundation
     ownsAudioSession = true
     let input = engine.inputNode
     try input.setVoiceProcessingEnabled(true)
+    // iOS shares voice-processing mute across engines, including the previous call's engine.
+    input.isVoiceProcessingInputMuted = muted
     let native = input.outputFormat(forBus: 0)
     guard native.sampleRate > 0, native.channelCount > 0,
       let pcm = AVAudioFormat(
@@ -363,6 +369,7 @@ import Foundation
             if outputInstalled { player.removeTap(onBus: 0) }
             player.stop()
             engine.stop()
+            if inputInstalled { engine.inputNode.isVoiceProcessingInputMuted = false }
             try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
             finished.resume()
           }
