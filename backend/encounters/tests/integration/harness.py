@@ -146,7 +146,8 @@ class Stack:
             else:
                 config[name] = str(value)
         self.override.write_text(json.dumps(self.config))
-        self.up_ready("worker", options=("--no-deps", "--force-recreate"))
+        self.compose("rm", "--stop", "--force", "worker")
+        self.up_ready("worker", options=("--no-deps",))
 
     def db(self, role="encounters"):
         return psycopg.connect(host="127.0.0.1", port=self.db_port, dbname="avelius",
