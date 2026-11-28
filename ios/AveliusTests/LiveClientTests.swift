@@ -323,6 +323,42 @@ private final class HTTPContract: URLProtocol {
     XCTAssertEqual(speech.output.level, 0, "Queued meter readings must not restart the stopped orb")
   }
 
+  func testEveryPreviewEndsOnItsOwnSummary() throws {
+    let session = Session(api: fakeAPI())
+    for scenario in OfflinePreview.cases {
+      session.brief(scenario.step)
+      session.start(scenario.step)
+      guard case .call(let call) = session.destination else { return XCTFail("Expected call") }
+      session.finish(call)
+      guard case .review(let result) = session.destination else {
+        return XCTFail("Expected final summary for " + scenario.key)
+      }
+      XCTAssertEqual(result.id, call.id)
+      let example = scenario.exampleReview(for: result)
+      XCTAssertNotNil(example.review)
+      if !scenario.isExam, let moment = example.review?.moments.first {
+        session.start(scenario.step, parent: result, moment: moment, revision: 1)
+        guard case .call(let replay) = session.destination else {
+          return XCTFail("Expected replay")
+        }
+        session.finish(replay)
+        guard case .review(let branch) = session.destination else {
+          return XCTFail("Expected replay summary")
+        }
+        XCTAssertEqual(branch.parent, result.id)
+        XCTAssertNotEqual(branch.id, result.id)
+        XCTAssertEqual(
+          scenario.exampleReview(for: branch).transcript?.turns.first?.id, moment.excerpt.turnId)
+        session.original(branch)
+        guard case .review(let original) = session.destination else {
+          return XCTFail("Expected original summary")
+        }
+        XCTAssertEqual(original.id, call.id)
+      }
+      session.learn()
+    }
+  }
+
   func testEverySpokenPreviewTurnHasAudibleSamples() throws {
     for turn in OfflinePreview.cases.flatMap(\.turns).filter({ $0.speaker == "patient" }) {
       let url = try XCTUnwrap(
@@ -368,10 +404,20 @@ private final class HTTPContract: URLProtocol {
       let presented = LearnView().environmentObject(Session()).sheet(isPresented: .constant(true)) {
         sheet.environment(\.dynamicTypeSize, size).preferredColorScheme(.dark)
       }
-      await attach(presented, name, settle: .milliseconds(850))
+      await attach(presented, name, settle: .milliseconds(850)) { window in
+        guard let shown = window.rootViewController?.presentedViewController,
+          let controller = shown.sheetPresentationController
+        else { return XCTFail("Missing case sheet") }
+        XCTAssertEqual(controller.detents.count, 1)
+        let height = shown.view.frame.height
+        if !size.isAccessibilitySize {
+          XCTAssertLessThan(height, window.bounds.height * 0.82)
+          XCTAssertGreaterThan(height, 360)
+        }
+      }
     }
   }
-  func testLearningPathScrollLeavesWordmarkInPlace() async {
+  func testLearningPathScrollLeavesWordmarkAndProgressInPlace() async {
     let view = LearnView().environmentObject(Session(api: fakeAPI()))
     await attach(view, "Path scrolled to progress") { window in
       @MainActor func findScroll(_ view: UIView) -> UIScrollView? {
@@ -387,13 +433,23 @@ private final class HTTPContract: URLProtocol {
       let header = CGRect(x: 24, y: scrollFrame.minY - 44, width: 120, height: 30)
       XCTAssertGreaterThan(header.minY, 0)
       let patient = CGRect(x: 28, y: scrollFrame.minY + 45, width: 100, height: 90)
-      let wordmark = self.pixels(window, in: header)
+      let footer = CGRect(x: 36, y: scrollFrame.maxY + 11, width: 171, height: 23)
+      let wordmark = self.brightPixels(window, in: header, above: 218)
+      let progress = self.brightPixels(window, in: footer, above: 218)
+      XCTAssertGreaterThan(wordmark.count, 280)
+      XCTAssertGreaterThan(progress.count, 80)
       let firstPatient = self.pixels(window, in: patient)
       scroll.setContentOffset(
         CGPoint(x: 0, y: scroll.contentSize.height - scroll.bounds.height), animated: false)
       try? await Task.sleep(for: .milliseconds(120))
       XCTAssertGreaterThan(scroll.contentOffset.y, 40)
-      XCTAssertEqual(wordmark, self.pixels(window, in: header))
+      // Glass refracts the moving content. The bright text glyphs must stay at the same coordinates.
+      XCTAssertGreaterThan(
+        Double(wordmark.intersection(self.brightPixels(window, in: header, above: 218)).count)
+          / Double(max(1, wordmark.count)), 0.94)
+      XCTAssertGreaterThan(
+        Double(progress.intersection(self.brightPixels(window, in: footer, above: 218)).count)
+          / Double(max(1, progress.count)), 0.94)
       XCTAssertNotEqual(firstPatient, self.pixels(window, in: patient))
     }
   }

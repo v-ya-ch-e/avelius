@@ -44,7 +44,7 @@ struct CallView: View {
               encounter.moment.flatMap { moment in
                 lines.firstIndex { $0.id == moment.excerpt.turnId }
               } ?? 0
-            let line = lines[(offset + sampleLine) % lines.count]
+            let line = lines[offset + sampleLine % (lines.count - offset)]
             Text(clockText(line.startMs)).font(.subheadline.bold()).monospacedDigit()
               .foregroundStyle(Theme.muted)
             if showCaptions {
@@ -163,42 +163,43 @@ struct CallView: View {
             : "Your available conversation will be saved.")
       }
       .sheet(isPresented: $details) {
-        VStack(alignment: .leading, spacing: 14) {
+        FittedSheet {
           HStack {
             Text("Call details").font(.title.bold())
             Spacer()
             SheetClose { details = false }
-          }
-          ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-              VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 12) {
-                  Portrait(step: encounter.step, size: 54)
-                  VStack(alignment: .leading) {
-                    Text(encounter.step.patientName).font(.headline)
-                    Text(encounter.step.patientSubtitle).font(
-                      .caption)
-                  }
+          }.padding(.horizontal, Theme.inset).padding(.top, 20).padding(.bottom, 14)
+        } content: {
+          VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 10) {
+              HStack(spacing: 12) {
+                Portrait(step: encounter.step, size: 54)
+                VStack(alignment: .leading) {
+                  Text(encounter.step.patientName).font(.headline)
+                  Text(encounter.step.patientSubtitle).font(
+                    .caption)
                 }
-                Text(encounter.step.title).font(.headline)
-                Text(encounter.step.brief).font(.subheadline).foregroundStyle(Theme.secondary)
-              }.panel()
-              Text("Call settings").font(.headline)
-              VStack(alignment: .leading, spacing: 12) {
-                Toggle(isOn: encounter.isPreview ? $sampleNoise : $noise) {
-                  Label("Realistic call noise", systemImage: "waveform")
-                }
-                Text(
-                  encounter.isPreview
-                    ? "The live call can include background noise. Sample voice playback stays clear."
-                    : noise
-                      ? "Adds background noise and brief changes in clarity, like a real phone line."
-                      : "Clear audio. Hear the patient without simulated line interference."
-                ).font(.callout).foregroundStyle(Theme.muted)
-              }.panel()
-            }.frame(maxWidth: .infinity, alignment: .leading)
-          }.scrollBounceBehavior(.basedOnSize)
-        }.padding(Theme.inset).presentationDetents([.fraction(0.62), .large]).learnerSheet()
+              }
+              Text(encounter.step.title).font(.headline)
+              Text(encounter.step.brief).font(.subheadline).foregroundStyle(Theme.secondary)
+            }.panel()
+            Text("Call settings").font(.headline)
+            VStack(alignment: .leading, spacing: 12) {
+              Toggle(isOn: encounter.isPreview ? $sampleNoise : $noise) {
+                Label("Realistic call noise", systemImage: "waveform")
+              }
+              Text(
+                encounter.isPreview
+                  ? "The live call can include background noise. Sample voice playback stays clear."
+                  : noise
+                    ? "Adds background noise and brief changes in clarity, like a real phone line."
+                    : "Clear audio. Hear the patient without simulated line interference."
+              ).font(.callout).foregroundStyle(Theme.muted)
+            }.panel()
+          }.padding(.horizontal, Theme.inset).padding(.bottom, 16)
+        } footer: {
+          EmptyView()
+        }
       }
   }
   private func caption(_ speaker: String, _ words: String) -> some View {

@@ -99,12 +99,54 @@ extension View {
         ).allowsHitTesting(false)
       }
   }
-  @ViewBuilder func learnerSheet() -> some View {
-    if #available(iOS 26, *) {
-      self.presentationBackground(Theme.panel).presentationDragIndicator(.visible)
-    } else {
-      self.presentationDragIndicator(.visible).presentationBackground(Theme.panel)
+}
+
+private struct SheetHeights: PreferenceKey {
+  static let defaultValue: [Int: CGFloat] = [:]
+  static func reduce(value: inout [Int: CGFloat], nextValue: () -> [Int: CGFloat]) {
+    value.merge(nextValue()) { _, new in new }
+  }
+}
+
+/// A single detent follows the intrinsic height. UIKit caps it at the available
+/// screen height, where the middle section can scroll between the pinned controls.
+struct FittedSheet<Header: View, Content: View, Footer: View>: View {
+  @ViewBuilder var header: Header
+  @ViewBuilder var content: Content
+  @ViewBuilder var footer: Footer
+  @State private var height: CGFloat = 320
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      measured(header, slot: 0)
+      ScrollView {
+        measured(content, slot: 1)
+      }.scrollBounceBehavior(.basedOnSize)
+      measured(footer, slot: 2)
     }
+    .onPreferenceChange(SheetHeights.self) { parts in
+      let next = ceil(parts.values.reduce(0, +))
+      if next > 0 && next != height { height = next }
+    }
+    .presentationDetents([.height(height)])
+    .presentationBackground(Theme.panel)
+    .presentationDragIndicator(.visible)
+  }
+
+  private func measured<V: View>(_ view: V, slot: Int) -> some View {
+    view.frame(maxWidth: .infinity, alignment: .leading)
+      .fixedSize(horizontal: false, vertical: true)
+      .background {
+        GeometryReader { geometry in
+          Color.clear.preference(key: SheetHeights.self, value: [slot: geometry.size.height])
+        }
+      }
+  }
+}
+
+extension FittedSheet where Header == EmptyView, Footer == EmptyView {
+  init(@ViewBuilder content: () -> Content) {
+    self.init(header: { EmptyView() }, content: content, footer: { EmptyView() })
   }
 }
 struct IconControl: View {

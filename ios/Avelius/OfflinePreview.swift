@@ -15,8 +15,7 @@ struct PreviewCase {
       title: title, topic: "Patient conversations", patientName: name, portraitKey: key,
       brief: brief, status: status, ageYears: age,
       estimatedMinutes: minutes, objectives: isExam ? [] : objectives, canStart: true,
-      latestAttemptId: nil, briefPresentation: key == "mara" || isExam ? "page" : "sheet",
-      completionView: key == "mara" || isExam ? "summary" : "completion")
+      latestAttemptId: nil, briefPresentation: key == "mara" || isExam ? "page" : "sheet")
   }
 
   var turns: [SpokenTurn] {
@@ -31,6 +30,26 @@ struct PreviewCase {
 
   func exampleReview(for encounter: Encounter) -> CurrentReview {
     let lines = turns
+    if encounter.isReplay, let id = encounter.moment?.excerpt.turnId,
+      let start = lines.firstIndex(where: { $0.id == id })
+    {
+      let excerpt = Array(lines[start...])
+      let attempt = Attempt(
+        id: encounter.id, patientName: name, phase: "ended",
+        transcriptStatus: "complete", reviewStatus: "unavailable",
+        durationMs: (excerpt.last?.startMs ?? 0) - lines[start].startMs + 5000,
+        transcriptRevision: 1, outcome: "ended_by_student", reviewReason: nil)
+      return CurrentReview(
+        attempt: attempt, review: nil,
+        transcript: Transcript(
+          revision: 1,
+          turns: excerpt.map { turn in
+            SpokenTurn(
+              id: turn.id, speaker: turn.speaker, text: turn.text, finality: turn.finality,
+              delivery: turn.delivery, startMs: turn.startMs - lines[start].startMs,
+              interrupted: turn.interrupted)
+          }))
+    }
     func evidence(_ index: Int) -> Evidence {
       Evidence(turnId: lines[index].id, quote: lines[index].text)
     }

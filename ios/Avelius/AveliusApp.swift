@@ -16,7 +16,6 @@ struct Root: View {
     case .brief(let id): return "brief-" + id
     case .call(let e): return "call-" + e.id
     case .review(let e): return "review-" + e.id
-    case .complete(let e): return "complete-" + e.id
     }
   }
   var body: some View {
@@ -34,7 +33,6 @@ struct Root: View {
         case .call(let encounter):
           CallView(encounter: encounter, voice: session.voice).id(encounter.id)
         case .review(let encounter): ReviewView(encounter: encounter).id(encounter.id)
-        case .complete(let encounter): CompletionView(encounter: encounter)
         }
       }
       .id(screenID)
@@ -65,62 +63,5 @@ struct BackControl: View {
   let action: () -> Void
   var body: some View {
     IconControl(symbol: "chevron.left", label: "Back to learning path", action: action)
-  }
-}
-struct CompletionView: View {
-  @EnvironmentObject private var session: Session
-  let encounter: Encounter
-  var body: some View {
-    VStack(alignment: .leading, spacing: 10) {
-      ScrollView {
-        VStack(alignment: .leading, spacing: 26) {
-          Text(encounter.isReplay ? "Replay complete" : "Practice complete").font(
-            .largeTitle.bold())
-          if let moment = encounter.moment {
-            VStack(alignment: .leading, spacing: 16) {
-              Text(clockText(moment.atMs)).font(.subheadline.weight(.semibold)).foregroundStyle(
-                Theme.mint)
-              Text(moment.title).font(.title2.bold())
-              Divider()
-              Text(
-                "Try a different response from this point, or return to your original call summary."
-              ).foregroundStyle(Theme.secondary)
-            }.panel()
-          } else {
-            HStack(alignment: .top, spacing: 16) {
-              Portrait(step: encounter.step, size: 56)
-              VStack(alignment: .leading, spacing: 8) {
-                Text(encounter.step.patientName).font(.title3.bold())
-                Text(encounter.step.title).foregroundStyle(Theme.secondary)
-              }
-            }.panel()
-            Button("View call summary") { session.destination = .review(encounter) }.buttonStyle(
-              CompactGlassButton())
-          }
-          if encounter.isPreview {
-            Text("Sample completion").font(.footnote).foregroundStyle(Theme.mint)
-          }
-          Problem(text: session.notice)
-        }.frame(maxWidth: .infinity, alignment: .leading).padding(.top, 48)
-      }
-      ActionButton(title: "Try again") {
-        if let parent = encounter.parent, let moment = encounter.moment {
-          let original = Encounter(
-            id: parent, version: encounter.version, step: encounter.step,
-            isPreview: encounter.isPreview)
-          session.start(
-            encounter.step, parent: original, moment: moment, revision: encounter.parentRevision)
-        } else {
-          if encounter.isPreview && !session.showingPreview {
-            session.learn()
-          } else {
-            session.brief(encounter.step)
-          }
-        }
-      }.disabled(session.busy)
-      ActionButton(
-        title: encounter.isReplay ? "Back to call summary" : "Back to learning path", primary: false
-      ) { if encounter.isReplay { session.original(encounter) } else { session.learn() } }
-    }.padding(Theme.inset)
   }
 }

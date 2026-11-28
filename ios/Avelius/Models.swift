@@ -14,7 +14,7 @@ struct LearningStep: Codable, Identifiable {
   }
   let objectives: [String]
   let canStart: Bool
-  let latestAttemptId, briefPresentation, completionView: String?
+  let latestAttemptId, briefPresentation: String?
   var isExam: Bool { kind == "exam" }
 }
 struct PathResponse: Decodable { let path: LearningPath? }
@@ -79,7 +79,6 @@ enum Destination {
   case brief(String)
   case call(Encounter)
   case review(Encounter)
-  case complete(Encounter)
 }
 func clockText(_ milliseconds: Int) -> String {
   let seconds = max(0, milliseconds / 1000)

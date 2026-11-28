@@ -31,7 +31,6 @@ struct ReviewView: View {
       }
     }
   }
-  @Environment(\.dynamicTypeSize) private var typeSize
   @State private var receivedTranscript = false
   private var visibleTurns: [SpokenTurn] {
     if let transcript { return transcript.turns }
@@ -84,7 +83,12 @@ struct ReviewView: View {
     VStack(spacing: 0) {
       ScrollView {
         VStack(alignment: .leading, spacing: 20) {
-          BackControl { session.learn() }
+          IconControl(
+            symbol: "chevron.left",
+            label: encounter.isReplay ? "Back to original summary" : "Back to learning path"
+          ) {
+            if encounter.isReplay { session.original(encounter) } else { session.learn() }
+          }
           Text("Call summary").font(.largeTitle.bold()).padding(.vertical, -5)
           HStack {
             Portrait(step: encounter.step, size: 50)
@@ -102,6 +106,13 @@ struct ReviewView: View {
           if attempt?.outcome == "interrupted" {
             Text("Call interrupted").foregroundStyle(Theme.muted)
           }
+          if let moment = encounter.moment, encounter.isReplay {
+            VStack(alignment: .leading, spacing: 6) {
+              Text("Replayed moment · " + clockText(moment.atMs)).font(.caption.bold())
+                .foregroundStyle(Theme.mint)
+              Text(moment.title).font(.headline)
+            }.panel()
+          }
           if let review {
             Button {
               sheet = .rating
@@ -111,7 +122,7 @@ struct ReviewView: View {
             if encounter.step.isExam {
               Text("Exam feedback").font(.title2.bold())
               Text(review.summary).panel()
-            } else {
+            } else if !encounter.isReplay {
               Text("Review your call").font(.title2.bold())
               VStack(spacing: 0) {
                 reviewLink(
@@ -121,7 +132,7 @@ struct ReviewView: View {
                 reviewLink("Call timeline", "Review and retry key moments", "clock", .timeline)
               }.panel()
             }
-          } else {
+          } else if !(encounter.isPreview && encounter.isReplay) {
             VStack(alignment: .leading, spacing: 12) {
               Text(statusTitle).font(.headline)
               if attempt?.reviewStatus == "failed" {
@@ -150,7 +161,28 @@ struct ReviewView: View {
         }.padding(.horizontal, Theme.inset).padding(.top, 7).padding(.bottom, 20).frame(
           maxWidth: .infinity, alignment: .leading)
       }
-      ActionButton(title: "Back to learning path", primary: false) { session.learn() }.padding(
+      if encounter.isReplay, let parent = encounter.parent, let moment = encounter.moment {
+        ActionButton(title: "Retry this moment") {
+          let original = Encounter(
+            id: parent, version: encounter.version, step: encounter.step,
+            isPreview: encounter.isPreview)
+          session.start(
+            encounter.step, parent: original, moment: moment, revision: encounter.parentRevision)
+        }.disabled(session.busy).padding(.horizontal, Theme.inset).padding(.bottom, 6)
+      } else if !encounter.step.isExam && (!encounter.isPreview || session.showingPreview),
+        let currentStep = session.path?.steps.first(where: {
+          $0.id == encounter.step.id && $0.canStart
+        })
+      {
+        Button("Practice again") { session.brief(currentStep) }.buttonStyle(CompactGlassButton())
+          .padding(.bottom, 6)
+      }
+      ActionButton(
+        title: encounter.isReplay ? "Back to original summary" : "Back to learning path",
+        primary: false
+      ) {
+        if encounter.isReplay { session.original(encounter) } else { session.learn() }
+      }.padding(
         .horizontal, Theme.inset
       ).padding(.bottom, 8)
     }.animation(
@@ -160,7 +192,7 @@ struct ReviewView: View {
       await pollVisible({ try await refresh() }, failed: { error = $0.localizedDescription })
     }
     .sheet(item: $sheet) { item in
-      VStack(alignment: .leading, spacing: 0) {
+      FittedSheet {
         HStack(alignment: .center) {
           Text(
             item == .rating
@@ -172,11 +204,11 @@ struct ReviewView: View {
           Spacer()
           SheetClose { sheet = nil }
         }.padding(.horizontal, Theme.inset).padding(.top, 22).padding(.bottom, 10)
-        ScrollView {
-          VStack(alignment: .leading, spacing: 18) { sheetContent(item) }
-            .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Theme.inset)
-            .padding(.bottom, 16)
-        }.scrollBounceBehavior(.basedOnSize)
+      } content: {
+        VStack(alignment: .leading, spacing: item == .transcript ? 7 : 18) { sheetContent(item) }
+          .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Theme.inset)
+          .padding(.bottom, 16)
+      } footer: {
         if item == .timeline, let m = focused, let review,
           transcript?.turns.contains(where: { $0.id == m.excerpt.turnId }) == true
         {
@@ -186,14 +218,7 @@ struct ReviewView: View {
               encounter.step, parent: encounter, moment: m, revision: review.transcriptRevision)
           }.disabled(session.busy).padding(.horizontal, Theme.inset).padding(.bottom, 10)
         }
-      }.learnerSheet().presentationDetents(
-        typeSize.isAccessibilitySize
-          ? [.large]
-          : [
-            .fraction(
-              item == .timeline || item == .transcript
-                ? 0.89 : item == .actions ? 0.69 : encounter.step.isExam ? 0.78 : 0.68), .large,
-          ])
+      }
     }
   }
   private var statusTitle: String {
@@ -421,16 +446,21 @@ struct ReviewView: View {
     }.panel()
   }
   private func turnView(_ turn: SpokenTurn) -> some View {
-    VStack(alignment: .leading, spacing: 4) {
-      Text(
-        (turn.speaker == "patient" ? encounter.step.patientName : "You") + " · "
-          + clockText(turn.startMs)
-      ).font(.caption.bold()).foregroundStyle(Theme.muted)
-      Text(turn.text)
+    let patient = turn.speaker == "patient"
+    return VStack(alignment: .leading, spacing: 5) {
+      HStack(alignment: .firstTextBaseline, spacing: 6) {
+        Text(patient ? encounter.step.patientName : "You").font(.caption.weight(.semibold))
+          .foregroundStyle(patient ? Theme.mint : Theme.secondary)
+        Spacer()
+        Text(clockText(turn.startMs)).monospacedDigit().font(.caption2).foregroundStyle(Theme.muted)
+      }
+      Text(turn.text).font(.callout).fixedSize(horizontal: false, vertical: true)
       if turn.interrupted || turn.finality != "final" {
         Text(turn.interrupted ? "Interrupted" : "Provisional").font(.caption).foregroundStyle(
           Theme.muted)
       }
-    }
+    }.padding(.horizontal, 12).padding(.vertical, 9).frame(maxWidth: .infinity, alignment: .leading)
+      .background(patient ? Theme.surface : Theme.bg, in: RoundedRectangle(cornerRadius: 13))
+      .accessibilityElement(children: .combine)
   }
 }

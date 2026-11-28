@@ -29,7 +29,14 @@ struct LearnView: View {
           }.frame(width: 44, height: 44).learnerGlass(
             in: Circle(), tint: Theme.border, interactive: true)
         }.buttonStyle(.plain).accessibilityLabel("Learner account")
-      }.padding(.horizontal, Theme.inset).padding(.vertical, 8)
+      }.padding(.horizontal, 12).padding(.vertical, 5)
+        .learnerGlass(in: RoundedRectangle(cornerRadius: 24), tint: Theme.panel.opacity(0.52))
+        .padding(.horizontal, 12).padding(.vertical, 4)
+        .background {
+          LinearGradient(
+            colors: [Theme.bg, Theme.bg.opacity(0.68), .clear], startPoint: .top, endPoint: .bottom)
+        }
+        .zIndex(1)
       ScrollView {
         VStack(alignment: .leading, spacing: 0) {
           Problem(text: session.pathError)
@@ -50,17 +57,6 @@ struct LearnView: View {
                 }
               }
             }
-            let completed = path.steps.filter { $0.status == "completed" }.count
-            VStack(alignment: .leading, spacing: 10) {
-              Text("\(completed) of \(path.steps.count) cases complete").font(
-                .subheadline.weight(.semibold))
-              HStack(spacing: 5) {
-                ForEach(path.steps) { step in
-                  Capsule().fill(step.status == "completed" ? Theme.mint : Theme.border).frame(
-                    height: 5)
-                }
-              }.accessibilityHidden(true)
-            }.panel().padding(.top, 12)
           } else if session.loaded {
             Text("Your practice will appear here when it is ready.").padding(.vertical, 50)
               .foregroundStyle(Theme.secondary)
@@ -68,62 +64,86 @@ struct LearnView: View {
             ProgressView("Loading learning path").padding(.vertical, 50)
           }
         }.padding(.horizontal, Theme.inset).padding(.top, 8).padding(.bottom, Theme.inset)
-      }
-    }
-    .animation(reduceMotion ? nil : .smooth(duration: 0.28), value: session.path?.versionId)
-    .onChange(of: session.showingPreview) { wasPreview, nowPreview in
-      if wasPreview, !nowPreview, let selectedBrief {
-        self.selectedBrief = session.publishedMatch(for: selectedBrief)
-      }
-    }
-    .sheet(item: $selectedBrief) { initial in
-      if let step = session.path?.steps.first(where: { $0.id == initial.id })
-        ?? (!session.showingPreview ? session.publishedMatch(for: initial) : nil)
-      {
-        CaseBriefSheet(
-          step: step, sample: session.showingPreview,
-          updated: previewVersion != session.path?.versionId, close: { selectedBrief = nil },
-          lastAttempt: {
-            guard let id = step.latestAttemptId else { return }
-            selectedBrief = nil
-            session.destination = .review(
-              Encounter(id: id, version: session.path?.versionId ?? "", step: step))
-          },
-          start: {
-            if previewVersion != session.path?.versionId {
-              previewVersion = session.path?.versionId ?? ""
-              return
+      }.scrollClipDisabled()
+      if let path = session.path, !path.steps.isEmpty {
+        let completed = path.steps.filter { $0.status == "completed" }.count
+        VStack(alignment: .leading, spacing: 10) {
+          Text("\(completed) of \(path.steps.count) cases complete").font(
+            .subheadline.weight(.semibold))
+          HStack(spacing: 5) {
+            ForEach(path.steps) { step in
+              Capsule().fill(step.status == "completed" ? Theme.mint : Theme.border).frame(
+                height: 5)
             }
-            selectedBrief = nil
-            if session.showingPreview
-              || (UserDefaults.standard.bool(forKey: "transcriptionAcknowledged")
-                && AVAudioApplication.shared.recordPermission == .granted)
-            {
-              session.start(step, expectedVersion: previewVersion)
-            } else {
-              session.brief(step)
-            }
-          })
-      } else {
-        Text("This step changed.").onAppear { selectedBrief = nil }
+          }.accessibilityHidden(true)
+        }.padding(.horizontal, 16).padding(.vertical, 12)
+          .learnerGlass(in: RoundedRectangle(cornerRadius: Theme.radius), tint: Theme.panel)
+          .padding(.horizontal, Theme.inset).padding(.vertical, 6)
+          .background {
+            LinearGradient(
+              colors: [.clear, Theme.bg.opacity(0.92), Theme.bg], startPoint: .top,
+              endPoint: .bottom)
+          }
+          .accessibilityElement(children: .combine).accessibilityIdentifier("path-progress")
       }
-    }
-    .sheet(isPresented: $accessMenu) {
-      VStack(alignment: .leading, spacing: 14) {
-        HStack {
-          Text("Learner workspace").font(.title2.bold())
-          Spacer()
-          SheetClose { accessMenu = false }
+    }.clipped()
+      .animation(reduceMotion ? nil : .smooth(duration: 0.28), value: session.path?.versionId)
+      .onChange(of: session.showingPreview) { wasPreview, nowPreview in
+        if wasPreview, !nowPreview, let selectedBrief {
+          self.selectedBrief = session.publishedMatch(for: selectedBrief)
         }
-        Label("Single-user demo on doubleu.team", systemImage: "person.crop.circle")
-          .foregroundStyle(Theme.secondary)
-        if session.showingPreview {
-          Text("This sample path updates automatically when a learning path is published.").font(
-            .callout
-          ).foregroundStyle(Theme.secondary)
+      }
+      .sheet(item: $selectedBrief) { initial in
+        if let step = session.path?.steps.first(where: { $0.id == initial.id })
+          ?? (!session.showingPreview ? session.publishedMatch(for: initial) : nil)
+        {
+          CaseBriefSheet(
+            step: step, sample: session.showingPreview,
+            updated: previewVersion != session.path?.versionId, close: { selectedBrief = nil },
+            lastAttempt: {
+              guard let id = step.latestAttemptId else { return }
+              selectedBrief = nil
+              session.destination = .review(
+                Encounter(id: id, version: session.path?.versionId ?? "", step: step))
+            },
+            start: {
+              if previewVersion != session.path?.versionId {
+                previewVersion = session.path?.versionId ?? ""
+                return
+              }
+              selectedBrief = nil
+              if session.showingPreview
+                || (UserDefaults.standard.bool(forKey: "transcriptionAcknowledged")
+                  && AVAudioApplication.shared.recordPermission == .granted)
+              {
+                session.start(step, expectedVersion: previewVersion)
+              } else {
+                session.brief(step)
+              }
+            })
+        } else {
+          Text("This step changed.").onAppear { selectedBrief = nil }
         }
-      }.padding(Theme.inset).presentationDetents([.height(250), .large]).learnerSheet()
-    }
+      }
+      .sheet(isPresented: $accessMenu) {
+        FittedSheet {
+          VStack(alignment: .leading, spacing: 14) {
+            HStack {
+              Text("Learner workspace").font(.title2.bold())
+              Spacer()
+              SheetClose { accessMenu = false }
+            }
+            Label("Single-user demo on doubleu.team", systemImage: "person.crop.circle")
+              .foregroundStyle(Theme.secondary)
+            if session.showingPreview {
+              Text("This sample path updates automatically when a learning path is published.")
+                .font(
+                  .callout
+                ).foregroundStyle(Theme.secondary)
+            }
+          }.padding(Theme.inset)
+        }
+      }
   }
 }
 /// Keep the action visible while a long brief or enlarged text scrolls.
@@ -131,42 +151,41 @@ struct CaseBriefSheet: View {
   let step: LearningStep
   let sample, updated: Bool
   let close, lastAttempt, start: () -> Void
-  @Environment(\.dynamicTypeSize) private var typeSize
   var body: some View {
-    VStack(alignment: .leading, spacing: 0) {
+    FittedSheet {
       HStack {
         Text("Case brief").font(.title2.bold())
         Spacer()
         SheetClose(action: close)
       }.padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 6)
-      ScrollView {
-        VStack(alignment: .leading, spacing: 20) {
-          VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 14) {
-              Portrait(step: step, size: 72)
-              VStack(alignment: .leading, spacing: 5) {
-                Text(step.patientName).font(.title3.bold())
-                Text(step.patientSubtitle).font(.subheadline).foregroundStyle(Theme.secondary)
-              }
+    } content: {
+      VStack(alignment: .leading, spacing: 20) {
+        VStack(alignment: .leading, spacing: 14) {
+          HStack(spacing: 14) {
+            Portrait(step: step, size: 72)
+            VStack(alignment: .leading, spacing: 5) {
+              Text(step.patientName).font(.title3.bold())
+              Text(step.patientSubtitle).font(.subheadline).foregroundStyle(Theme.secondary)
             }
-            Text(step.title).padding(.top, 8).font(.title2.bold()).fixedSize(
-              horizontal: false, vertical: true)
-            Text(step.brief).foregroundStyle(Theme.secondary)
-            Label("\(step.estimatedMinutes) min", systemImage: "clock")
-              .font(.caption.weight(.semibold)).padding(.vertical, 5).padding(.horizontal, 9)
-              .background(Theme.surface, in: RoundedRectangle(cornerRadius: 8))
-          }.panel(fill: Theme.bg)
-          if !step.isExam && !step.objectives.isEmpty { BriefGoals(goals: step.objectives) }
-          if step.latestAttemptId != nil {
-            Button("View last attempt", action: lastAttempt).buttonStyle(CompactGlassButton())
           }
-          if updated {
-            Text("This brief has been updated. Review the changes before starting.").font(.callout)
-              .foregroundStyle(Theme.mint)
-          }
-        }.padding(.horizontal, 16).padding(.vertical, 12).frame(
-          maxWidth: .infinity, alignment: .leading)
-      }.scrollBounceBehavior(.basedOnSize)
+          Text(step.title).padding(.top, 8).font(.title2.bold()).fixedSize(
+            horizontal: false, vertical: true)
+          Text(step.brief).foregroundStyle(Theme.secondary)
+          Label("\(step.estimatedMinutes) min", systemImage: "clock")
+            .font(.caption.weight(.semibold)).padding(.vertical, 5).padding(.horizontal, 9)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 8))
+        }.panel(fill: Theme.bg)
+        if !step.isExam && !step.objectives.isEmpty { BriefGoals(goals: step.objectives) }
+        if step.latestAttemptId != nil {
+          Button("View last attempt", action: lastAttempt).buttonStyle(CompactGlassButton())
+        }
+        if updated {
+          Text("This brief has been updated. Review the changes before starting.").font(.callout)
+            .foregroundStyle(Theme.mint)
+        }
+      }.padding(.horizontal, 16).padding(.vertical, 12).frame(
+        maxWidth: .infinity, alignment: .leading)
+    } footer: {
       ActionButton(
         title: updated
           ? "Use updated brief"
@@ -174,8 +193,7 @@ struct CaseBriefSheet: View {
         icon: updated ? "arrow.clockwise" : "phone.fill", action: start
       )
       .disabled(!step.canStart && !updated).padding(.horizontal, 16).padding(.vertical, 10)
-    }.presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.fraction(0.78), .large])
-      .learnerSheet()
+    }
   }
 }
 private struct BriefGoals: View {
@@ -323,25 +341,25 @@ struct BriefView: View {
         }.disabled(session.busy || (!step.canStart && !session.changedBrief))
       }.padding(.horizontal, Theme.inset).padding(.bottom, 8)
     }.sheet(isPresented: $permission) {
-      VStack(alignment: .leading, spacing: 15) {
-        HStack {
-          Image(systemName: "mic.fill").font(.title).foregroundStyle(Theme.mint)
-          Spacer()
-          SheetClose { permission = false }
-        }
-        Text("Enable your microphone").font(.title.bold())
-        Text(
-          "Use your voice to speak with the simulated patient. Your conversation is transcribed for feedback. You can mute at any time."
-        ).foregroundStyle(Theme.secondary)
-        ActionButton(title: "Allow microphone") {
-          acknowledged = true
-          permission = false
-          session.start(step)
-        }
-        Button("Not now") { permission = false }.frame(maxWidth: .infinity).frame(minHeight: 44)
-      }.padding(Theme.inset).presentationDragIndicator(.visible).presentationDetents([
-        .medium, .large,
-      ]).learnerSheet()
+      FittedSheet {
+        VStack(alignment: .leading, spacing: 15) {
+          HStack {
+            Image(systemName: "mic.fill").font(.title).foregroundStyle(Theme.mint)
+            Spacer()
+            SheetClose { permission = false }
+          }
+          Text("Enable your microphone").font(.title.bold())
+          Text(
+            "Use your voice to speak with the simulated patient. Your conversation is transcribed for feedback. You can mute at any time."
+          ).foregroundStyle(Theme.secondary)
+          ActionButton(title: "Allow microphone") {
+            acknowledged = true
+            permission = false
+            session.start(step)
+          }
+          Button("Not now") { permission = false }.frame(maxWidth: .infinity).frame(minHeight: 44)
+        }.padding(Theme.inset)
+      }
     }
   }
 }

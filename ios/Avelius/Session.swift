@@ -20,7 +20,7 @@ import SwiftUI
   var shouldRefreshPath: Bool {
     switch destination {
     case .learn, .brief: return true
-    case .call(let e), .review(let e), .complete(let e): return e.isPreview
+    case .call(let e), .review(let e): return e.isPreview
     }
   }
   func learn() {
@@ -183,9 +183,7 @@ import SwiftUI
   func finish(_ encounter: Encounter, interrupted: Bool = false) {
     guard !closing else { return }
     if encounter.isPreview {
-      destination =
-        encounter.isReplay || encounter.step.completionView == "completion"
-        ? .complete(encounter) : .review(encounter)
+      destination = .review(encounter)
       return
     }
     closing = true
@@ -193,10 +191,7 @@ import SwiftUI
     let active = voice
     active.silence()
     rememberEnd(encounter.id, reason: interrupted ? "interrupted" : "ended_by_student")
-    destination =
-      (encounter.isReplay
-        || (!encounter.step.isExam && encounter.step.completionView == "completion" && !interrupted))
-      ? .complete(encounter) : .review(encounter)
+    destination = .review(encounter)
     Task {
       async let shutdown: Void = active.stop()
       // Allow the connected receipt to reach the server before a very short call ends.
