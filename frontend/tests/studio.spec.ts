@@ -44,9 +44,16 @@ test("educator connects, edits, recovers from a failed save, previews and publis
     },
   };
   let failSave = true;
-  await page.route("https://studio.test/v1/**", async (route) => {
+  let initialRequest = true;
+  await page.route("https://doubleu.team/v1/**", async (route) => {
     const req = route.request();
-    expect(req.headers().authorization).toBe("Bearer educator-test");
+    expect(req.headers().authorization).toBeUndefined();
+    if (initialRequest) {
+      initialRequest = false;
+      expect(req.url()).toBe("https://doubleu.team/v1/studio/path");
+      await route.fulfill({ status: 503, body: "Service unavailable" });
+      return;
+    }
     if (req.method() === "PUT") {
       if (failSave) {
         failSave = false;
@@ -72,9 +79,10 @@ test("educator connects, edits, recovers from a failed save, previews and publis
     await route.fulfill({ json: snapshot });
   });
   await page.goto("/");
-  await page.getByLabel("API origin").fill("https://studio.test");
-  await page.getByLabel("Educator access token").fill("educator-test");
-  await page.getByRole("button", { name: "Open workspace" }).click();
+  await expect(page.getByRole("alert")).toContainText(
+    "temporarily unavailable",
+  );
+  await page.getByRole("button", { name: "Try again" }).click();
   await page
     .getByRole("button", { name: /Understand the patient’s routine.*Mara/ })
     .click();
@@ -101,7 +109,33 @@ test("educator connects, edits, recovers from a failed save, previews and publis
   await page.getByLabel("Character name").fill("Mara W.");
   await page.getByRole("button", { name: "Save character" }).click();
   await expect(page.getByRole("heading", { name: "Mara W." })).toBeVisible();
+  await page.getByRole("button", { name: /Add character/ }).click();
+  await page.getByLabel("Character name").fill("Sam Lee");
+  await page.getByRole("button", { name: "Concerned", exact: true }).click();
+  await page.getByRole("button", { name: "Save character" }).click();
+  await expect(page.getByRole("heading", { name: "Sam Lee" })).toBeVisible();
   await page.getByRole("button", { name: "Path builder", exact: true }).click();
+  await page.getByRole("button", { name: /Add practice step/ }).click();
+  await page.getByLabel("Case title").fill("Arrange a follow-up");
+  await page
+    .getByRole("button", { name: "Daily routines", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Sam", exact: true }).click();
+  await page
+    .getByLabel("Practice objectives")
+    .fill("Confirm the patient's availability.");
+  await page.getByRole("button", { name: "Save step" }).click();
+  await expect(page.locator(".row").nth(4)).toContainText(
+    "Arrange a follow-up",
+  );
+  await expect(page.locator(".row").last()).toContainText("Final patient call");
+  await page.locator(".row").last().click();
+  await page.getByRole("button", { name: "Edit step" }).click();
+  await page
+    .getByLabel("Exam grading criteria")
+    .fill("Confirm follow-up instructions.");
+  await page.getByRole("button", { name: "Save exam" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.getByRole("button", { name: "Learner preview" }).click();
   await page.getByRole("button", { name: /Exam.*Final patient call/ }).click();
   await expect(page.getByRole("dialog")).toContainText(

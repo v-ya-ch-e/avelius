@@ -20,6 +20,11 @@ struct ReviewView: View {
   @Environment(\.scenePhase) private var phase
   let encounter: Encounter
   @State private var current = CurrentReview()
+  @State private var receivedTranscript = false
+  private var visibleTurns: [SpokenTurn] {
+    if let transcript { return transcript.turns }
+    return receivedTranscript ? [] : session.voice.provisionalTranscript(for: encounter.id)
+  }
   private var attempt: Attempt? { current.attempt }
   private var review: Assessment? { current.review }
   private var transcript: Transcript? { current.transcript }
@@ -30,7 +35,7 @@ struct ReviewView: View {
   private var moments: [Moment] { review?.moments.sorted { $0.atMs < $1.atMs } ?? [] }
   private var focused: Moment? { moments.first { $0.id == selected } ?? moments.first }
   private func refresh() async throws {
-    guard let api = session.api else { return }
+    let api = session.api
     let detail = try await api.fetch("attempts/" + encounter.id, AttemptDetail.self)
     try Task.checkCancellation()
     let rev = detail.attempt.transcriptRevision
@@ -44,7 +49,10 @@ struct ReviewView: View {
         let result = try await api.fetch(
           "attempts/" + encounter.id + "/transcript?revision=" + String(rev), Transcript.self)
         try Task.checkCancellation()
-        if result.revision == rev { current.transcript = result }
+        if result.revision == rev {
+          receivedTranscript = true
+          current.transcript = result
+        }
       } catch {
         if (error as? ClientError)?.status == 409 {
           current.review = nil
@@ -100,7 +108,7 @@ struct ReviewView: View {
                 Button("Retry feedback") {
                   Task {
                     do {
-                      try await session.api?.data(
+                      try await session.api.data(
                         "attempts/" + encounter.id + "/review/retry", method: "POST", body: [:])
                       try await refresh()
                     } catch { self.error = error.localizedDescription }
@@ -109,7 +117,7 @@ struct ReviewView: View {
               }
             }.panel()
           }
-          if let transcript, !transcript.turns.isEmpty {
+          if !visibleTurns.isEmpty {
             Button("Full transcript") {
               evidenceTurn = nil
               sheet = .transcript
@@ -227,7 +235,11 @@ struct ReviewView: View {
         }
         Button("Show full transcript") { evidenceTurn = nil }
       } else {
-        ForEach(transcript?.turns ?? []) { turn in turnView(turn) }
+        if !receivedTranscript && !visibleTurns.isEmpty {
+          Text("On-device captions · awaiting transcript").font(.footnote).foregroundStyle(
+            Theme.muted)
+        }
+        ForEach(visibleTurns) { turn in turnView(turn) }
       }
     } else if let review {
       switch item {

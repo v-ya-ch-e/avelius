@@ -23,7 +23,7 @@ export type Studio = {
   draft: Draft;
   voices: { key: string; label: string }[];
 };
-export type Access = { origin: string; token: string };
+const apiBase = "https://doubleu.team/v1/";
 export const portraitKeys = ["daniel", "leyla", "mara", "jonas", "eva"];
 export const difficulties: Difficulty[] = [
   "Introductory",
@@ -31,19 +31,6 @@ export const difficulties: Difficulty[] = [
   "Challenging",
 ];
 
-export function httpsOrigin(value: string) {
-  const url = new URL(value);
-  if (
-    url.protocol !== "https:" ||
-    url.username ||
-    url.password ||
-    url.pathname !== "/" ||
-    url.search ||
-    url.hash
-  )
-    throw Error("Enter an HTTPS origin, for example https://your-host.");
-  return url.origin;
-}
 export class APIError extends Error {
   constructor(
     readonly status: number,
@@ -53,19 +40,17 @@ export class APIError extends Error {
   }
 }
 export async function request<T>(
-  access: Access,
   route: string,
   method = "GET",
   body?: unknown,
 ): Promise<T> {
-  const result = await fetch(access.origin + "/v1/" + route, {
+  const result = await fetch(apiBase + route, {
     method,
     cache: "no-store",
     redirect: "error",
     credentials: "omit",
     signal: AbortSignal.timeout(15000),
     headers: {
-      Authorization: "Bearer " + access.token,
       ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
     },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -78,7 +63,10 @@ export async function request<T>(
     throw new APIError(
       result.status,
       [
-        payload?.error?.message || "Request failed (" + result.status + ").",
+        payload?.error?.message ||
+          (result.status === 503
+            ? "The workspace is temporarily unavailable."
+            : "Request failed (" + result.status + ")."),
         fields,
       ]
         .filter(Boolean)

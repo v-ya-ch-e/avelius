@@ -1,12 +1,12 @@
 # Single-presenter live demo
 
-One educator uses the desktop workspace to prepare the path. One learner uses an iPhone with a separate learner credential. Both use the same deployed HTTPS origin and persistent data. The active [learner prototype](https://www.figma.com/design/zoIt026PZw6BPAA2iw7O7y/Avelius?node-id=73-4) and [educator prototype](https://www.figma.com/design/zoIt026PZw6BPAA2iw7O7y/Avelius?node-id=113-4) define the current scope.
+One educator uses the desktop workspace to prepare the path. One learner uses the native SwiftUI iPhone app. Both clients open directly against `https://doubleu.team/v1/` and omit access tokens for this demo. The active [learner prototype](https://www.figma.com/design/zoIt026PZw6BPAA2iw7O7y/Avelius?node-id=73-4) and [educator prototype](https://www.figma.com/design/zoIt026PZw6BPAA2iw7O7y/Avelius?node-id=113-4) define the current scope.
 
 | Owner | Deliverable |
 | --- | --- |
 | Desktop | Path builder, character catalogue, editable character, practice and exam forms, draft preview, revision-aware saves and publication |
 | iOS | Published path, briefs, permission and transcription notice, live audio and captions, mute, call noise, interruption and End, results, transcript, moment replay and exam |
-| Backend | Path and character snapshots, version pins, progress and result policy, voice bindings, scoped access, replay checkpoint reconstruction |
+| Backend | Path and character snapshots, version pins, progress and result policy, voice bindings, single-presenter access, replay checkpoint reconstruction |
 | Integration | Compare both clients against Figma, rehearse with real audio on an iPhone and record timing, revision and attempt identifiers |
 
 ## Run the demo
@@ -17,4 +17,4 @@ One educator uses the desktop workspace to prepare the path. One learner uses an
 4. Open the summary while the review is preparing. Confirm new evidence appears automatically. Inspect a moment and its neighboring turns, replay it, then return to the original result. Reconnect after a short outage and repeat End after response loss.
 5. Finish Eva’s exam, view the grading criteria, return to Learn, and relaunch. Progress belongs to the same learner. Exam criteria become visible after the exam.
 
-The server provides all lessons, character assignments, progression and results. Use scoped role credentials and fictional clinical content. For wire formats and deployment dependencies see the [frontend/backend handoff](../docs/frontend-backend-handoff.md).
+The server provides all lessons, character assignments, progression and results. Use one stable demo learner and fictional clinical content. For wire formats and deployment dependencies see the [frontend/backend handoff](../docs/frontend-backend-handoff.md).

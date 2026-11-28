@@ -60,10 +60,6 @@ struct JoinCredential: Decodable {
   let transport: String
   let conversationToken: String?
 }
-struct Access: Codable {
-  let origin: URL
-  let token: String
-}
 struct Encounter: Codable {
   let id, version: String
   let step: LearningStep

@@ -155,6 +155,16 @@ struct Caption: Identifiable {
       }
     }
   }
+  func provisionalTranscript(for attemptID: String) -> [SpokenTurn] {
+    guard attemptID == attempt else { return [] }
+    return captions.compactMap { caption in
+      guard !caption.text.isEmpty else { return nil }
+      return SpokenTurn(
+        id: caption.id, speaker: caption.speaker, text: caption.text,
+        finality: "provisional", delivery: "unverified", startMs: caption.start,
+        interrupted: interruptedKeys.contains(caption.id))
+    }
+  }
   private var offset: Int { max(0, Int(Date().timeIntervalSince(start) * 1000)) }
   private func event(_ type: String, at: Int, data: [String: Any]) -> [String: Any] {
     ["event_id": UUID().uuidString, "type": type, "at_ms": at, "data": data]

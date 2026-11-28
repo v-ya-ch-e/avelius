@@ -1,13 +1,11 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "@fontsource-variable/google-sans";
 import tokens from "../../design/tokens.json";
 import {
   APIError,
-  httpsOrigin,
   request,
   sameDraft,
-  type Access,
   type Character,
   type Draft,
   type Step,
@@ -32,13 +30,8 @@ type Overlay =
   | { type: "character"; value: Character }
   | { type: "publish" | "preview" };
 function App() {
-  const [access, authorize] = useState<Access | null>(null),
-    [studio, update] = useState<Studio | null>(null);
-  const [origin, setOrigin] = useState(
-      localStorage.getItem("avelius-origin") ||
-        (location.protocol === "https:" ? location.origin : ""),
-    ),
-    [token, setToken] = useState("");
+  const [studio, update] = useState<Studio | null>(null);
+  const [loadAttempt, retryLoad] = useState(0);
   const [page, navigate] = useState<"path" | "characters">("path"),
     [id, select] = useState(""),
     [overlay, show] = useState<Overlay | null>(null);
@@ -47,26 +40,24 @@ function App() {
     [collapsed, collapse] = useState(false),
     [inspected, inspect] = useState(true);
   const [conflict, setConflict] = useState(false);
-  async function connect() {
-    working(true);
+  useEffect(() => {
+    let active = true;
     fail("");
-    try {
-      const account = {
-        origin: httpsOrigin(origin.trim()),
-        token: token.trim(),
-      };
-      const snapshot = await request<Studio>(account, "studio/path");
-      localStorage.setItem("avelius-origin", account.origin);
-      authorize(account);
-      update(snapshot);
-      setToken("");
-      select(snapshot.draft.steps.find((s) => s.kind === "practice")?.id ?? "");
-    } catch (e) {
-      fail(message(e));
-    } finally {
-      working(false);
-    }
-  }
+    request<Studio>("studio/path")
+      .then((snapshot) => {
+        if (!active) return;
+        update(snapshot);
+        select(
+          snapshot.draft.steps.find((s) => s.kind === "practice")?.id ?? "",
+        );
+      })
+      .catch((e) => {
+        if (active) fail(message(e));
+      });
+    return () => {
+      active = false;
+    };
+  }, [loadAttempt]);
   function message(e: unknown) {
     return e instanceof Error ? e.message : "Could not reach the workspace.";
   }
@@ -81,10 +72,9 @@ function App() {
     fail("");
   }
   async function reload() {
-    if (!access) return;
     working(true);
     try {
-      update(await request<Studio>(access, "studio/path"));
+      update(await request<Studio>("studio/path"));
       close();
       setConflict(false);
     } catch (e) {
@@ -94,11 +84,11 @@ function App() {
     }
   }
   async function save(draft: Draft) {
-    if (!studio || !access || busy) return;
+    if (!studio || busy) return;
     working(true);
     fail("");
     try {
-      const next = await request<Studio>(access, "studio/path", "PUT", {
+      const next = await request<Studio>("studio/path", "PUT", {
         base_revision: studio.revision,
         draft,
       });
@@ -107,7 +97,7 @@ function App() {
     } catch (e) {
       // A save can commit before its HTTP response is lost.
       try {
-        const head = await request<Studio>(access, "studio/path");
+        const head = await request<Studio>("studio/path");
         if (sameDraft(head.draft, draft)) {
           update(head);
           close();
@@ -123,12 +113,11 @@ function App() {
     }
   }
   async function publish() {
-    if (!studio || !access || busy) return;
+    if (!studio || busy) return;
     working(true);
     fail("");
     try {
       const result = await request<{ draft_revision: number }>(
-        access,
         "studio/path/publications",
         "POST",
         { draft_revision: studio.revision },
@@ -142,46 +131,28 @@ function App() {
       working(false);
     }
   }
-  if (!studio || !access)
+  if (!studio)
     return (
       <main className="entry">
         <div className="entry-card">
           <img src="/wordmark.svg" alt="Avelios" className="brand" />
           <h1>Case Studio</h1>
-          <p>Connect to your educator workspace.</p>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void connect();
-            }}
-          >
-            <fieldset disabled={busy}>
-              <label>
-                API origin
-                <input
-                  required
-                  type="url"
-                  placeholder="https://your-host"
-                  value={origin}
-                  onChange={(e) => setOrigin(e.target.value)}
-                />
-              </label>
-              <label>
-                Educator access token
-                <input
-                  type="password"
-                  autoComplete="off"
-                  required
-                  value={token}
-                  onChange={(e) => setToken(e.target.value)}
-                />
-              </label>
+          {error ? (
+            <>
               <ErrorLine message={error} />
-              <Button type="submit" tone="primary">
-                {busy ? "Connecting…" : "Open workspace"}
+              <Button
+                tone="primary"
+                onClick={() => {
+                  fail("");
+                  retryLoad((n) => n + 1);
+                }}
+              >
+                Try again
               </Button>
-            </fieldset>
-          </form>
+            </>
+          ) : (
+            <p role="status">Loading your workspace…</p>
+          )}
         </div>
       </main>
     );
@@ -234,22 +205,12 @@ function App() {
             </button>
           ))}
         </nav>
-        <button
-          className="account"
-          title="Disconnect"
-          onClick={() => {
-            authorize(null);
-            update(null);
-            setConflict(false);
-            fail("");
-            show(null);
-          }}
-        >
-          <b>ED</b>
+        <div className="account">
+          <b aria-hidden="true">ED</b>
           <span>
-            Educator<small>Educator workspace</small>
+            Educator<small>Demo workspace</small>
           </span>
-        </button>
+        </div>
       </aside>
       <div className="main-column">
         <header className="topbar">
@@ -367,7 +328,9 @@ function App() {
           {...editor}
         />
       )}
-      {overlay?.type === "preview" && <Preview studio={studio} selected={step?.id} close={close} />}
+      {overlay?.type === "preview" && (
+        <Preview studio={studio} selected={step?.id} close={close} />
+      )}
       {overlay?.type === "publish" && (
         <Modal
           title="Publish this path?"

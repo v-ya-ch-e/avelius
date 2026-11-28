@@ -27,7 +27,6 @@ private final class HTTPContract: URLProtocol {
     let config = URLSessionConfiguration.ephemeral
     config.protocolClasses = [HTTPContract.self]
     return API(
-      access: Access(origin: URL(string: "https://demo.invalid")!, token: "test-session"),
       session: URLSession(configuration: config))
   }
   private func path(_ version: String) -> Data {
@@ -58,13 +57,13 @@ private final class HTTPContract: URLProtocol {
     super.tearDown()
   }
   func testUpdatedBriefRequiresAcknowledgementAndActiveCallKeepsItsVersion() async throws {
-    let model = Session()
-    model.api = fakeAPI()
+    let model = Session(api: fakeAPI())
     let first = path("v1")
     let second = path("v2")
     HTTPContract.handle = { req in
       XCTAssertEqual(req.url?.path, "/v1/learn/path")
-      XCTAssertEqual(req.value(forHTTPHeaderField: "Authorization"), "Bearer test-session")
+      XCTAssertEqual(req.url?.absoluteString, "https://doubleu.team/v1/learn/path")
+      XCTAssertNil(req.value(forHTTPHeaderField: "Authorization"))
       return (200, first)
     }
     try await model.refresh()
@@ -96,11 +95,7 @@ private final class HTTPContract: URLProtocol {
     XCTAssertEqual(original.id, "original")
     XCTAssertFalse(original.isReplay)
   }
-  func testOriginRestrictionsAndStopPolling() async throws {
-    for value in ["http://host", "https://user@host", "https://host/path", "https://host/#secret"] {
-      XCTAssertThrowsError(try API.origin(value))
-    }
-    XCTAssertEqual(try API.origin("https://example.org").host, "example.org")
+  func testStopPollingWhenScreenCloses() async throws {
     let tick = expectation(description: "foreground refresh")
     var calls = 0
     let task = Task { @MainActor in
@@ -152,8 +147,7 @@ private final class HTTPContract: URLProtocol {
     XCTAssertEqual(displayed.attempt?.transcriptRevision, 2)
   }
   func testVisiblePathPollObservesNextPublicationWithinTwoSeconds() async {
-    let model = Session()
-    model.api = fakeAPI()
+    let model = Session(api: fakeAPI())
     let first = path("one")
     let second = path("two")
     let updated = expectation(description: "Second committed publication")

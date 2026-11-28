@@ -84,7 +84,9 @@ export function Avatar({ name, portrait }: { name: string; portrait: string }) {
   return portraitKeys.includes(portrait) ? (
     <img className="avatar" src={"/" + portrait + ".png"} alt="" />
   ) : (
-    <span className="avatar initials">{name.slice(0, 1)}</span>
+    <span className="avatar initials" aria-hidden="true">
+      {name.slice(0, 1)}
+    </span>
   );
 }
 export function ErrorLine({ message }: { message: string }) {

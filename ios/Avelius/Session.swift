@@ -2,7 +2,7 @@ import AVFAudio
 import SwiftUI
 
 @MainActor final class Session: ObservableObject {
-  @Published var api: API?
+  let api: API
   @Published var destination: Destination = .learn
   @Published var path: LearningPath?
   @Published var loaded = false
@@ -14,27 +14,7 @@ import SwiftUI
   private var startJob: Task<Void, Never>?
   private var closing = false
   private var sendingEnds = false
-  init() { if let account = Vault.load() { api = API(access: account) } }
-  func authorize(origin: String, token: String) async throws {
-    let account = Access(
-      origin: try API.origin(origin), token: token.trimmingCharacters(in: .whitespacesAndNewlines))
-    let candidate = API(access: account)
-    let response = try await candidate.fetch("learn/path", PathResponse.self)
-    try Vault.store(account)
-    api = candidate
-    path = response.path
-    loaded = true
-    notice = ""
-    destination = .learn
-  }
-  func signOut() {
-    try? Vault.store(nil)
-    api = nil
-    path = nil
-    loaded = false
-    notice = ""
-    destination = .learn
-  }
+  init(api: API = API()) { self.api = api }
   func learn() {
     destination = .learn
     notice = ""
@@ -47,7 +27,6 @@ import SwiftUI
     destination = .brief(step.id)
   }
   func refresh() async throws {
-    guard let api else { return }
     let next = try await api.fetch("learn/path", PathResponse.self).path
     try Task.checkCancellation()
     if case .brief(let id) = destination {
@@ -70,7 +49,7 @@ import SwiftUI
     _ step: LearningStep, parent: Encounter? = nil, moment: Moment? = nil, revision: Int? = nil,
     expectedVersion: String? = nil
   ) {
-    guard !busy, !closing, let api else { return }
+    guard !busy, !closing else { return }
     let version =
       parent?.version ?? expectedVersion
       ?? (briefVersion.isEmpty ? path?.versionId ?? "" : briefVersion)
@@ -100,7 +79,7 @@ import SwiftUI
         body = ["expected_version_id": version]
       }
       let operation =
-        "start." + api.storageScope + "." + route + "." + version + "." + (moment?.id ?? "") + "."
+        "start." + API.storageScope + "." + route + "." + version + "." + (moment?.id ?? "") + "."
         + String(revision ?? 0)
       let key = UserDefaults.standard.string(forKey: operation) ?? UUID().uuidString
       UserDefaults.standard.set(key, forKey: operation)
@@ -114,7 +93,7 @@ import SwiftUI
           destination = .review(encounter)
           return
         }
-        rememberEnd(record.id, reason: "interrupted", api: api)
+        rememberEnd(record.id, reason: "interrupted")
         voice = Voice()
         destination = .call(encounter)
         do { try await voice.connect(api: api, encounter: encounter) } catch {
@@ -139,7 +118,7 @@ import SwiftUI
     }
   }
   func retryConnection(_ encounter: Encounter) {
-    guard let api, !busy, !closing else { return }
+    guard !busy, !closing else { return }
     busy = true
     startJob = Task {
       defer {
@@ -160,12 +139,12 @@ import SwiftUI
     }
   }
   func finish(_ encounter: Encounter, interrupted: Bool = false) {
-    guard let api, !closing else { return }
+    guard !closing else { return }
     closing = true
     startJob?.cancel()
     let active = voice
     active.silence()
-    rememberEnd(encounter.id, reason: interrupted ? "interrupted" : "ended_by_student", api: api)
+    rememberEnd(encounter.id, reason: interrupted ? "interrupted" : "ended_by_student")
     destination =
       (encounter.isReplay
         || (!encounter.step.isExam && encounter.step.completionView == "completion" && !interrupted))
@@ -179,17 +158,17 @@ import SwiftUI
       closing = false
     }
   }
-  private func rememberEnd(_ id: String, reason: String, api: API) {
-    let key = "end." + api.storageScope
+  private func rememberEnd(_ id: String, reason: String) {
+    let key = "end." + API.storageScope
     var commands = UserDefaults.standard.dictionary(forKey: key) as? [String: String] ?? [:]
     commands[id] = reason
     UserDefaults.standard.set(commands, forKey: key)
   }
   func flushEnds() async {
-    guard let api, !sendingEnds else { return }
+    guard !sendingEnds else { return }
     sendingEnds = true
     defer { sendingEnds = false }
-    let key = "end." + api.storageScope
+    let key = "end." + API.storageScope
     let commands = UserDefaults.standard.dictionary(forKey: key) as? [String: String] ?? [:]
     for (id, reason) in commands {
       if case .call(let active) = destination, active.id == id { continue }

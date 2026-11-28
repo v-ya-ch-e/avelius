@@ -4,7 +4,7 @@ These clients poll visible data every second and refresh on foreground entry. Vo
 
 ## Existing interfaces
 
-Use team-issued Ed25519 bearer credentials over TLS. Keep signing and provider secrets on the server. The deployed origin must route Cases and Encounters under one host. Current canonical [models and examples](../backend/contracts/), [attempt lifecycle](attempts.md), [transcript events](transcript.md), [auth](access.md), [review](review.md) and [voice](voice.md) apply. Existing single-case Practice and Studio routes serve an individual case, while the new path routes below coordinate an ordered publication.
+Both clients call `https://doubleu.team/v1/` directly and send no application access token for the single-presenter demo. The existing services expect scoped bearer credentials. The backend owner must reconcile that access policy at the demo deployment so Studio and the learner can use their respective routes. Provider join credentials remain short-lived and server-issued. The deployed origin must route Cases and Encounters under one host. Current canonical [models and examples](../backend/contracts/), [attempt lifecycle](attempts.md), [transcript events](transcript.md), [auth](access.md), [review](review.md) and [voice](voice.md) apply. Existing single-case Practice and Studio routes serve an individual case, while the new path routes below coordinate an ordered publication.
 
 | Client action | Existing Encounters route and response |
 | --- | --- |
@@ -30,13 +30,13 @@ PUT body is `{"base_revision":4,"draft":{...}}`. POST **/v1/studio/path/publicat
 
 ### Learner home, briefs and progress
 
-**GET /v1/learn/path** returns `{"path":null}` until published. Otherwise return the following learner-safe document. Bundle five designed patients with portrait keys daniel, leyla, mara, jonas, eva. Support new characters with a stable portrait key or the neutral avatar. Scope progress to the token subject. The server sets availability, current step and completion. Labels, durations and objectives come from the publication. Return an empty objectives array for exams until completion. A completed step may expose its latest attempt ID. Optional brief_presentation (page or sheet) and completion_view (summary or completion) select the designed presentation for each practice step. The default opens a full summary.
+**GET /v1/learn/path** returns `{"path":null}` until published. Otherwise return the following learner-safe document. Bundle five designed patients with portrait keys daniel, leyla, mara, jonas, eva. Support new characters with a stable portrait key or the neutral avatar. Scope progress to the same server-resolved demo learner across app launches. The server sets availability, current step and completion. Labels, durations and objectives come from the publication. Return an empty objectives array for exams until completion. A completed step may expose its latest attempt ID. Optional brief_presentation (page or sheet) and completion_view (summary or completion) select the designed presentation for each practice step. The default opens a full summary.
 
 ```json
 {"path":{"version_id":"v2","title":"Conversation skills","steps":[{"id":"s1","kind":"practice","title":"Understanding the patient’s routine","topic":"Daily routines","patient_name":"Mara Weber","age_years":46,"portrait_key":"mara","brief":"Explore her daily routine.","estimated_minutes":4,"objectives":["Clarify what changes on busy days."],"status":"current","can_start":true,"latest_attempt_id":null}]}}
 ```
 
-Supported status values are completed, current and upcoming. **POST /v1/learn/steps/{step_id}/attempts** with `{"expected_version_id":"v2"}` and a UUID Idempotency-Key returns the existing flat Attempt shape. Resolve the verified learner's path, step, case and character atomically. Return 409 version_changed when the publication is stale and enforce access to the step on the server. Only completed eligible original attempts advance progress.
+Supported status values are completed, current and upcoming. **POST /v1/learn/steps/{step_id}/attempts** with `{"expected_version_id":"v2"}` and a UUID Idempotency-Key returns the existing flat Attempt shape. Resolve the demo learner's path, step, case and character atomically. Return 409 version_changed when the publication is stale and enforce access to the step on the server. Only completed eligible original attempts advance progress.
 
 ### Assessment and moment replay
 
@@ -46,6 +46,6 @@ Extend current Review with optional `"rating":{"percent":83,"label":"Strong"}`. 
 
 ### Deployment and rehearsal
 
-Supply the HTTPS origin, learner and educator tokens, a reachable provider callback and validated per-character private voice bindings. Configure ios_transport=webrtc for the pinned ElevenLabs Swift 4.0.0 private voice client. Its signed WebSocket mode is text-only. Confirm the on-device join transport and reconnect capability with the app. Serve the web bundle and its assets on the same origin or configure the explicit Studio API origin with authorization-aware CORS. Client API requests carry bearer credentials, JSON bodies and Idempotency-Key where applicable. Never embed credentials in a build. Verify blocked microphone, token expiry, lost Start/End responses and corrected transcripts before the live rehearsal. [Walkthrough](../plans_and_specs/FRONTEND_DEMO_SCOPE.md)
+Provide a reachable provider callback and validated per-character private voice bindings. Configure ios_transport=webrtc for the pinned ElevenLabs Swift 4.0.0 private voice client. Its signed WebSocket mode is text-only. Confirm the on-device join transport and reconnect capability with the app. Serve the web bundle and its assets on doubleu.team or allow the Studio origin through CORS. Client API requests send JSON bodies and Idempotency-Key where applicable. Never embed credentials in a build. Verify blocked microphone, join credential expiry, lost Start/End responses and corrected transcripts before the live rehearsal. [Walkthrough](../plans_and_specs/FRONTEND_DEMO_SCOPE.md)
 
 The backend owner also supplies authored facts and recall limits for Daniel, Leyla, Jonas and Eva, per-step provider bindings, the exam eligibility policy, and authoritative rating labels. Check provider-supported playback evidence and same-session resume on the real device. A lost provider connection can finish with partial evidence. The frontend displays the backend's assessed result and keeps previews and replays separate from original progress.

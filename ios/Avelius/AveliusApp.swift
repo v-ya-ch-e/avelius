@@ -12,67 +12,27 @@ struct Root: View {
   var body: some View {
     ZStack {
       Theme.bg.ignoresSafeArea()
-      if session.api == nil {
-        AccessView()
-      } else {
-        switch session.destination {
-        case .learn: LearnView()
-        case .brief(let id):
-          if let step = session.path?.steps.first(where: { $0.id == id }) {
-            BriefView(step: step)
-          } else {
-            LearnView()
-          }
-        case .call(let encounter):
-          CallView(encounter: encounter, voice: session.voice).id(encounter.id)
-        case .review(let encounter): ReviewView(encounter: encounter).id(encounter.id)
-        case .complete(let encounter): CompletionView(encounter: encounter)
+      switch session.destination {
+      case .learn: LearnView()
+      case .brief(let id):
+        if let step = session.path?.steps.first(where: { $0.id == id }) {
+          BriefView(step: step)
+        } else {
+          LearnView()
         }
+      case .call(let encounter):
+        CallView(encounter: encounter, voice: session.voice).id(encounter.id)
+      case .review(let encounter): ReviewView(encounter: encounter).id(encounter.id)
+      case .complete(let encounter): CompletionView(encounter: encounter)
       }
     }.foregroundStyle(Theme.text).tint(Theme.mint)
-      .task(id: phase == .active && session.api != nil) {
-        guard phase == .active, session.api != nil else { return }
+      .task(id: phase) {
+        guard phase == .active else { return }
         while !Task.isCancelled {
           await session.flushEnds()
           do { try await Task.sleep(for: .seconds(3)) } catch { return }
         }
       }
-  }
-}
-struct AccessView: View {
-  @EnvironmentObject private var session: Session
-  @AppStorage("origin") private var origin = ""
-  @State private var token = ""
-  @State private var error = ""
-  @State private var saving = false
-  var body: some View {
-    ScrollView {
-      VStack(alignment: .leading, spacing: 22) {
-        Artwork(name: "wordmark").frame(width: 120, height: 24)
-        Text("Learner access").font(.largeTitle.bold())
-        Text("Connect to your practice workspace.").foregroundStyle(Theme.secondary)
-        VStack(alignment: .leading) {
-          Text("API origin")
-          TextField("https://your-host", text: $origin).keyboardType(.URL).textContentType(.URL)
-            .textInputAutocapitalization(.never).autocorrectionDisabled().textFieldStyle(
-              .roundedBorder)
-        }
-        VStack(alignment: .leading) {
-          Text("Learner access token")
-          SecureField("Access token", text: $token).textFieldStyle(.roundedBorder)
-        }
-        Problem(text: error)
-        ActionButton(title: saving ? "Connecting…" : "Open learning path") {
-          Task {
-            saving = true
-            defer { saving = false }
-            do { try await session.authorize(origin: origin, token: token) } catch {
-              self.error = error.localizedDescription
-            }
-          }
-        }.disabled(saving || token.isEmpty || origin.isEmpty)
-      }.padding(Theme.inset).padding(.top, 40)
-    }
   }
 }
 struct BackControl: View {

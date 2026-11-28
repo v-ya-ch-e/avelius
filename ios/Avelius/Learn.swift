@@ -18,7 +18,9 @@ private struct PathUpdates: ViewModifier {
         },
         failed: {
           hadFailure = true
-          session.notice = $0.localizedDescription
+          session.notice =
+            ($0 as? ClientError)?.status == 503
+            ? "The learning path is temporarily unavailable. Retrying…" : $0.localizedDescription
         })
     }
   }
@@ -123,8 +125,10 @@ struct LearnView: View {
           Text("This step changed.").onAppear { selectedBrief = nil }
         }
       }
-      .confirmationDialog("Learner access", isPresented: $accessMenu) {
-        Button("Disconnect", role: .destructive) { session.signOut() }
+      .alert("Learner workspace", isPresented: $accessMenu) {
+        Button("Done", role: .cancel) {}
+      } message: {
+        Text("Single-user demo on doubleu.team")
       }
   }
 }

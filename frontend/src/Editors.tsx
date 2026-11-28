@@ -216,45 +216,58 @@ export function CharacterEditor({
               ))}
             </select>
           </label>
-          <label>
+          <p className="choice-label" id="voice-label">
             Voice
-            <select
-              required
-              value={c.voice_key}
-              onChange={(e) => set({ ...c, voice_key: e.target.value })}
-            >
-              <option value="" disabled>
-                Select voice
-              </option>
-              {studio.voices.map((v) => (
-                <option value={v.key} key={v.key}>
-                  {v.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <div className="choice-list" role="group" aria-label="Voice options">{(studio.voices.map(v=>[v.key,v.label])).map(([key,label])=><button key={key} type="button" aria-pressed={c.voice_key===key} onClick={()=>set({...c,voice_key:key})}>{label}</button>)}</div>
-          <label>
+          </p>
+          <div
+            className="choice-list"
+            role="group"
+            aria-labelledby="voice-label"
+          >
+            {studio.voices.map(({ key, label }) => (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={c.voice_key === key}
+                onClick={() => set({ ...c, voice_key: key })}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {!studio.voices.length && (
+            <small>No voices are available for assignment.</small>
+          )}
+          <p className="choice-label" id="attitude-label">
             Attitude
-            <select
-              value={c.attitude}
-              onChange={(e) => set({ ...c, attitude: e.target.value })}
-            >
-              {Array.from(
-                new Set([
-                  "Open",
-                  "Curious",
-                  "Reserved",
-                  "Distracted",
-                  "Concerned",
-                  c.attitude,
-                ]),
-              ).map((v) => (
-                <option key={v}>{v}</option>
+          </p>
+          <div
+            className="choice-list"
+            role="group"
+            aria-labelledby="attitude-label"
+          >
+            {Array.from(
+              new Set([
+                "Open",
+                "Curious",
+                "Reserved",
+                "Concerned",
+                "Distracted",
+                c.attitude,
+              ]),
+            )
+              .filter(Boolean)
+              .map((attitude) => (
+                <button
+                  key={attitude}
+                  type="button"
+                  aria-pressed={c.attitude === attitude}
+                  onClick={() => set({ ...c, attitude })}
+                >
+                  {attitude}
+                </button>
               ))}
-            </select>
-          </label>
-          <div className="choice-list" role="group" aria-label="Attitude options">{(['Open','Curious','Reserved','Concerned','Distracted'].map(v=>[v,v])).map(([key,label])=><button key={key} type="button" aria-pressed={c.attitude===key} onClick={()=>set({...c,attitude:key})}>{label}</button>)}</div>
+          </div>
           <DifficultyField
             label="Default difficulty"
             value={c.difficulty}
