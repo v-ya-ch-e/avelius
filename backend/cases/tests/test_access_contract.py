@@ -68,6 +68,25 @@ def signed():
     return result.stdout.strip()
 
 
+@pytest.mark.parametrize(("role", "minutes", "expected"), [
+    ("educator", None, 30), ("educator", 1440, 1440), ("educator", 1441, None),
+    ("learner", 60, 60), ("learner", 61, None), ("educator", 0, None),
+])
+def test_issuer_lifetime_by_role(role, minutes, expected):
+    command = [sys.executable, str(SIGNER), "--fixture", "--subject", "tester", "--role", role]
+    if minutes is not None:
+        command.extend(["--minutes", str(minutes)])
+    result = subprocess.run(command, capture_output=True, text=True)
+    if expected is None:
+        assert result.returncode == 2 and result.stdout == ""
+        return
+    result.check_returncode()
+    claims = jwt.decode(result.stdout.strip(), FIXTURE_KEY.public_key(), algorithms=["EdDSA"],
+                        issuer="avelius-team", audience="avelius-api")
+    assert claims["role"] == role
+    assert claims["exp"] - claims["iat"] == expected * 60
+
+
 def headers(token):
     return {"Authorization": "Bearer " + token}
 
