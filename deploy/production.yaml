@@ -195,6 +195,8 @@ Resources:
           - DeviceName: /dev/xvda
             Ebs: {Encrypted: true, VolumeType: gp3, VolumeSize: 32, DeleteOnTermination: true}
         TagSpecifications:
+          - ResourceType: network-interface
+            Tags: [{Key: Project, Value: Avelius}]
           - ResourceType: volume
             Tags: [{Key: Project, Value: Avelius}]
         UserData:

@@ -64,7 +64,7 @@ Resources:
                 Action: ssm:GetParameters
                 Resource: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}::parameter/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64'
               - Effect: Allow
-                Action: [ec2:Describe*, rds:DescribeDB*, rds:ListTagsForResource, ecr:DescribeRegistry]
+                Action: [ec2:Describe*, rds:DescribeDB*, rds:DescribeEngineDefaultParameters, rds:ListTagsForResource, ecr:DescribeRegistry]
                 Resource: '*'
                 Condition: {StringEquals: {'aws:RequestedRegion': !Ref 'AWS::Region'}}
               - Sid: CreateTaggedNetworkAndHostResources
