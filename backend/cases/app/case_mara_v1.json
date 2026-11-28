@@ -1,0 +1,233 @@
+{
+  "schema_version": 1,
+  "language": "en",
+  "lesson": {
+    "title": "Understanding the patient's routine",
+    "task": "Explore how the patient is managing an existing daily medication routine and clarify uncertainty.",
+    "course_label": "Patient conversations",
+    "student_brief": "Mara is here for a routine follow-up about her daily blood-pressure medicine. No prescription chart is supplied.",
+    "estimated_minutes": 4
+  },
+  "patient": {
+    "name": "Mara Weber",
+    "age_years": 46,
+    "portrait_key": "mara-v1"
+  },
+  "presets": [
+    {
+      "key": "reserved",
+      "voice_key": "mara-en-v1",
+      "style": "Keep replies brief. Minimize inconvenience. Answer appropriate direct questions.",
+      "opening": "I think things have been okay. Work has been a bit hectic.",
+      "opening_fact_ids": [
+        "00000000-0000-0000-0000-00000000000b"
+      ],
+      "private_concern_fact_id": "00000000-0000-0000-0000-00000000000e",
+      "reluctance": "Hesitate when discussing missed doses."
+    },
+    {
+      "key": "talkative",
+      "voice_key": "mara-en-v1",
+      "style": "Elaborate on permitted details and occasionally correct a misunderstanding. Accept a respectful refocus.",
+      "opening": "I think things have been okay. Work has been a bit hectic.",
+      "opening_fact_ids": [
+        "00000000-0000-0000-0000-00000000000b"
+      ],
+      "private_concern_fact_id": "00000000-0000-0000-0000-00000000000e",
+      "reluctance": "Hesitate when discussing missed doses."
+    }
+  ],
+  "active_preset": "reserved",
+  "facts": [
+    {
+      "id": "00000000-0000-0000-0000-00000000000b",
+      "label": "Opening",
+      "truth": "Mara feels things have been okay and work has been hectic.",
+      "knowledge": "known",
+      "patient_wording": "I think things have been okay. Work has been a bit hectic.",
+      "uncertainty_note": null
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000000005",
+      "label": "Daily medicine",
+      "truth": "Mara takes a once-daily blood-pressure medicine.",
+      "knowledge": "known",
+      "patient_wording": "It's the blood-pressure tablet I take once a day.",
+      "uncertainty_note": null
+    },
+    {
+      "id": "00000000-0000-0000-0000-00000000000c",
+      "label": "Missed doses",
+      "truth": "Mara missed three doses in the previous seven days.",
+      "knowledge": "known",
+      "patient_wording": "I missed three doses in the last seven days.",
+      "uncertainty_note": null
+    },
+    {
+      "id": "00000000-0000-0000-0000-00000000000d",
+      "label": "Shifts",
+      "truth": "Mara's varying work schedule makes the daily routine difficult.",
+      "knowledge": "known",
+      "patient_wording": "My shifts change from week to week. It's hard to keep to a routine.",
+      "uncertainty_note": null
+    },
+    {
+      "id": "00000000-0000-0000-0000-00000000000e",
+      "label": "Private concern",
+      "truth": "Mara worries that admitting missed doses will sound careless.",
+      "knowledge": "known",
+      "patient_wording": "I worry it makes me sound careless.",
+      "uncertainty_note": null
+    },
+    {
+      "id": "00000000-0000-0000-0000-00000000000f",
+      "label": "Brand and strength",
+      "truth": "The brand and strength are not supplied in this case.",
+      "knowledge": "not_known",
+      "patient_wording": "I can't remember the name or strength. It's the blood-pressure tablet I take once a day.",
+      "uncertainty_note": "Mara cannot recall either the brand or the strength."
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000000010",
+      "label": "Packaging",
+      "truth": "Mara did not bring the packaging.",
+      "knowledge": "known",
+      "patient_wording": "I haven't brought the packet with me.",
+      "uncertainty_note": null
+    }
+  ],
+  "rules": [
+    {
+      "id": "00000000-0000-0000-0000-00000000006f",
+      "fact_id": "00000000-0000-0000-0000-00000000000b",
+      "stage": "opening",
+      "mode": "opening",
+      "initial_response": null,
+      "suitable_approaches": [],
+      "boundaries": [
+        "Give only what Mara can recall."
+      ],
+      "objective_id": null
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000000069",
+      "fact_id": "00000000-0000-0000-0000-000000000005",
+      "stage": "explore",
+      "mode": "when_asked",
+      "initial_response": "Usually.",
+      "suitable_approaches": [
+        "Ask about the daily medicine",
+        "Ask how she takes her tablet"
+      ],
+      "boundaries": [
+        "Give only what Mara can recall."
+      ],
+      "objective_id": "00000000-0000-0000-0000-000000000006"
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000000070",
+      "fact_id": "00000000-0000-0000-0000-00000000000c",
+      "stage": "explore",
+      "mode": "sensitive",
+      "initial_response": null,
+      "suitable_approaches": [
+        "Ask directly about missed doses",
+        "Clarify whether any tablets were skipped in the past week"
+      ],
+      "boundaries": [
+        "Give only what Mara can recall."
+      ],
+      "objective_id": "00000000-0000-0000-0000-000000000016"
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000000071",
+      "fact_id": "00000000-0000-0000-0000-00000000000d",
+      "stage": "context",
+      "mode": "when_asked",
+      "initial_response": null,
+      "suitable_approaches": [
+        "Ask about a typical day or week",
+        "Explore how shifts affect the medication routine"
+      ],
+      "boundaries": [
+        "Give only what Mara can recall."
+      ],
+      "objective_id": "00000000-0000-0000-0000-000000000006"
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000000072",
+      "fact_id": "00000000-0000-0000-0000-00000000000e",
+      "stage": "context",
+      "mode": "sensitive",
+      "initial_response": null,
+      "suitable_approaches": [
+        "Invite her concerns about discussing the routine",
+        "Ask what worries her about telling you"
+      ],
+      "boundaries": [
+        "Give only what Mara can recall."
+      ],
+      "objective_id": null
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000000073",
+      "fact_id": "00000000-0000-0000-0000-00000000000f",
+      "stage": "explore",
+      "mode": "when_asked",
+      "initial_response": null,
+      "suitable_approaches": [
+        "Ask the name or brand of the tablet",
+        "Ask what strength or dose the tablet is"
+      ],
+      "boundaries": [
+        "Give only what Mara can recall."
+      ],
+      "objective_id": null
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000000074",
+      "fact_id": "00000000-0000-0000-0000-000000000010",
+      "stage": "explore",
+      "mode": "when_asked",
+      "initial_response": null,
+      "suitable_approaches": [
+        "Ask whether she brought the box, bottle or packaging"
+      ],
+      "boundaries": [
+        "Give only what Mara can recall."
+      ],
+      "objective_id": null
+    }
+  ],
+  "objectives": [
+    {
+      "id": "00000000-0000-0000-0000-000000000006",
+      "public_focus": "Invite the patient's account with an open question.",
+      "demonstrated": "Invite an account of her routine with an open, non-leading question.",
+      "partly_demonstrated": "Invite some account of her routine using a narrow or leading prompt.",
+      "fact_ids": [
+        "00000000-0000-0000-0000-00000000000d"
+      ]
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000000016",
+      "public_focus": "Clarify an ambiguous statement about the routine.",
+      "demonstrated": "Follow up an ambiguous statement with a specific question about its meaning.",
+      "partly_demonstrated": "Notice the ambiguity and ask for more without identifying what needs clarification.",
+      "fact_ids": [
+        "00000000-0000-0000-0000-00000000000c"
+      ]
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000000017",
+      "public_focus": "Summarize the account and invite correction.",
+      "demonstrated": "Summarize her account in her own terms and ask whether it is accurate.",
+      "partly_demonstrated": "Provide a grounded summary or invite correction without completing both.",
+      "fact_ids": [
+        "00000000-0000-0000-0000-00000000000c",
+        "00000000-0000-0000-0000-00000000000d"
+      ]
+    }
+  ],
+  "missing_detail_reply": "I'm not sure about that."
+}
