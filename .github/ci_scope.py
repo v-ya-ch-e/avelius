@@ -24,6 +24,7 @@ def release_input(path):
         "deploy/api.Caddyfile",
         "deploy/api.compose.yaml",
         "deploy/activate-api.sh",
+        "deploy/production-live.env",
         "deploy/release-runtime.sh",
         "deploy/prove-api.sh",
         "deploy/fixture.compose.yaml",

@@ -295,6 +295,7 @@ jobs:
           aws-region: ${{ vars.AWS_REGION }}
       - name: Publish and verify the integrated main release
         env:
+          AVELIUS_PRODUCTION_LIVE: ${{ vars.AVELIUS_PRODUCTION_LIVE }}
           RELEASE_BUCKET: ${{ vars.RELEASE_BUCKET }}
           EC2_INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID }}
           PRODUCTION_ENV_FILE: ${{ secrets.PRODUCTION_ENV_FILE }}

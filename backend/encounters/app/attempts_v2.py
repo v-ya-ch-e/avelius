@@ -212,9 +212,13 @@ def _check_capacity(session, owner, now, *, consume):
     recent = select(func.count()).select_from(PathAttempt).where(
         PathAttempt.owner_sub == owner, PathAttempt.binding_intent_at > now - timedelta(minutes=1))
     counter_key = "voice-issuance:" + now.date().isoformat()
-    daily_limit = int(os.getenv("AVELIUS_VOICE_DAILY_CALLS", "10000"))
+    setting = os.getenv("AVELIUS_VOICE_DAILY_CALLS", "10000")
+    try:
+        daily_limit = None if setting == "unlimited" else int(setting)
+    except ValueError:
+        raise SafeError(503, "voice_unavailable", "Call connection is unavailable.") from None
     counter = session.get(PathWorkerState, counter_key)
-    if (daily_limit <= 0 or (counter and counter.count >= daily_limit)
+    if ((daily_limit is not None and (daily_limit <= 0 or (counter and counter.count >= daily_limit)))
             or session.scalar(recent) >= int(os.getenv("MAX_JOINS_PER_MINUTE", 6))
             or session.scalar(live.where(PathAttempt.owner_sub == owner)) >= int(os.getenv("MAX_SIMULTANEOUS_CALLS", 2))
             or session.scalar(live) >= int(os.getenv("MAX_GLOBAL_CALLS", 12))):
