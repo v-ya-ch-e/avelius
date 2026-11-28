@@ -71,6 +71,7 @@ class PathRevision(Base):
     path_id: Mapped[UUID] = mapped_column(primary_key=True)
     revision: Mapped[int] = mapped_column(primary_key=True)
     document: Mapped[dict] = mapped_column(JSONB)
+    review_model_overrides: Mapped[dict[str, str] | None] = mapped_column(JSONB(none_as_null=True))
     saved_by: Mapped[str]
 
 
