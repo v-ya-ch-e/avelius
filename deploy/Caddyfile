@@ -59,7 +59,8 @@
 		@unknownPage {
 			method GET HEAD
 			header_regexp browser Accept text/html
-			not path /v1 /v1/* /v2 /v2/* /internal /internal/* /health /docs /docs/* /redoc /openapi.json /webhooks/* /_next/* /assets/* /workspace/* /design/*
+			path_regexp page ^/[^.]*$
+			not path /api /api/* /provider /provider/* /v1 /v1/* /v2 /v2/* /internal /internal/* /health /docs /docs/* /redoc /openapi.json /webhooks /webhooks/* /_next /_next/* /assets /assets/* /workspace /workspace/* /design /design/*
 		}
 		handle @unknownPage {
 			rewrite * /404.html

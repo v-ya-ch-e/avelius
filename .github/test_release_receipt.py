@@ -16,7 +16,7 @@ class ReleaseReceipt(unittest.TestCase):
             commands = temp / "bin"
             commands.mkdir()
             for program, script in {
-                "aws": """
+                "aws": r"""
 if [[ $1 == s3api ]]; then
   dest="$FAKE_STORE/$6"
   mkdir -p "$(dirname "$dest")"

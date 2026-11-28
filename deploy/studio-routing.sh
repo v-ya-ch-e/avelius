@@ -36,8 +36,10 @@ grep -qi 'cache-control: .*immutable' "$tmp/headers"
 probe 200 /builder/__next._tree.txt
 probe 404 /unknown-studio-page -H "Accept: text/html"
 grep -qi "^content-type: text/html" "$tmp/headers"
-probe 404 /v2/unknown -H "Accept: text/html"
-if grep -qi "^content-type: text/html" "$tmp/headers"; then exit 1; fi
+for route in /v2/unknown /api/unknown /provider/unknown /missing.js; do
+  probe 404 "$route" -H "Accept: text/html"
+  if grep -qi "^content-type: text/html" "$tmp/headers"; then exit 1; fi
+done
 for route in /agt /agt/; do
   probe 200 "$route"
   grep -qi '^clear-site-data: "cache"' "$tmp/headers"
