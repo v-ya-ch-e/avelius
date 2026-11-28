@@ -1,6 +1,8 @@
 "use client"
 
 import Image from "next/image"
+import { Check, ChevronDown, ChevronUp, Info } from "lucide-react"
+import { Select } from "radix-ui"
 import { useEffect, useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -420,8 +422,8 @@ export function CharacterSettings({
             onChange={(v) => change("default_difficulty", v)}
           />
         </div>
-        <div className="flex gap-3 rounded-lg border p-4">
-          <Glyph name="info" />
+        <div className="flex items-start gap-3 rounded-lg border p-4">
+          <Info aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-muted-foreground" />
           <div>
             Difficulty starts with the character
             <p className="mt-2 text-sm text-muted-foreground">
@@ -433,21 +435,24 @@ export function CharacterSettings({
           <summary className="cursor-pointer">Portrait and patient delivery</summary>
           <div className="mt-3 grid gap-3">
             <Label htmlFor="portrait">Portrait</Label>
-            <select
-              id="portrait"
-              className="rounded-md border bg-secondary p-2"
-              value={value.portrait_key}
-              onChange={(e) => change("portrait_key", e.target.value)}
-            >
-              {!assets.portraits.some((p) => p.key === value.portrait_key) && (
-                <option value={value.portrait_key}>Current portrait</option>
-              )}
-              {assets.portraits.map((p) => (
-                <option key={p.key} value={p.key}>
-                  {p.label}
-                </option>
-              ))}
-            </select>
+            <Select.Root value={value.portrait_key} disabled={busy} onValueChange={(key) => change("portrait_key", key)}>
+              <Select.Trigger id="portrait" className="flex min-h-10 w-full items-center justify-between gap-3 rounded-md border bg-secondary px-3 py-2 text-left text-sm disabled:opacity-50">
+                <Select.Value />
+                <Select.Icon asChild><ChevronDown aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" /></Select.Icon>
+              </Select.Trigger>
+              <Select.Portal>
+                <Select.Content position="popper" sideOffset={6}
+                  className="z-50 max-h-[var(--radix-select-content-available-height)] w-[var(--radix-select-trigger-width)] overflow-hidden rounded-md border bg-popover text-popover-foreground shadow-md">
+                  <Select.ScrollUpButton className="flex justify-center py-1"><ChevronUp aria-hidden="true" className="size-4" /></Select.ScrollUpButton>
+                  <Select.Viewport className="p-1.5">
+                    {!assets.portraits.some((p) => p.key === value.portrait_key) &&
+                      <PortraitOption value={value.portrait_key}>Current portrait</PortraitOption>}
+                    {assets.portraits.map((p) => <PortraitOption key={p.key} value={p.key}>{p.label}</PortraitOption>)}
+                  </Select.Viewport>
+                  <Select.ScrollDownButton className="flex justify-center py-1"><ChevronDown aria-hidden="true" className="size-4" /></Select.ScrollDownButton>
+                </Select.Content>
+              </Select.Portal>
+            </Select.Root>
             <Label htmlFor="delivery">Patient delivery</Label>
             <Textarea
               id="delivery"
@@ -462,6 +467,16 @@ export function CharacterSettings({
     </EditorSheet>
   )
 }
+
+function PortraitOption({ value, children }: { value: string; children: string }) {
+  return (
+    <Select.Item value={value} className="relative flex min-h-9 cursor-default items-center rounded-sm py-2 pl-3 pr-9 text-sm outline-none data-highlighted:bg-accent">
+      <Select.ItemText>{children}</Select.ItemText>
+      <Select.ItemIndicator className="absolute right-3"><Check aria-hidden="true" className="size-4" /></Select.ItemIndicator>
+    </Select.Item>
+  )
+}
+
 function Choice({
   name,
   label,

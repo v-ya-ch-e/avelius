@@ -32,11 +32,19 @@ export function LearnerProjection({ projection, stepId }: { projection: PublicPa
     projection.steps.findIndex((s) => s.step_id === stepId),
   )
   const [id, select] = useState(stepId)
+  const [pane, showPane] = useState<"path" | "brief">("path")
+  const briefSwitch = useRef<HTMLButtonElement>(null)
   const brief = projection.steps.find((s) => s.step_id === id) ?? projection.steps[0]
   if (!brief) return <p>This saved path contains no milestones.</p>
   return (
-    <div className={styles.phones}>
-      <section>
+    <div className={styles.phones} data-active-pane={pane}>
+      <div className={styles.paneSwitcher} role="group" aria-label="Preview view">
+        <Button size="sm" variant={pane === "path" ? "secondary" : "ghost"} aria-pressed={pane === "path"}
+          onClick={() => showPane("path")}>Learning path</Button>
+        <Button ref={briefSwitch} size="sm" variant={pane === "brief" ? "secondary" : "ghost"} aria-pressed={pane === "brief"}
+          onClick={() => showPane("brief")}>Case brief</Button>
+      </div>
+      <section data-pane="path">
         <h3>Learning path</h3>
         <div className={styles.phone}>
           <PhoneStatus />
@@ -44,15 +52,22 @@ export function LearnerProjection({ projection, stepId }: { projection: PublicPa
             <Image src="/design/preview-wordmark.svg" alt="Avelios" width={96} height={27} />
             <small>Example progress</small>
           </div>
+          <p className={styles.pathName}>{projection.title}</p>
           <ol className={styles.milestones}>
             {projection.steps.map((s, i) => (
               <li key={s.step_id}>
+                {s.clinical_area && s.clinical_area !== projection.steps[i - 1]?.clinical_area &&
+                  <p className={styles.sectionName}>{s.clinical_area}</p>}
                 <button
                   type="button"
                   aria-pressed={s.step_id === brief.step_id}
-                  onClick={() => select(s.step_id)}
+                  onClick={() => {
+                    select(s.step_id)
+                    showPane("brief")
+                    if (briefSwitch.current?.offsetParent) briefSwitch.current.focus()
+                  }}
                 >
-                  <Portrait name={s.patient_name} portraitKey={s.portrait_key} size={60} />
+                  <Portrait name={s.patient_name} portraitKey={s.portrait_key} size={44} />
                   <span>
                     <small>
                       {s.mode === "exam"
@@ -73,7 +88,7 @@ export function LearnerProjection({ projection, stepId }: { projection: PublicPa
           <i className={styles.home} />
         </div>
       </section>
-      <section>
+      <section data-pane="brief">
         <h3>Case brief</h3>
         <div className={styles.phone}>
           <PhoneStatus />
@@ -84,8 +99,9 @@ export function LearnerProjection({ projection, stepId }: { projection: PublicPa
                 {brief.mode === "exam" ? "Exam" : "Practice"} · {brief.estimated_minutes} min
               </small>
               <h5>{brief.title}</h5>
+              {brief.topic && brief.topic !== brief.title && <small>{brief.topic}</small>}
               <div className={styles.patient}>
-                <Portrait name={brief.patient_name} portraitKey={brief.portrait_key} size={48} />
+                <Portrait name={brief.patient_name} portraitKey={brief.portrait_key} size={36} />
                 <div>
                   {brief.patient_name}
                   <small>Simulated patient</small>
@@ -155,29 +171,31 @@ export function LearnerPreview({
         <DialogDescription className="sr-only">
           Learner view of saved revision {opened.draft_revision} with example progress.
         </DialogDescription>
-        {read.state === "loading" && <p role="status">Loading learner preview…</p>}
-        {error && (
-          <div role="alert">
-            <p>{error.message}</p>
-            {needsReview && issues.length > 0 && (
-              <ul aria-label="Preview issues">
-                {issues.map((issue) => (
-                  <li key={issue.path + issue.code}>{issue.message}</li>
-                ))}
-              </ul>
-            )}
-            {needsReview ? (
-              <Button variant="outline" onClick={() => onRepair(issues)}>
-                {error.status === 409 ? "Review current draft" : "Repair assignment"}
-              </Button>
-            ) : (
-              <Button variant="outline" onClick={read.reload}>
-                Retry preview
-              </Button>
-            )}
-          </div>
-        )}
-        {read.state === "ready" && <LearnerProjection projection={read.data} stepId={stepId} />}
+        <div className={styles.previewBody}>
+          {read.state === "loading" && <p role="status">Loading learner preview…</p>}
+          {error && (
+            <div role="alert">
+              <p>{error.message}</p>
+              {needsReview && issues.length > 0 && (
+                <ul aria-label="Preview issues">
+                  {issues.map((issue) => (
+                    <li key={issue.path + issue.code}>{issue.message}</li>
+                  ))}
+                </ul>
+              )}
+              {needsReview ? (
+                <Button variant="outline" onClick={() => onRepair(issues)}>
+                  {error.status === 409 ? "Review current draft" : "Repair assignment"}
+                </Button>
+              ) : (
+                <Button variant="outline" onClick={read.reload}>
+                  Retry preview
+                </Button>
+              )}
+            </div>
+          )}
+          {read.state === "ready" && <LearnerProjection projection={read.data} stepId={stepId} />}
+        </div>
       </DialogContent>
     </Dialog>
   )

@@ -117,7 +117,7 @@ export const pathSummarySchema = z.object({
   status: z.enum(["draft", "published"]),
 });
 export const workspaceSchema = z.object({
-  educator_id: label, display_name: label, current_path_id: id.nullable(), paths: z.array(pathSummarySchema),
+  educator_id: label, display_name: label, current_path_id: id.nullable(), paths: z.array(pathSummarySchema), available_path_ids: z.array(id).default([]),
 });
 export const assetsSchema = z.object({
   voices: z.array(z.object({key: voiceSchema, label})),

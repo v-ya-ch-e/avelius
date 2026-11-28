@@ -228,7 +228,8 @@ def catalogue(claims: Claims = Depends(educator)) -> v2.Catalogue:
                                    practice_count=practice, exam_count=len(draft.steps) - practice,
                                    status="published" if current else "draft"))
         return v2.Catalogue(educator_id=claims.sub, display_name=claims.sub,
-                            current_path_id=rows[0].path_id if len(rows) == 1 else None, paths=rows)
+                            current_path_id=rows[0].path_id if len(rows) == 1 else None, paths=rows,
+                            available_path_ids=sorted(set(claims.path_ids) - {row.path_id for row in rows}))
 
 
 @router.get("/v2/studio/assets")

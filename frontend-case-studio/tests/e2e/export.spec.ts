@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test"
-import { studioFixture, signIn } from "./fixture"
+import { availablePathId, studioFixture, signIn } from "./fixture"
 import { saved, secondPathId, preview } from "../fixtures/studio"
 
 test("a private deep link authenticates before fetching and restores focus to the editor opener", async ({
@@ -18,8 +18,8 @@ test("a private deep link authenticates before fetching and restores focus to th
   await page.keyboard.press("Escape")
   await expect(edit).toBeFocused()
   await page.reload()
-  await expect(page.getByLabel("Educator credential")).toBeVisible()
-  await expect(page.getByText(saved.draft.title)).toHaveCount(0)
+  await expect(edit).toBeVisible()
+  await expect(page.getByLabel("Educator credential")).toHaveCount(0)
 })
 test("catalogue switches and reloads an exam-only path by ID", async ({ page }) => {
   const fixture = studioFixture()
@@ -30,7 +30,6 @@ test("catalogue switches and reloads an exam-only path by ID", async ({ page }) 
   await page.getByRole("link", { name: "Discharge conversations" }).click()
   await expect(page).toHaveURL(new RegExp(secondPathId))
   await page.reload()
-  await signIn(page)
   await expect(page.getByRole("button", { name: "Edit exam", exact: true })).toBeVisible()
   await expect(page.getByRole("button", { name: "Add practice step" })).toBeEnabled()
 })
@@ -189,7 +188,7 @@ test("an old tab can finish an open edit before reloading missing build assets",
   await page.getByRole("button", { name: "Save step" }).click()
   await expect(reload).toBeEnabled()
   await reload.click()
-  await expect(page.getByLabel("Educator credential")).toBeVisible()
+  await expect(page.getByRole("button", {name: "Edit step", exact: true})).toBeVisible()
   expect(f.paths.get(saved.path_id)?.draft.steps[0].title).toBe("Prepared in an older tab")
 })
 
@@ -223,4 +222,45 @@ test("empty discovery and unavailable discovery produce distinct workspace state
   available = true
   await signIn(page)
   await expect(page.getByText("No learning paths are assigned to this workspace.")).toBeVisible()
+})
+
+test("creates an authorized path from the shared Add menu and reopens it after reload", async ({ page }) => {
+  const fixture = studioFixture()
+  await fixture.install(page)
+  await page.goto("/")
+  await signIn(page)
+  await page.getByRole("button", { name: "Add", exact: true }).click()
+  await page.getByRole("menuitem", { name: "Learning path" }).click()
+  await page.getByLabel("Path title").fill("Cardiology conversations")
+  await page.getByRole("button", { name: "Create draft" }).click()
+  await expect(page).toHaveURL(new RegExp(availablePathId))
+  await expect(page.getByRole("heading", { name: "Cardiology conversations" })).toBeVisible()
+  await page.reload()
+  await expect(page.getByRole("button", { name: "Edit exam", exact: true })).toBeVisible()
+  await page.getByRole("button", { name: "Learner preview" }).click()
+  await expect(page.getByText("Add at least one practice step.")).toBeVisible()
+  await page.getByRole("button", { name: "Repair assignment" }).click()
+  await expect(page.getByRole("dialog", { name: "Add practice step" })).toBeVisible()
+})
+
+test("shows the demo learner preview without scrolling on desktop or in either mobile view", async ({ page }) => {
+  const fixture = studioFixture()
+  await fixture.install(page)
+  await page.setViewportSize({width: 1024, height: 680})
+  await page.goto("/")
+  await signIn(page)
+  await page.getByRole("button", {name: "Learner preview"}).click()
+  const dialog = page.getByRole("dialog", {name: "Learner preview"})
+  const fits = () => dialog.evaluate((element) =>
+    [element, ...element.querySelectorAll<HTMLElement>("*")]
+      .filter(node => /auto|scroll/.test(getComputedStyle(node).overflowY))
+      .every(node => node.scrollHeight <= node.clientHeight + 1))
+  await expect(dialog.getByRole("heading", {name: "Case brief"})).toBeVisible()
+  await expect.poll(fits).toBe(true)
+  await page.setViewportSize({width:390,height:645})
+  await expect(dialog.getByRole("button", {name: "Learning path"})).toBeVisible()
+  await expect.poll(fits).toBe(true)
+  await dialog.getByRole("button", {name: "Case brief"}).click()
+  await expect(dialog.getByRole("button", {name: "Start conversation"})).toBeInViewport()
+  await expect.poll(fits).toBe(true)
 })

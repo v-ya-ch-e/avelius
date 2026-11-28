@@ -4,9 +4,10 @@ import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useCallback, useEffect, useState, type ReactNode } from "react"
 import { Button } from "@/components/ui/button"
+import { StudioWorkspace } from "./studio-workspace"
 import { useStudioRead, type StudioApi } from "@/lib/api"
 import { CharacterGrid, CharacterSettings, newCharacter } from "@/features/characters"
-import { PathsCatalogue, WorkspaceShell, builderHref } from "@/features/workspace"
+import { PathsCatalogue, builderHref } from "@/features/workspace"
 import type { Assets, Character } from "@/lib/contracts"
 import { useStudio } from "./studio-session"
 
@@ -51,13 +52,13 @@ export function PathsRoute() {
   const { api, workspace, signOut } = useStudio()
   const paths = useStudioRead(workspace.educator_id, (s) => api.workspace(s))
   return (
-    <WorkspaceShell location="paths" displayName={workspace.display_name} onSignOut={signOut}>
+    <StudioWorkspace location="paths" displayName={workspace.display_name} onSignOut={signOut}>
       <PathsCatalogue
         paths={paths.data?.paths ?? null}
         error={paths.error?.message}
         onRetry={paths.reload}
       />
-    </WorkspaceShell>
+    </StudioWorkspace>
   )
 }
 export function Catalogues({
@@ -80,21 +81,14 @@ export function CharactersRoute() {
   const [add, setAdd] = useState(0)
   const [notice, setNotice] = useState("")
   return (
-    <WorkspaceShell
+    <StudioWorkspace
       location="characters"
       displayName={workspace.display_name}
       onSignOut={signOut}
-      toolbar={
-        <Button
-          size="sm"
-          onClick={() => {
-            setAdd((n) => n + 1)
-            setNotice("")
-          }}
-        >
-          ＋ Add character
-        </Button>
-      }
+      onAddCharacter={() => {
+        setAdd((n) => n + 1)
+        setNotice("")
+      }}
     >
       <p role="status" className="text-mint">
         {notice}
@@ -116,7 +110,7 @@ export function CharactersRoute() {
           />
         )}
       </Catalogues>
-    </WorkspaceShell>
+    </StudioWorkspace>
   )
 }
 function CharactersScreen({
