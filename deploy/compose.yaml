@@ -71,8 +71,9 @@ services:
       OPENAI_REVIEW_API_KEY: ${OPENAI_REVIEW_API_KEY:-}
     healthcheck:
       test: [CMD, python, -m, app.worker, --check]
-      interval: 5s
-      timeout: 5s
+      interval: 15s
+      timeout: 15s
+      start_period: 45s
       retries: 12
   migrate-cases:
     profiles: [migration]

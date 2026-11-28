@@ -43,7 +43,7 @@ verify_serving() {
 restore_predecessor() {
   if [[ -n $previous && ( -f $previous/compose.yaml || -f $previous/api.compose.yaml ) ]]; then
     (cd "$candidate" && drain_serving) || echo 'Candidate drain failed; restoring the predecessor.' >&2
-    (cd "$previous" && verify_bearer=$prior_bearer && compose up -d --wait --wait-timeout 120 --remove-orphans && open_admissions && verify_serving)
+    (cd "$previous" && verify_bearer=$prior_bearer && compose up -d --wait --wait-timeout 220 --remove-orphans && open_admissions && verify_serving)
   else
     local host code
     host=$(sed -n 's/^PUBLIC_HOST=//p' "$candidate/runtime.env")
@@ -62,7 +62,7 @@ activate_candidate() {
   drained=true
   drain_serving || return 1
   touched=true
-  compose up -d --wait --wait-timeout 120 --remove-orphans cases encounters worker frontend || return 1
+  compose up -d --wait --wait-timeout 220 --remove-orphans cases encounters worker frontend || return 1
   open_admissions && verify_serving && verify_isolated || return 1
   ln -sfn "$candidate" "$base/next" && mv -Tf "$base/next" "$base/current" || return 1
   activated=true
