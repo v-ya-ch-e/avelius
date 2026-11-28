@@ -70,7 +70,8 @@ def signed():
 
 @pytest.mark.parametrize(("role", "minutes", "expected"), [
     ("educator", None, 30), ("educator", 1440, 1440), ("educator", 1441, None),
-    ("learner", 60, 60), ("learner", 61, None), ("educator", 0, None),
+    ("learner", None, 30), ("learner", 60, 60), ("learner", 1440, 1440),
+    ("learner", 1441, None), ("educator", 0, None),
 ])
 def test_issuer_lifetime_by_role(role, minutes, expected):
     command = [sys.executable, str(SIGNER), "--fixture", "--subject", "tester", "--role", role]
