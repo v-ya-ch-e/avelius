@@ -1,6 +1,6 @@
 # Avelius deployment specification
 
-Deploy Case Studio, the Cases and Encounters APIs, and the Encounters worker as one Docker Compose release on one AWS EC2 instance. Store application data in one private Amazon RDS for PostgreSQL database. A release starts only on a push to `main` and can reach EC2 only after every automated test passes. The native iOS app consumes the deployed API.
+Deploy Case Studio, the Cases and Encounters APIs, and the Encounters worker as one Docker Compose release on one AWS EC2 instance. Store application data in one private Amazon RDS for PostgreSQL database. Automatic releases start on pushes that change production inputs on `main`. A manual release can also run from `main`. Every check required for the candidate must pass before activation on EC2. The native iOS app consumes the deployed API.
 
 ## Independent backend availability
 
@@ -43,17 +43,11 @@ Use private Amazon ECR for images. Deliver the Compose manifest, image digests a
 
 ## GitHub Actions release gates
 
-Use one entry workflow in `.github/workflows/`, with this complete trigger and no path filter. A merged PR enters the pipeline through its resulting push to `main`. [GitHub workflow syntax](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax)
+Run CI for pull requests targeting `main` and pushes to `main`. A manual run exercises every available component. Ordinary branch pushes do not start CI. Select checks for all affected components, including consumers of shared contracts and design resources. Documentation-only changes must not trigger a deployment.
 
-```yaml
-on:
-  push:
-    branches: [main]
-```
-
-1. **Test the pushed SHA.** Build the candidate images once. Run both services' full `pytest` suites from their respective directories, the full frontend suite and production build, and every other checked-in test suite, including iOS tests on a compatible runner when present. Exercise both Alembic histories from empty schemas and from the previous release against disposable PostgreSQL of the production major version. Tests use fictional data and fixture providers with separate credentials.
+1. **Test the candidate SHA.** A backend release requires both services' full fixture suites and infrastructure validation. Build the candidate images once. Run the frontend suite and production build and the native iOS suite on a compatible runner when their respective inputs change. Every component shipped by a release must pass its release gates. Exercise both Alembic histories from empty schemas and from the previous release against disposable PostgreSQL of the production major version. Tests use fictional data and fixture providers with separate credentials.
 2. **Exercise the candidate stack.** Start the candidate images, worker and production routing with disposable test configuration. As an educator, publish Mara Weber. As a learner, start that version, end the fixture call and open Debrief. Open the same attempt in Studio and compare attempt ID, publication and transcript revision. Verify preview exclusion, denied access, duplicate End and signed callback delivery, late transcript correction and worker restart. Failure of any required suite, build, migration or smoke check blocks release. A missing, skipped or cancelled required job cannot satisfy the gate.
-3. **Publish the tested images.** Only after every test job succeeds, push those exact images to private ECR, record their digests with the Git SHA and package that revision's release files. Deploy by digest. Serialize production changes, including migrations and rollback. Skip a superseded release before applying it and let an in-progress migration finish. A retry of the same SHA reuses its recorded images.
+3. **Publish the tested images.** Only after every required test job succeeds, push those exact images to private ECR, record their digests with the Git SHA and package that revision's release files. Deploy by digest. Serialize production changes, including migrations and rollback. Skip a superseded release before applying it and let an in-progress migration finish. A retry of the same SHA reuses its recorded images.
 4. **Apply on EC2.** Pull and validate all candidate images and configuration first. Run `alembic upgrade head` once per owning schema as one-shot jobs using the corresponding release images. Use backwards-compatible migrations while the previous release still serves. On success, apply Compose under a stable project name, with restart policies and bounded health checks. Require frontend HTTPS, each API's database/schema readiness and a fresh worker heartbeat. Wait for the remote command's exit status.
 5. **Verify and record.** Check the Studio entry page, authenticated Practice and latest-attempt reads through the deployed proxy, private-route rejection and webhook signature rejection. On EC2 repeat the publish → call → Debrief → Studio check using the same digests in a temporary Compose project with isolated data, credentials and fixture providers. Require the worker to finish the review. This keeps smoke writes out of educator drafts and analytics. Mark the SHA live only after the checks pass.
 
