@@ -122,7 +122,7 @@ class LiveStream(Stream):
         await self.align()
 
     async def check_cutoffs(self):
-        if self.peer.reader.done():
+        if self.peer.failed or self.peer.reader.done():
             raise MediaFault("Live session ended")
         if self.output and time.monotonic() - self.last_audio >= 0.4:
             await self.finish_audio()
@@ -148,10 +148,10 @@ class LiveStream(Stream):
         # The local device is silent. Collect final transcription without forwarding new audio.
         await self.peer.request_close()
         try:
-            async with asyncio.timeout(2):
+            async with asyncio.timeout(6):
                 while True:
                     event = await self.peer.reflected.receive()
-                    if event["type"] == "session.closed":
+                    if self.peer.terminal(event):
                         break
                     if event["type"] in {"session.input_transcript.delta", "session.output_transcript.delta"}:
                         await self.provider(event)

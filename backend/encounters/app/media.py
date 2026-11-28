@@ -135,10 +135,11 @@ class Call:
         try:
             async with asyncio.timeout(4):
                 await self.stack.aclose()
-            # A close handshake with a real socket alone cannot confirm a remote session's fate.
-            confirmed = (self.peer.confirmed if isinstance(self.peer, LivePeer) else
-                         self.provider_id.startswith("fixture-") and os.getenv("AVELIUS_VOICE_MODE") == "fixture")
+            confirmed = self.provider_id.startswith("fixture-") and os.getenv("AVELIUS_VOICE_MODE") == "fixture"
         finally:
+            # Local transport teardown may time out after a verified remote terminal event.
+            if isinstance(self.peer, LivePeer):
+                confirmed = self.peer.confirmed
             await asyncio.to_thread(attempts_v2.mark_closed, self.id, self.epoch, confirmed)
 
     async def attach(self, socket, binding):

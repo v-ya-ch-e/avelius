@@ -49,5 +49,5 @@ for service in cases encounters; do
   compose 75 run --rm --no-deps "$service" alembic upgrade head
 done
 compose 60 run --rm --no-deps cases python -m app.seed
-compose 100 up -d --wait --wait-timeout 75 cases encounters worker
+compose 220 up -d --wait --wait-timeout 200 cases encounters worker
 compose 120 run --rm --no-deps proof

@@ -12,7 +12,8 @@ from app.live_stream import LiveStream
 from app.media_protocol import MediaFault, Receipt
 
 
-def test_one_live_session_private_card_replay_and_remote_close(monkeypatch):
+@pytest.mark.parametrize("command_error", [False, True])
+def test_one_live_session_private_card_replay_and_remote_close(monkeypatch, command_error):
     async def scenario():
         requests, received = [], []
         close_event = asyncio.Event()
@@ -27,6 +28,8 @@ def test_one_live_session_private_card_replay_and_remote_close(monkeypatch):
             session = {**start["session"], "id": "live_test"}
             await ws.send(json.dumps({"type": "session.started", "session": session}))
             assert json.loads(await ws.recv())["type"] == "session.close"
+            if command_error:
+                await ws.send(json.dumps({"type": "error", "error": {"code": "invalid_request_error"}}))
             await ws.send(json.dumps({"type": "session.closed", "session": session}))
             close_event.set()
 
@@ -45,6 +48,17 @@ def test_one_live_session_private_card_replay_and_remote_close(monkeypatch):
         assert config["model"] == "gpt-live-1.1" and config["input"][0]["role"] == "user"
 
     asyncio.run(scenario())
+
+
+def test_reflected_terminal_must_identify_the_bound_session():
+    peer = live.LivePeer(None, None, None)
+    peer.session_id = "bound"
+    assert not peer.terminal({"type": "session.updated", "session": {"id": "bound"}})
+    for session in (None, {}, {"id": "other"}):
+        assert peer.terminal({"type": "session.closed", "session": session})
+        assert not peer.confirmed
+    assert peer.terminal({"type": "session.closed", "session": {"id": "bound"}})
+    assert peer.confirmed
 
 
 def test_timestamped_playout_correction_and_caption_isolation():
