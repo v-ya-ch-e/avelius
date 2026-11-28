@@ -146,6 +146,15 @@ def current(session, head, expected):
     return published(session, head.id, head.current_publication_id)
 
 
+def learner_identity(path):
+    # Read-time projection also conceals exams in publications saved before this change.
+    for index, step in enumerate(path.steps):
+        if step.mode == "exam":
+            path.steps[index] = step.model_copy(update=dict(
+                patient_name=v2.UNKNOWN_PATIENT, portrait_key="neutral", title="Final patient call", topic="Exam"))
+    return path
+
+
 def learner_path(session, row):
     path = v2.PublicPath.model_validate(row.snapshot["public"])
     if any(step.topic is None or step.clinical_area is None for step in path.steps):
@@ -155,7 +164,7 @@ def learner_path(session, row):
             source = authored[step.step_id]
             step.topic = step.topic or source.topic
             step.clinical_area = step.clinical_area or source.clinical_area
-    return path
+    return learner_identity(path)
 
 
 def bundle_from(snapshot, step_id):
@@ -220,7 +229,7 @@ def preview(path_id: UUID, draft_revision: Annotated[int, Query(ge=1)], claims: 
     require_path(claims, path_id)
     with transaction() as session:
         head = path_head(session, path_id, lock=True)
-        return compile_path(session, head, draft_revision, claims=claims).public
+        return learner_identity(compile_path(session, head, draft_revision, claims=claims).public)
 
 
 class AssignmentReview(Wire):

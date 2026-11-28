@@ -74,7 +74,10 @@ def project(attempt):
     for name in ("created_at", "started_at", "ended_at"):
         if fields[name]:
             fields[name] = fields[name].astimezone(UTC)
-    return v2.Attempt(**fields, patient_name=attempt.pin["brief"]["patient_name"],
+    brief = attempt.pin["brief"]
+    name = (v2.UNKNOWN_PATIENT if brief["mode"] == "exam" and
+            (attempt.phase != "ended" or incomplete_exam(attempt)) else brief["patient_name"])
+    return v2.Attempt(**fields, patient_name=name,
                       duration_ms=max(0, int(duration * 1000)))
 
 

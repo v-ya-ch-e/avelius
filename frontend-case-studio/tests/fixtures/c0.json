@@ -303,8 +303,8 @@
         "publication_id": "00000000-0000-0000-0000-00000000044c",
         "title": "Final patient call",
         "mode": "exam",
-        "patient_name": "Leyla Demir",
-        "portrait_key": "leyla-v1",
+        "patient_name": "Unknown patient",
+        "portrait_key": "neutral",
         "estimated_minutes": 4,
         "task": "Begin a conversation with the assigned patient."
       }

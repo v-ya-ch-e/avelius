@@ -169,6 +169,9 @@ class PracticeBrief(BriefIdentity):
     objectives: Annotated[list[Label], Field(max_length=16)]
 
 
+UNKNOWN_PATIENT = "Unknown patient"
+
+
 class ExamBrief(BriefIdentity):
     mode: Literal["exam"]
     task: Literal["Begin a conversation with the assigned patient."]

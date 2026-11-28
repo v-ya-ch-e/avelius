@@ -243,7 +243,7 @@ import SwiftUI
   }
   func publishedMatch(for preview: LearningStep) -> LearningStep? {
     let matches = path?.steps.filter {
-      $0.kind == preview.kind && $0.patientName == preview.patientName
+      $0.kind == preview.kind && (preview.isExam || $0.patientName == preview.patientName)
     }
     return matches?.count == 1 ? matches?.first : nil
   }

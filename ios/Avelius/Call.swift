@@ -13,6 +13,7 @@ struct CallView: View {
   @State private var sampleNoise = false
   private var micMuted: Bool { encounter.isPreview ? sampleMuted : voice.muted }
   private var showCaptions: Bool { encounter.isPreview ? sampleCaptions : captions }
+  @State private var checkedGoals = Set<Int>()
   @State private var details = false
   @State private var ending = false
   @State private var width: CGFloat = 0
@@ -30,7 +31,7 @@ struct CallView: View {
       }
       ScrollView {
         VStack(spacing: 12) {
-          Text(encounter.step.patientName).font(.largeTitle.bold()).multilineTextAlignment(.center)
+          Text(encounter.step.callName).font(.largeTitle.bold()).multilineTextAlignment(.center)
             .padding(.top, 18)
           if !encounter.isPreview {
             Text("Simulated patient").foregroundStyle(Theme.secondary)
@@ -49,7 +50,7 @@ struct CallView: View {
               .foregroundStyle(Theme.muted)
             if showCaptions {
               caption(
-                line.speaker == "patient" ? encounter.step.patientName : "Sample learner", line.text
+                line.speaker == "patient" ? encounter.step.callName : "Sample learner", line.text
               )
             }
             HStack(spacing: 12) {
@@ -110,7 +111,7 @@ struct CallView: View {
                 }
               }
               if captions, let turn = voice.captions.last, !turn.text.isEmpty {
-                caption(turn.speaker == "patient" ? encounter.step.patientName : "You", turn.text)
+                caption(turn.speaker == "patient" ? encounter.step.callName : "You", turn.text)
               }
               Problem(text: voice.message)
             }
@@ -206,16 +207,19 @@ struct CallView: View {
           VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 10) {
               HStack(spacing: 12) {
-                Portrait(step: encounter.step, size: 54)
+                Portrait(step: encounter.step, size: 54, concealIdentity: encounter.step.isExam)
                 VStack(alignment: .leading) {
-                  Text(encounter.step.patientName).font(.headline)
+                  Text(encounter.step.callName).font(.headline)
                   Text(encounter.step.patientSubtitle).font(
                     .caption)
                 }
               }
-              Text(encounter.step.title).font(.headline)
-              Text(encounter.step.brief).font(.subheadline).foregroundStyle(Theme.secondary)
+              Text(encounter.step.isExam ? "Your agenda" : encounter.step.title).font(.headline)
+              Text(encounter.step.callBrief).font(.subheadline).foregroundStyle(Theme.secondary)
             }.panel()
+            if !encounter.step.isExam && !encounter.step.objectives.isEmpty {
+              practiceChecklist
+            }
             Text("Call settings").font(.headline)
             VStack(alignment: .leading, spacing: 12) {
               Toggle(isOn: encounter.isPreview ? $sampleNoise : $noise) {
@@ -234,6 +238,36 @@ struct CallView: View {
           EmptyView()
         }
       }
+  }
+  private var practiceChecklist: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      HStack {
+        Text("Practice tasks").font(.headline)
+        Spacer()
+        Text("\(checkedGoals.count) of \(encounter.step.objectives.count)")
+          .font(.subheadline.monospacedDigit()).foregroundStyle(Theme.secondary)
+      }
+      Text("Check off each task as you go.")
+        .font(.subheadline).foregroundStyle(Theme.secondary)
+      VStack(spacing: 0) {
+        ForEach(Array(encounter.step.objectives.enumerated()), id: \.offset) { index, goal in
+          if index > 0 { Divider() }
+          Button {
+            if checkedGoals.contains(index) { checkedGoals.remove(index) }
+            else { checkedGoals.insert(index) }
+          } label: {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+              Image(systemName: checkedGoals.contains(index) ? "checkmark.circle.fill" : "circle")
+                .foregroundStyle(checkedGoals.contains(index) ? Theme.mint : Theme.muted)
+                .accessibilityHidden(true)
+              Text(goal).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+            }.padding(.vertical, 8).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+              .contentShape(Rectangle())
+          }.buttonStyle(.plain)
+            .accessibilityValue(checkedGoals.contains(index) ? "Checked" : "Unchecked")
+        }
+      }
+    }.panel()
   }
   private func caption(_ speaker: String, _ words: String) -> some View {
     VStack(alignment: .leading, spacing: 8) {

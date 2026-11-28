@@ -32,8 +32,14 @@ struct LearningStep: Codable, Identifiable, Equatable {
   var status: String
   let ageYears: Int?
   let estimatedMinutes: Int
+  var callName: String { isExam ? "Unknown patient" : patientName }
+  var callTitle: String { isExam ? "Final patient call" : title }
+  var callBrief: String {
+    isExam ? "Introduce yourself and let the patient tell you what brought them here." : brief
+  }
   var patientSubtitle: String {
-    ageYears.map { String($0) + " years old · Simulated patient" } ?? "Simulated patient"
+    if isExam { return "Simulated patient" }
+    return ageYears.map { String($0) + " years old · Simulated patient" } ?? "Simulated patient"
   }
   let objectives: [String]
   var canStart: Bool

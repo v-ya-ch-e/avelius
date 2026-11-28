@@ -25,7 +25,10 @@ def test_publication_and_private_assignment(authored_path, service):
     preview = client.get(base + "/preview", params={"draft_revision": 1})
     assert preview.status_code == 200 and preview.json()["publication_id"] is None
     assert "EXAM_PRIVATE" not in preview.text and "ACTOR_PRIVATE" not in preview.text
-    assert "objectives" not in preview.json()["steps"][-1]
+    preview_exam = preview.json()["steps"][-1]
+    assert "objectives" not in preview_exam
+    assert preview_exam["patient_name"] == "Unknown patient" and preview_exam["portrait_key"] == "neutral"
+    assert preview_exam["title"] == "Final patient call" and preview_exam["topic"] == "Exam"
     with ThreadPoolExecutor(2) as pool:
         both = list(pool.map(lambda _: client.post(base + "/publications", json={"draft_revision": 1}), range(2)))
     assert sorted(r.status_code for r in both) == [200, 201]
@@ -42,6 +45,7 @@ def test_publication_and_private_assignment(authored_path, service):
         result = learner.get(url, params={"publication_id": pub})
         assert result.json() == row and result.headers["cache-control"] == "no-store"
         assert "EXAM_PRIVATE" not in result.text and "ACTOR_PRIVATE" not in result.text
+    assert path["steps"][-1] == {**preview_exam, "publication_id": pub}
     mara, leyla, exam = [row["step_id"] for row in path["steps"]]
     internal = f"/internal/v2/paths/{key}/steps/{mara}/resolve"
     assert learner.post(internal, json=dict(expected_publication_id=pub)).status_code == 401
@@ -52,6 +56,9 @@ def test_publication_and_private_assignment(authored_path, service):
     editor_review = base + f"/steps/{mara}/assignment"
     assert client.get(editor_review, params={"draft_revision": 1}).json()["actor"] == pin.actor.model_dump(mode="json")
     assert learner.get(editor_review, params={"draft_revision": 1}).status_code == 403
+    exam_pin = client.post(f"/internal/v2/paths/{key}/steps/{exam}/resolve", headers=service,
+                          json=dict(expected_publication_id=pub)).json()
+    assert exam_pin["actor"]["name"] == exam_pin["brief"]["patient_name"] != "Unknown patient"
     exam_meta = f"/internal/v2/paths/{key}/publications/{pub}/steps/{exam}/objectives"
     assert "EXAM_PRIVATE" in client.get(exam_meta, headers=service).text
     # Reassign the same medication case to a different character and raise difficulty.

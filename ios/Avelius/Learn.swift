@@ -222,15 +222,15 @@ struct CaseBriefSheet: View {
       VStack(alignment: .leading, spacing: 20) {
         VStack(alignment: .leading, spacing: 14) {
           HStack(spacing: 14) {
-            Portrait(step: step, size: 72)
+            Portrait(step: step, size: 72, concealIdentity: step.isExam)
             VStack(alignment: .leading, spacing: 5) {
-              Text(step.patientName).font(.title3.bold())
+              Text(step.callName).font(.title3.bold())
               Text(step.patientSubtitle).font(.subheadline).foregroundStyle(Theme.secondary)
             }
           }
-          Text(step.title).padding(.top, 8).font(.title2.bold()).fixedSize(
+          Text(step.callTitle).padding(.top, 8).font(.title2.bold()).fixedSize(
             horizontal: false, vertical: true)
-          Text(step.brief).foregroundStyle(Theme.secondary)
+          Text(step.callBrief).foregroundStyle(Theme.secondary)
           Label("\(step.estimatedMinutes) min", systemImage: "clock")
             .font(.caption.weight(.semibold)).padding(.vertical, 5).padding(.horizontal, 9)
             .background(Theme.surface, in: RoundedRectangle(cornerRadius: 8))
@@ -263,7 +263,7 @@ private struct BriefGoals: View {
       Text("Practice goals").font(.headline)
       ForEach(Array(goals.enumerated()), id: \.offset) { _, goal in
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-          Image(systemName: "checkmark.circle").foregroundStyle(Theme.mint).accessibilityHidden(
+          Image(systemName: "circle").foregroundStyle(Theme.muted).accessibilityHidden(
             true)
           Text(goal).fixedSize(horizontal: false, vertical: true)
         }
@@ -285,9 +285,9 @@ private struct PathRow: View {
               ? "Exam" : completed ? "Completed" : step.status == "current" ? "Up next" : "Upcoming"
           ).font(.subheadline.weight(.semibold)).foregroundStyle(
             highlighted ? Theme.mint : Theme.muted)
-          Text(step.title).font(.headline).fixedSize(
+          Text(step.callTitle).font(.headline).fixedSize(
             horizontal: false, vertical: true)
-          Text(step.patientName + " · " + String(step.estimatedMinutes) + " min").font(.subheadline)
+          Text(step.callName + " · " + String(step.estimatedMinutes) + " min").font(.subheadline)
             .foregroundStyle(Theme.secondary)
         }.frame(maxWidth: .infinity, alignment: .leading)
         if !left { avatar }
@@ -313,7 +313,7 @@ private struct PathRow: View {
       .accessibilityHint(step.canStart ? "" : "Pass the preceding cases to unlock.")
   }
   var avatar: some View {
-    Portrait(step: step, size: 80).padding(4).background(Theme.bg, in: Circle()).overlay(
+    Portrait(step: step, size: 80, concealIdentity: step.isExam).padding(4).background(Theme.bg, in: Circle()).overlay(
       Circle().stroke(
         completed ? Theme.mint.opacity(0.53) : highlighted ? Theme.mint : Theme.border,
         lineWidth: step.status == "current" ? 3 : 1.5)
@@ -336,19 +336,19 @@ struct BriefView: View {
         VStack(alignment: .leading, spacing: 24) {
           Text("Before the call").font(.largeTitle.bold())
           VStack(alignment: .leading, spacing: 16) {
-            Label(step.topic, systemImage: "graduationcap").font(
+            Label(step.isExam ? "Exam" : step.topic, systemImage: "graduationcap").font(
               .caption.weight(.semibold)
             ).foregroundStyle(Theme.secondary)
-            Text(step.title).font(.title2.weight(.semibold))
+            Text(step.callTitle).font(.title2.weight(.semibold))
             HStack {
-              Portrait(step: step, size: 56)
+              Portrait(step: step, size: 56, concealIdentity: step.isExam)
               VStack(alignment: .leading, spacing: 4) {
-                Text(step.patientName).font(.headline)
+                Text(step.callName).font(.headline)
                 Text(step.patientSubtitle).font(.caption)
                   .foregroundStyle(Theme.secondary)
               }
             }
-            Text(step.brief).foregroundStyle(Theme.secondary)
+            Text(step.callBrief).foregroundStyle(Theme.secondary)
             Label("About " + String(step.estimatedMinutes) + " min", systemImage: "clock").font(
               .subheadline
             ).foregroundStyle(Theme.muted)
@@ -357,7 +357,7 @@ struct BriefView: View {
             Text("Your objectives").font(.title2.bold())
             ForEach(Array(step.objectives.enumerated()), id: \.offset) { _, label in
               HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Image(systemName: "checkmark.circle").foregroundStyle(Theme.mint)
+                Image(systemName: "circle").foregroundStyle(Theme.muted)
                 Text(label).foregroundStyle(Theme.secondary)
               }
             }

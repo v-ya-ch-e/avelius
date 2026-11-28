@@ -87,8 +87,8 @@ test("Mara · publish, connect, republish and inspect original evidence",async({
     check(view.publication_id===null && view.steps[0].step_id===mara.id,"saved_preview");
     const preview=studio.getByRole("dialog",{name:"Learner preview"});
     await preview.getByText("Your objectives",{exact:true}).waitFor();
-    await preview.getByRole("button",{name:new RegExp(exam.title)}).click();
-    await preview.getByText("Begin a conversation with the assigned patient.",{exact:true}).waitFor();
+    await preview.getByRole("button",{name:/Unknown patient/}).click();
+    await preview.getByText("Introduce yourself and let the patient tell you what brought them here.",{exact:true}).waitFor();
     check(!await preview.getByText("Your objectives",{exact:true}).count(),"preview_criteria");
     await preview.getByRole("button",{name:"Done"}).click();
     await studio.getByRole("button",{name:"Publish path",exact:true}).click();

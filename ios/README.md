@@ -8,6 +8,8 @@ On first launch, Learn shows five fictional cases with zero completions. A signe
 
 While these screens are visible, the app checks for a published path, backs off to eight seconds after repeated failures, and refreshes immediately on foreground entry. A signed-in learner whose path has no publication sees a waiting screen that updates automatically when the educator publishes. Credential and network errors appear in Learn. A matching open sample brief switches to its published version and asks for confirmation. An open sample call or result stays in preview until the learner returns to Learn.
 
+During practice, open the info button to check off published tasks. Checks stay with the current call and the reviewer scores the transcript separately. Exams start with an unknown patient, a neutral avatar and an invitation to discover their concerns in conversation.
+
 Live calls use a one-use admission and a WebSocket to the API origin. The native audio engine streams echo-cancelled 24 kHz mono PCM continuously and meters patient playback. Mute substitutes silence for every capture frame. A sustained speech onset can interrupt queued patient audio once per utterance. The relay receives a playout or cutoff receipt for each heard or interrupted turn. The API owns the provider session and review. See the [wire contract and rehearsal](../docs/frontend-backend-handoff.md).
 
 For simulator builds use `xcodebuild -project Avelius.xcodeproj -scheme Avelius -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build`.

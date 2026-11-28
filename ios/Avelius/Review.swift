@@ -96,6 +96,8 @@ struct ReviewView: View {
     }
     error = ""
   }
+  private var patientName: String { attempt?.patientName ?? encounter.step.callName }
+
   private func durationText(_ ms: Int) -> String {
     let seconds = max(0, ms / 1000)
     return seconds >= 60 ? "\(seconds / 60) min \(seconds % 60) sec" : "\(seconds) sec"
@@ -113,7 +115,7 @@ struct ReviewView: View {
             HStack(spacing: 12) {
               Portrait(step: encounter.step, size: 50)
               VStack(alignment: .leading, spacing: 2) {
-                Text(attempt?.patientName ?? encounter.step.patientName).font(.headline)
+                Text(patientName).font(.headline)
                 Text(
                   (attempt.map { durationText($0.durationMs) + " · " } ?? "") + encounter.heading
                     + (encounter.isPreview ? " · Example" : "")
@@ -316,7 +318,7 @@ struct ReviewView: View {
           Image(systemName: "chevron.right")
         }.foregroundStyle(Theme.secondary)
       } else if !encounter.step.isExam {
-        Text(encounter.step.patientName + " · " + encounter.heading).font(
+        Text(patientName + " · " + encounter.heading).font(
           .subheadline.weight(.semibold)
         ).foregroundStyle(Theme.secondary)
       }
@@ -505,7 +507,7 @@ struct ReviewView: View {
             if let turn = transcript?.turns.first(where: { $0.id == m.excerpt.turnId }) {
               Text(
                 turn.speaker == "patient"
-                  ? encounter.step.patientName : encounter.isPreview ? "Sample learner" : "You"
+                  ? patientName : encounter.isPreview ? "Sample learner" : "You"
               ).font(
                 .caption.bold()
               ).foregroundStyle(Theme.mint)
@@ -563,7 +565,7 @@ struct ReviewView: View {
     let patient = turn.speaker == "patient"
     return VStack(alignment: .leading, spacing: 5) {
       HStack(alignment: .firstTextBaseline, spacing: 6) {
-        Text(patient ? encounter.step.patientName : encounter.isPreview ? "Sample learner" : "You")
+        Text(patient ? patientName : encounter.isPreview ? "Sample learner" : "You")
           .font(.caption.weight(.semibold))
           .foregroundStyle(patient ? Theme.mint : Theme.secondary)
         Spacer()
