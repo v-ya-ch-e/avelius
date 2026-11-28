@@ -274,18 +274,18 @@ private final class HTTPContract: URLProtocol {
     let output = PatientOutput()
     let heard = expectation(description: "Audible speech reaches orb")
     meter.report = { db, t in
-      // A peak of 0.5 on the right only, during half of the 40 ms window, has RMS 0.25.
+      // A peak of 0.5 on the right only, during half of the 20 ms window, has RMS 0.25.
       XCTAssertEqual(db, 20 * log10(Float(0.25)), accuracy: 0.03)
       Task { @MainActor in
         output.receive(db, at: t)
         heard.fulfill()
       }
     }
-    for slice in 0..<4 {
+    for slice in 0..<2 {
       let samples = try XCTUnwrap(buffer.floatChannelData)
       for i in 0..<480 {
         samples[0][i] = 0
-        samples[1][i] = slice < 2 ? 0.5 : 0
+        samples[1][i] = slice == 0 ? 0.5 : 0
       }
       meter.didReceive(buffer)
     }
@@ -313,7 +313,7 @@ private final class HTTPContract: URLProtocol {
     let observer = speech.output.$level.filter { $0 > 0.55 }.prefix(1).sink { _ in audible.fulfill()
     }
     defer { observer.cancel() }
-    speech.play("Usually I take it in the morning.")
+    speech.play(OfflinePreview.cases[2].turns[0])
     await fulfillment(of: [audible], timeout: 10)
     XCTAssertTrue(speech.issue.isEmpty, speech.issue)
     speech.stop()
@@ -321,6 +321,41 @@ private final class HTTPContract: URLProtocol {
     XCTAssertEqual(speech.output.level, 0)
     try await Task.sleep(for: .milliseconds(200))
     XCTAssertEqual(speech.output.level, 0, "Queued meter readings must not restart the stopped orb")
+  }
+
+  func testEverySpokenPreviewTurnHasAudibleSamples() throws {
+    for turn in OfflinePreview.cases.flatMap(\.turns).filter({ $0.speaker == "patient" }) {
+      let url = try XCTUnwrap(
+        Bundle.main.url(forResource: turn.id, withExtension: "m4a", subdirectory: "SampleAudio"))
+      let envelope = try SampleEnvelope(url: url)
+      XCTAssertGreaterThan(envelope.decibels.max() ?? -80, -30, turn.id)
+      XCTAssertLessThan(envelope.decibels.min() ?? 0, -48, turn.id)
+      XCTAssertEqual(envelope.level(at: 999), -80)
+    }
+  }
+
+  func testAudiblePatientExpandsRenderedOrbAndStopRestoresSize() async {
+    let speech = SampleSpeech()
+    defer { speech.stop() }
+    await attach(PatientOrb(output: speech.output, interrupted: false), "Patient orb after cutoff")
+    { window in
+      // This patch is outside the resting 84-point radius and inside a speaking orb.
+      let patch = CGRect(x: window.bounds.midX + 87, y: window.bounds.midY, width: 4, height: 4)
+      let rest = self.brightPixels(window, in: patch, above: 85)
+      XCTAssertTrue(rest.isEmpty)
+      let audible = self.expectation(description: "Actual sample reaches speech level")
+      let observer = speech.output.$level.filter { $0 > 0.65 }.prefix(1).sink { _ in
+        audible.fulfill()
+      }
+      defer { observer.cancel() }
+      speech.play(OfflinePreview.cases[2].turns[0])
+      await self.fulfillment(of: [audible], timeout: 5)
+      try? await Task.sleep(for: .milliseconds(34))
+      XCTAssertGreaterThan(self.brightPixels(window, in: patch, above: 85).count, 8)
+      speech.stop()
+      try? await Task.sleep(for: .milliseconds(80))
+      XCTAssertEqual(self.brightPixels(window, in: patch, above: 85), rest)
+    }
   }
 
   func testCaseBriefSheetAtStandardAndAccessibleTextSizes() async {
@@ -377,6 +412,23 @@ private final class HTTPContract: URLProtocol {
     }
   }
 
+  private func brightPixels(_ window: UIWindow, in rect: CGRect, above threshold: UInt8) -> Set<Int>
+  {
+    guard let data = pixels(window, in: rect), let image = UIImage(data: data)?.cgImage else {
+      XCTFail("Missing rendered image")
+      return []
+    }
+    let count = image.width * image.height
+    var samples = [UInt8](repeating: 0, count: count)
+    samples.withUnsafeMutableBytes { bytes in
+      let ctx = CGContext(
+        data: bytes.baseAddress, width: image.width, height: image.height,
+        bitsPerComponent: 8, bytesPerRow: image.width, space: CGColorSpaceCreateDeviceGray(),
+        bitmapInfo: CGImageAlphaInfo.none.rawValue)!
+      ctx.draw(image, in: CGRect(origin: .zero, size: rect.size))
+    }
+    return Set(samples.indices.filter { samples[$0] >= threshold })
+  }
   private func pixels(_ window: UIWindow, in rect: CGRect) -> Data? {
     let format = UIGraphicsImageRendererFormat()
     format.scale = 1

@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		AC51C001A000000000000001 /* SampleAudio in Resources */ = {isa = PBXBuildFile; fileRef = AC51C001A000000000000002 /* SampleAudio */; };
 		09D337D3E06E134BF2EF5B7E /* assets in Resources */ = {isa = PBXBuildFile; fileRef = 0A7985A720AE36EA3BB19E08 /* assets */; };
 		0C1AFAABC4E63C9223CC416B /* ElevenLabs in Frameworks */ = {isa = PBXBuildFile; productRef = D748380E7BE1787D93C77EA9 /* ElevenLabs */; };
 		1E82A55CA6D7C457C3F7AE9A /* LiveClientTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2FE9E6A22F9D9ECFF7E7F771 /* LiveClientTests.swift */; };
@@ -38,6 +39,7 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		AC51C001A000000000000002 /* SampleAudio */ = {isa = PBXFileReference; lastKnownFileType = folder; path = SampleAudio; sourceTree = "<group>"; };
 		0A7985A720AE36EA3BB19E08 /* assets */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder; name = assets; path = ../design/assets; sourceTree = "<group>"; };
 		2FE9E6A22F9D9ECFF7E7F771 /* LiveClientTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LiveClientTests.swift; sourceTree = "<group>"; };
 		3A848CA2C4C0E677A690393B /* Assets.xcassets */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
@@ -105,6 +107,7 @@
 				89476A73E223AD5A0BAE72CC /* Models.swift */,
 				16ACBEB498774D799F099376 /* PatientSpeech.swift */,
 				E9715941880344BB8DC1F581 /* OfflinePreview.swift */,
+				AC51C001A000000000000002 /* SampleAudio */,
 				6195505A1EB9F72483A7FDA6 /* Session.swift */,
 				4AD0FB06A77F8DFA9D6C19E1 /* Learn.swift */,
 				9EB87320504A8EE2FB81545B /* Call.swift */,
@@ -226,6 +229,7 @@
 			files = (
 				589C44671BC34CB37E2D8C34 /* Assets.xcassets in Resources */,
 				09D337D3E06E134BF2EF5B7E /* assets in Resources */,
+				AC51C001A000000000000001 /* SampleAudio in Resources */,
 				A8E31D64B1F78D5823193B50 /* tokens.json in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

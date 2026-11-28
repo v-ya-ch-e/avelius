@@ -41,7 +41,7 @@ final class PatientAudioMeter: ConversationAudioObserver, @unchecked Sendable {
     }
     samples += count * channels
     frames += count
-    guard Double(frames) >= buffer.format.sampleRate / 30 else { return }
+    guard Double(frames) >= buffer.format.sampleRate / 60 else { return }
     let decibels = 10 * log10(max(squares / Float(samples), 0.00000001))
     report?(decibels, ProcessInfo.processInfo.systemUptime)
     frames = 0
@@ -52,6 +52,7 @@ final class PatientAudioMeter: ConversationAudioObserver, @unchecked Sendable {
 
 @MainActor final class PatientOutput: ObservableObject {
   @Published private(set) var level: CGFloat = 0
+  @Published private(set) var gradientTravel: Double = 0
   private var lastSample: TimeInterval = 0
   private var envelopeTime: TimeInterval = 0
   private var watchdog: Task<Void, Never>?
@@ -59,15 +60,15 @@ final class PatientAudioMeter: ConversationAudioObserver, @unchecked Sendable {
   func receive(_ decibels: Float, at time: TimeInterval = ProcessInfo.processInfo.systemUptime) {
     guard time > lastSample, decibels.isFinite else { return }
     lastSample = time
-    let normalized = min(1, max(0, Double(decibels + 55) / 38))
-    advance(toward: pow(normalized, 0.82), at: time)
+    let normalized = min(1, max(0, Double(decibels + 54) / 45))
+    advance(toward: pow(normalized, 0.91), at: time)
     guard level > 0, watchdog == nil else { return }
     watchdog = Task { [weak self] in
       while !Task.isCancelled {
-        do { try await Task.sleep(for: .milliseconds(33)) } catch { return }
+        do { try await Task.sleep(for: .milliseconds(17)) } catch { return }
         guard let self else { return }
         let now = ProcessInfo.processInfo.systemUptime
-        if now - self.lastSample > 0.065 { self.advance(toward: 0, at: now) }
+        if now - self.lastSample > 0.043 { self.advance(toward: 0, at: now) }
         if self.level == 0 {
           self.watchdog = nil
           return
@@ -79,9 +80,14 @@ final class PatientAudioMeter: ConversationAudioObserver, @unchecked Sendable {
   private func advance(toward target: Double, at time: TimeInterval) {
     let elapsed = envelopeTime == 0 ? 0.05 : min(0.1, max(0, time - envelopeTime))
     envelopeTime = max(time, envelopeTime)
-    let response = target > level ? 0.044 : 0.17
+    let response = target > level ? 0.018 : 0.085
     let next = level + (target - level) * (1 - exp(-elapsed / response))
     let value = next > 0.008 ? next : 0
+    // Accumulate travel so speed changes continuously across syllables.
+    if level + value > 0 {
+      gradientTravel = (gradientTravel + elapsed * (level + value) * 2.7)
+        .truncatingRemainder(dividingBy: 2 * .pi)
+    }
     if value != level { level = value }
   }
 
@@ -94,26 +100,38 @@ final class PatientAudioMeter: ConversationAudioObserver, @unchecked Sendable {
   }
 }
 
-/// The speech writer delivers successive PCM buffers, followed by a zero-length buffer.
-private final class RenderedLine: @unchecked Sendable {
-  private let url = FileManager.default.temporaryDirectory.appendingPathComponent(
-    UUID().uuidString + ".caf")
-  private var file: AVAudioFile?
-  func append(_ buffer: AVAudioBuffer) throws -> Data? {
-    guard let pcm = buffer as? AVAudioPCMBuffer else { throw CocoaError(.fileReadCorruptFile) }
-    if pcm.frameLength == 0 {
-      file = nil
-      return try Data(contentsOf: url)
+/// Short RMS windows indexed by the sample player's playhead. Decoding once
+/// keeps codec buffering and the audio player's meter ballistics out of the animation.
+struct SampleEnvelope {
+  let decibels: [Float]
+  private let windowsPerSecond: Double
+
+  init(url: URL) throws {
+    let file = try AVAudioFile(forReading: url, commonFormat: .pcmFormatFloat32, interleaved: false)
+    let frames = AVAudioFrameCount(max(1, (file.processingFormat.sampleRate / 60).rounded()))
+    guard let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: frames)
+    else { throw CocoaError(.fileReadCorruptFile) }
+    windowsPerSecond = file.processingFormat.sampleRate / Double(frames)
+    var windows = [Float]()
+    while file.framePosition < file.length {
+      try file.read(into: buffer, frameCount: frames)
+      guard let data = buffer.floatChannelData, buffer.frameLength > 0 else { break }
+      var power: Float = 0
+      for channel in 0..<Int(buffer.format.channelCount) {
+        var value: Float = 0
+        vDSP_measqv(data[channel], 1, &value, vDSP_Length(buffer.frameLength))
+        power += value
+      }
+      windows.append(10 * log10(max(0.00000001, power / Float(buffer.format.channelCount))))
     }
-    if file == nil {
-      file = try AVAudioFile(
-        forWriting: url, settings: pcm.format.settings, commonFormat: pcm.format.commonFormat,
-        interleaved: pcm.format.isInterleaved)
-    }
-    try file?.write(from: pcm)
-    return nil
+    guard !windows.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
+    decibels = windows
   }
-  deinit { try? FileManager.default.removeItem(at: url) }
+
+  func level(at seconds: TimeInterval) -> Float {
+    let index = Int(floor(seconds * windowsPerSecond))
+    return decibels.indices.contains(index) ? decibels[index] : -80
+  }
 }
 
 /// AVAudioPlayer can activate the audio session inside play(). Confine the whole
@@ -126,19 +144,19 @@ private final class PreviewPlayback: @unchecked Sendable {
   private var timer: DispatchSourceTimer?
 
   func start(
-    _ data: Data, meter: @escaping @Sendable (Float, TimeInterval) -> Void,
+    _ url: URL, meter: @escaping @Sendable (Float, TimeInterval) -> Void,
     completed: @escaping @Sendable (Bool) -> Void
   ) {
     Self.queue.async { [self] in
       Self.owner?.clear()
       do {
+        let envelope = try SampleEnvelope(url: url)
         let session = AVAudioSession.sharedInstance()
         try session.setCategory(.playback, mode: .spokenAudio)
         try session.setActive(true)
         Self.owner = self
-        let player = try AVAudioPlayer(data: data)
+        let player = try AVAudioPlayer(contentsOf: url)
         self.player = player
-        player.isMeteringEnabled = true
         guard player.play() else {
           self.clear()
           completed(false)
@@ -153,10 +171,9 @@ private final class PreviewPlayback: @unchecked Sendable {
             completed(true)
             return
           }
-          player.updateMeters()
-          meter(player.averagePower(forChannel: 0), ProcessInfo.processInfo.systemUptime)
+          meter(envelope.level(at: player.currentTime), ProcessInfo.processInfo.systemUptime)
         }
-        timer.schedule(deadline: .now(), repeating: .milliseconds(33))
+        timer.schedule(deadline: .now(), repeating: .milliseconds(17))
         timer.resume()
       } catch {
         self.clear()
@@ -185,37 +202,28 @@ private final class PreviewPlayback: @unchecked Sendable {
   @Published private(set) var active = false
   @Published private(set) var issue = ""
   private let playback = PreviewPlayback()
-  private var synth: AVSpeechSynthesizer?
   private var generation = UUID()
 
-  func play(_ text: String) {
+  func play(_ turn: SpokenTurn) {
     stop()
+    guard turn.speaker == "patient", turn.delivery == "sample",
+      let url = Bundle.main.url(
+        forResource: turn.id, withExtension: "m4a", subdirectory: "SampleAudio")
+    else {
+      finish(false)
+      return
+    }
     active = true
     let request = generation
-    let writer = AVSpeechSynthesizer()
-    synth = writer
-    let line = RenderedLine()
-    let utterance = AVSpeechUtterance(string: text)
-    utterance.voice = AVSpeechSynthesisVoice(language: "en-US")
-    writer.write(utterance) { [weak self] buffer in
-      do {
-        guard let data = try line.append(buffer) else { return }
-        Task { @MainActor in
-          guard let self, self.generation == request else { return }
-          self.playback.start(data) { [weak self] level, time in
-            Task { @MainActor in
-              guard let self, self.generation == request else { return }
-              self.output.receive(level, at: time)
-            }
-          } completed: { [weak self] success in
-            Task { @MainActor in
-              guard let self, self.generation == request else { return }
-              self.finish(success)
-            }
-          }
-        }
-      } catch {
-        Task { @MainActor in if self?.generation == request { self?.finish(false) } }
+    playback.start(url) { [weak self] level, time in
+      Task { @MainActor in
+        guard let self, self.generation == request else { return }
+        self.output.receive(level, at: time)
+      }
+    } completed: { [weak self] success in
+      Task { @MainActor in
+        guard let self, self.generation == request else { return }
+        self.finish(success)
       }
     }
   }
@@ -226,8 +234,6 @@ private final class PreviewPlayback: @unchecked Sendable {
   func stop() {
     generation = UUID()
     playback.stop()
-    synth?.stopSpeaking(at: .immediate)
-    synth = nil
     active = false
     issue = ""
     output.reset()

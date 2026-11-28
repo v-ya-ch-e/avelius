@@ -35,7 +35,7 @@ struct CallView: View {
             .foregroundStyle(Theme.secondary)
           PatientOrb(
             output: encounter.isPreview ? sampleSpeech.output : voice.output,
-            interrupted: voice.interrupted
+            interrupted: !encounter.isPreview && voice.interrupted
           )
           .padding(.top, 32).padding(.bottom, 38)
           if encounter.isPreview, let scenario = OfflinePreview.scenario(for: encounter.step) {
@@ -61,7 +61,7 @@ struct CallView: View {
                   if sampleSpeech.active {
                     sampleSpeech.stop()
                   } else {
-                    sampleSpeech.play(line.text)
+                    sampleSpeech.play(line)
                   }
                 }
               }
@@ -246,28 +246,31 @@ struct PatientOrb: View {
     let level = interrupted ? 0 : output.level
     let still = reduceMotion || interrupted || phase != .active
     ZStack {
-      Circle().fill(Theme.mint.opacity(0.32 * level)).blur(radius: 18)
+      Circle().fill(Theme.mint.opacity(0.42 * level)).blur(radius: 25)
         .scaleEffect(reduceMotion ? 1 : 1.06 + 0.25 * level)
-      PatientOrbGradient(still: still)
-        .overlay(Circle().stroke(.white.opacity(0.12 + 0.22 * level), lineWidth: 1))
-        .brightness(0.07 * level)
-        .scaleEffect(reduceMotion ? 1 : 1 + 0.22 * level)
+      PatientOrbGradient(still: still, level: level, travel: output.gradientTravel)
+        .saturation(0.86 + 0.75 * level)
+        .contrast(0.94 + 0.31 * level)
+        .brightness(0.09 * level)
+        .scaleEffect(reduceMotion ? 1 : 1 + 0.28 * level)
     }.frame(width: 168, height: 168).opacity(interrupted ? 0.55 : 1)
-      .animation(reduceMotion || interrupted ? nil : .linear(duration: 0.04), value: level)
+      .animation(reduceMotion || interrupted ? nil : .linear(duration: 0.016), value: level)
       .accessibilityHidden(true)
   }
 }
 
 struct PatientOrbGradient: View {
   let still: Bool
+  var level: Double = 0
+  var travel: Double = 0
   var body: some View {
-    TimelineView(.animation(minimumInterval: 1.0 / 30, paused: still)) { tick in
+    TimelineView(.animation(minimumInterval: 1.0 / 60, paused: still)) { tick in
       let angle =
         still
         ? 0
         : 2 * Double.pi
           * tick.date.timeIntervalSinceReferenceDate
-          .truncatingRemainder(dividingBy: 12) / 12
+          .truncatingRemainder(dividingBy: 12) / 12 + travel
       ZStack {
         Artwork(name: "orb").rotationEffect(.degrees(14 * sin(angle)))
         Canvas { context, size in
@@ -281,13 +284,14 @@ struct PatientOrbGradient: View {
                 startRadius: 0, endRadius: size.width * radius))
           }
           bloom(
-            Color(red: 0.79, green: 0.96, blue: 0.55).opacity(0.85),
+            Color(red: 0.79 + 0.17 * level, green: 0.96, blue: 0.55 - 0.19 * level).opacity(0.85),
             x: 0.40 + 0.32 * cos(angle), y: 0.34 + 0.22 * sin(angle), radius: 0.58)
           bloom(
             Color(red: 0.49, green: 0.96, blue: 1.0).opacity(0.74),
             x: 0.56 - 0.30 * sin(angle), y: 0.44 + 0.29 * cos(angle), radius: 0.51)
           bloom(
-            Color(red: 0.04, green: 0.35, blue: 0.68).opacity(0.72),
+            Color(red: 0.04 + 0.12 * level, green: 0.35 - 0.19 * level, blue: 0.68 + 0.25 * level)
+              .opacity(0.72 + 0.23 * level),
             x: 0.53 - 0.33 * cos(angle), y: 0.76 - 0.17 * sin(angle), radius: 0.57)
         }
       }.clipShape(Circle())
