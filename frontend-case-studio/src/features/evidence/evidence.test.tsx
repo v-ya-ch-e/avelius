@@ -102,6 +102,18 @@ describe("publication evidence",()=>{
     expect(api.retryReview).toHaveBeenCalledWith(scope,completed.attempt.id,expect.anything());
     expect(await screen.findByRole("link",{name:"“"+transcript.turns[0].text+"”"})).toBeVisible();
   });
+  it("removes the displayed pin, quote and obsolete row on a scope loss during inspection",async()=>{
+    const api=mockApi();
+    render(<Harness api={api} open/>);
+    await screen.findByRole("link");
+    api.detail.mockRejectedValue(new StudioError(404));
+    api.attempts.mockResolvedValue({items:[],next_cursor:null});
+    fireEvent.focus(window);
+    await screen.findByText("No recorded attempts for this step in this publication.");
+    expect(screen.queryByText("Case ID")).toBeNull();
+    expect(screen.queryByText(transcript.turns[0].text)).toBeNull();
+    expect(screen.queryByRole("link")).toBeNull();
+  });
   it("detects a correction on tab focus without activating the refresh control",async()=>{
     const api=mockApi();
     render(<Harness api={api} open/>);

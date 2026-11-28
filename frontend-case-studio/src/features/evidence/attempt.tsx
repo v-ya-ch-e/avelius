@@ -70,6 +70,7 @@ export function AttemptEvidence({api, scope, attemptId, publicationNumber, onCha
         if (signal.aborted) return;
         const error = e instanceof StudioError ? e : new StudioError(503);
         const denied = [401,403,404].includes(error.status);
+        if (denied && known.current) notifyChange();
         known.current = null;
         setSelection(null);
         setSnapshot({detail:denied ? undefined : current,error});
@@ -103,7 +104,16 @@ export function AttemptEvidence({api, scope, attemptId, publicationNumber, onCha
       await api.retryReview(scope,attemptId,controller.signal);
       if (!controller.signal.aborted) refresh();
     } catch (e) {
-      if (!controller.signal.aborted) setRetryError(e instanceof StudioError ? e : new StudioError(503));
+      if (!controller.signal.aborted) {
+        const error=e instanceof StudioError ? e : new StudioError(503);
+        if ([401,403,404].includes(error.status)) {
+          known.current=null;
+          setSnapshot({error});
+          setSelection(null);
+          setRequest(value=>value+1);
+        }
+        setRetryError(error);
+      }
     } finally {
       retryController.current = null;
       if (!controller.signal.aborted) setRetrying(false);

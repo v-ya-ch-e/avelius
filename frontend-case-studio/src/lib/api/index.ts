@@ -10,6 +10,8 @@ export { StudioError } from "./http";
 export { rebaseDraft } from "./rebase";
 export { useStudioRead } from "./use-studio-read";
 
+export interface StudioObject {kind:"path"|"character";id:string}
+type ObjectLost = (object: StudioObject)=>void;
 export interface EvidenceScope { pathId: string; stepId: string; publicationId: string }
 const charactersUrl = "/v2/studio/characters";
 const pathUrl = (id: string) => "/v2/studio/paths/" + resourceId(id);
@@ -36,32 +38,79 @@ function acceptedDraft(opened: DraftView, pending: PathDraft, current: DraftView
 }
 class EducatorClient {
   #identity?: string;
-  constructor(private transport: StudioTransport) {}
-  close() { this.transport.close(); }
+  #known = {path:new Set<string>(),character:new Set<string>()};
+  #revocations = new Map<string,number>();
+  #listRevision = {path:0,character:0};
+  constructor(private transport: StudioTransport, private onObjectLost?: ObjectLost) {}
+  close() {
+    this.transport.close();
+    this.#identity=undefined;
+    this.#known.path.clear();
+    this.#known.character.clear();
+    this.#revocations.clear();
+  }
+  private revoke(kind:StudioObject["kind"],id:string) {
+    if (!this.#known[kind].delete(id)) return;
+    this.#listRevision[kind]++;
+    const key=kind+":"+id;
+    this.#revocations.set(key,(this.#revocations.get(key) ?? 0)+1);
+    this.onObjectLost?.({kind,id});
+  }
+  private async readObject<T>(kind:StudioObject["kind"],id:string,read:()=>Promise<T>) {
+    const key=kind+":"+id;
+    const opened=this.#revocations.get(key);
+    try {
+      const value=await read();
+      if (opened!==this.#revocations.get(key)) throw new DOMException("Request superseded","AbortError");
+      this.#known[kind].add(id);
+      return value;
+    } catch (error) {
+      if (error instanceof StudioError && error.status===404 && opened===this.#revocations.get(key)) this.revoke(kind,id);
+      throw error;
+    }
+  }
+  private reconcileIds(kind:StudioObject["kind"],previous:Set<string>,returned:string[]) {
+    const present=new Set(returned);
+    previous.forEach(id=>{if(!present.has(id)) this.revoke(kind,id)});
+    returned.forEach(id=>this.#known[kind].add(id));
+  }
   portrait(key: string, signal?: AbortSignal) { return this.transport.portrait(key, signal); }
   async workspace(signal?: AbortSignal) {
+    const previous=new Set(this.#known.path);
+    const opened=this.#listRevision.path;
     const value = await this.transport.json("/v2/studio/paths", workspaceSchema, signal);
     requireMatch(unique(value.paths.map(p => p.path_id)) &&
       (value.current_path_id === null || value.paths.some(p => p.path_id === value.current_path_id)));
     requireMatch(this.#identity === undefined || this.#identity === value.educator_id);
     this.#identity = value.educator_id;
+    if (opened!==this.#listRevision.path) throw new DOMException("Workspace access changed","AbortError");
+    this.reconcileIds("path",previous,value.paths.map(p=>p.path_id));
     return value;
   }
   assets(signal?: AbortSignal) { return this.transport.json("/v2/studio/assets", assetsSchema, signal); }
   async characters(signal?: AbortSignal) {
+    const previous=new Set(this.#known.character);
+    const opened=this.#listRevision.character;
     const rows = await this.transport.json(charactersUrl, characterSchema.array(), signal);
     requireMatch(unique(rows.map(c => c.id)));
+    if (opened!==this.#listRevision.character) throw new DOMException("Character access changed","AbortError");
+    this.reconcileIds("character",previous,rows.map(c=>c.id));
     return rows;
   }
-  async character(id: string, signal?: AbortSignal) {
+  private async getCharacter(id: string, signal?: AbortSignal) {
     const value = await this.transport.json(characterUrl(id), characterSchema, signal);
     requireMatch(value.id === id);
     return value;
   }
-  async draft(pathId: string, signal?: AbortSignal) {
-    const value = await this.transport.json(pathUrl(pathId) + "/draft", draftViewSchema, signal);
-    requireMatch(value.path_id === pathId && unique(value.draft.steps.map(s => s.id)) && unique(value.draft.cases.map(c => c.id)));
-    return value;
+  character(id:string,signal?:AbortSignal) {
+    return this.readObject("character",id,()=>this.getCharacter(id,signal));
+  }
+  draft(pathId: string, signal?: AbortSignal) {
+    return this.readObject("path",pathId,async()=>{
+      const value = await this.transport.json(pathUrl(pathId) + "/draft", draftViewSchema, signal);
+      requireMatch(value.path_id === pathId && unique(value.draft.steps.map(s => s.id)) && unique(value.draft.cases.map(c => c.id)));
+      return value;
+    });
   }
   async saveDraft(opened: DraftView, pending: PathDraft, signal?: AbortSignal) {
     let draft: PathDraft;
@@ -77,6 +126,19 @@ class EducatorClient {
       requireMatch(value.path_id === opened.path_id && acceptedDraft(opened, draft, value));
       return value;
     } catch (error) {
+      if (error instanceof StudioError && error.status===404) {
+        // This PUT also checks every assigned character. Determine which grant was lost.
+        try {
+          await this.draft(opened.path_id,signal);
+          await this.characters(signal);
+        } catch (checking) {
+          // A 404 from the write is already authoritative for at least one input.
+          // Hide this editor if the service is offline before we can narrow the denial.
+          if (checking instanceof StudioError && (checking.status===0 || checking.status>=500)) this.revoke("path",opened.path_id);
+          throw checking;
+        }
+        throw error;
+      }
       if (!ambiguous(error) && !(error instanceof StudioError && error.status === 409)) throw error;
       const head = await this.draft(opened.path_id, signal);
       if (acceptedDraft(opened, draft, head)) return head;
@@ -94,11 +156,13 @@ class EducatorClient {
       const value = await this.transport.json(isNew ? charactersUrl : characterUrl(body.id),
         characterSchema, signal, isNew ? "POST" : "PUT", body);
       requireMatch(same(value, expected));
+      this.#known.character.add(value.id);
       return value;
     } catch (error) {
+      if (!isNew && error instanceof StudioError && error.status===404) this.revoke("character",body.id);
       if (!ambiguous(error) && !(error instanceof StudioError && error.status === 409)) throw error;
       try {
-        const head = await this.character(body.id, signal);
+        const head = isNew ? await this.getCharacter(body.id,signal) : await this.character(body.id, signal);
         if (same(head, expected)) return head;
         if (head.revision !== body.revision || isNew) throw new StudioError(409, "stale_revision", [], head.revision);
       } catch (lookup) {
@@ -193,9 +257,9 @@ class EducatorClient {
   }
 }
 export type StudioApi = EducatorClient;
-export async function openStudio(token:string, options: {signal?:AbortSignal; onAccessLost?:AccessLost} = {}):
+export async function openStudio(token:string, options: {signal?:AbortSignal; onAccessLost?:AccessLost; onObjectLost?:ObjectLost} = {}):
     Promise<{api: StudioApi; workspace: Workspace}> {
-  const api = new EducatorClient(new StudioTransport(token, options.onAccessLost));
+  const api = new EducatorClient(new StudioTransport(token, options.onAccessLost), options.onObjectLost);
   try {
     return {api, workspace:await api.workspace(options.signal)};
   } catch (error) {

@@ -40,6 +40,43 @@ describe("educator session", () => {
     expect(other.workspace.educator_id).toBe("another-educator");
     other.api.close();
   });
+  it("removes an authorized path when a rejected draft save confirms a lost path grant",async()=>{
+    const lost=vi.fn();
+    send.mockResolvedValueOnce(ok(workspace));
+    const {api:session}=await openStudio("scope-example",{onObjectLost:lost});
+    send.mockResolvedValueOnce(fail(404)).mockResolvedValueOnce(fail(404));
+    await expect(session.saveDraft(saved,saved.draft)).rejects.toMatchObject({status:404});
+    expect(lost.mock.calls).toEqual([[{kind:"path",id:saved.path_id}]]);
+    send.mockResolvedValueOnce(fail(404));
+    await expect(session.draft(saved.path_id)).rejects.toMatchObject({status:404});
+    expect(lost).toHaveBeenCalledTimes(1);
+    session.close();
+  });
+  it("clears only the revoked character when a draft save loses an assignment grant",async()=>{
+    const lost=vi.fn();
+    send.mockResolvedValueOnce(ok(workspace));
+    const {api:session}=await openStudio("scope-example",{onObjectLost:lost});
+    send.mockResolvedValueOnce(ok(characters));
+    await session.characters();
+    send.mockResolvedValueOnce(fail(404)).mockResolvedValueOnce(ok(saved)).mockResolvedValueOnce(ok(characters.slice(1)));
+    await expect(session.saveDraft(saved,saved.draft)).rejects.toMatchObject({status:404});
+    expect(lost.mock.calls).toEqual([[{kind:"character",id:characters[0].id}]]);
+    send.mockRejectedValueOnce(new TypeError("lost")).mockResolvedValueOnce(fail(404));
+    await expect(session.saveCharacter(newCharacter,true)).rejects.toMatchObject({status:0});
+    expect(lost).toHaveBeenCalledTimes(1);
+    session.close();
+  });
+  it("discards an older successful draft read arriving after revocation",async()=>{
+    send.mockResolvedValueOnce(ok(workspace));
+    const {api:session}=await openStudio("scope-example");
+    let finish!: (value:Response)=>void;
+    send.mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve})).mockResolvedValueOnce(fail(404));
+    const earlier=session.draft(saved.path_id);
+    await expect(session.draft(saved.path_id)).rejects.toMatchObject({status:404});
+    finish(ok(saved));
+    await expect(earlier).rejects.toMatchObject({name:"AbortError"});
+    session.close();
+  });
   it("rejects mismatched selections and malformed exam projections",async () => {
     send.mockResolvedValueOnce(ok(incomplete));
     await expect(api.draft(saved.path_id)).rejects.toMatchObject({status:502});
