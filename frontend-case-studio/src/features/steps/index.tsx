@@ -1,0 +1,168 @@
+"use client"
+
+import { useEffect, useRef, useState } from "react"
+import { EditorSheet } from "@/components/editor-sheet"
+import { Button } from "@/components/ui/button"
+import { AssignmentEditor } from "@/features/assignment"
+import { rebaseDraft, StudioError, type StudioApi } from "@/lib/api"
+import type { Assets, Character, DraftView, FieldIssue, Step } from "@/lib/contracts"
+import { StepFields } from "./fields"
+import { changedAssignments, conflictValue, locateIssue, startEdit, type PendingStepEdit } from "./model"
+
+export type { PendingStepEdit } from "./model"
+
+type Props = {
+  api: Pick<StudioApi, "saveDraft"|"draft"|"characters"|"assignment">
+  opened: DraftView
+  stepId: string | null
+  characters: Character[]
+  assets: Assets
+  initialIssue?: FieldIssue
+  restored?: PendingStepEdit
+  returnFocus?: HTMLElement | null
+  onPending?: (value: PendingStepEdit | null) => void
+  onSaved: (saved:DraftView, stepId:string) => void
+  onCancel: () => void
+}
+type Conflict = ReturnType<typeof rebaseDraft> & {latest:DraftView}
+const same = (a:unknown,b:unknown) => JSON.stringify(a)===JSON.stringify(b)
+
+function focusIssue(target: ReturnType<typeof locateIssue>) {
+  const container=document.getElementById(target.focusId)
+  if (!container) return
+  const details=container.closest("details") ?? container.querySelector("details")
+  if (details) details.open=true
+  const group = target.group ? Array.from(container.querySelectorAll("fieldset")).find(f=>f.querySelector("legend")?.textContent===target.group) : null
+  const root=group??container
+  const labelled=target.nestedLabel ? Array.from(root.querySelectorAll("label")).find(l=>l.textContent?.startsWith(target.nestedLabel!))?.control : null
+  const control = labelled ?? (root.matches("input,textarea,select") ? root : root.querySelector<HTMLElement>("input,textarea,select,button,summary"))
+  control?.focus()
+}
+
+export function StepEditor({api,opened,stepId,characters,assets,initialIssue,restored,onPending,onCancel,onSaved,returnFocus}: Props) {
+  const matchingRestore = restored?.opened.path_id === opened.path_id && (!stepId || restored.stepId === stepId) ? restored : undefined
+  const [initial] = useState(()=>matchingRestore ?? startEdit(opened,stepId))
+  const [edit,setEdit] = useState(initial)
+  const [initialTarget] = useState(()=>initialIssue ? locateIssue(initialIssue,initial.pending,initial.stepId) : null)
+  const [editingId,setEditingId] = useState(initialTarget?.stepId ?? initial.stepId)
+  useEffect(()=>{
+    if (!initialTarget) return
+    const frame = requestAnimationFrame(()=>focusIssue(initialTarget))
+    return ()=>cancelAnimationFrame(frame)
+  },[initialTarget])
+  const [latestCharacters,setLatestCharacters] = useState(characters)
+  const [busy,setBusy] = useState(false)
+  const [message,setMessage] = useState("")
+  const [issues,setIssues] = useState<FieldIssue[]>(initialIssue ? [initialIssue] : [])
+  const [conflict,setConflict] = useState<Conflict|null>(null)
+  const [assignmentReview,setAssignmentReview] = useState(false)
+  const lifetime = useRef<AbortController | null>(null)
+  const inFlight=useRef(false)
+  useEffect(()=>{
+    const controller=new AbortController()
+    lifetime.current=controller
+    return ()=>controller.abort()
+  },[])
+
+  const {pending}=edit
+  const step=pending.steps.find(s=>s.id === editingId)
+  const persisted=edit.opened.draft.steps.some(s=>s.id===edit.stepId)
+  const dirty=matchingRestore!==undefined || (!persisted ? !same(initial.pending,pending) : !same(edit.opened.draft,pending))
+  const changed=changedAssignments(pending,latestCharacters)
+
+  function remember(next:PendingStepEdit) {
+    setEdit(next);onPending?.(next)
+  }
+  function update(row:Step, cases=pending.cases) {
+    setMessage("");setIssues([])
+    remember({...edit,pending:{...pending,cases,steps:pending.steps.map(s=>s.id===row.id?row:s)}})
+  }
+  function abandon() {
+    onPending?.(null);onCancel()
+  }
+  async function inspectHead() {
+    const [latest, catalogue] = await Promise.all([
+      api.draft(edit.opened.path_id,lifetime.current?.signal),api.characters(lifetime.current?.signal),
+    ])
+    if (lifetime.current?.signal.aborted) return
+    setLatestCharacters(catalogue)
+    if (latest.draft_revision!==edit.opened.draft_revision) {
+      setConflict({...rebaseDraft(edit.opened,pending,latest),latest})
+      setMessage("The draft changed while this editor was open. Review the saved revision before reapplying your edits.")
+    } else if (changedAssignments(pending,catalogue).length) {
+      setAssignmentReview(true);setMessage("A referenced character changed. Review every affected step.")
+    } else {
+      setMessage("The assignment changed. Reload the path and review its current version.")
+    }
+  }
+
+  async function save() {
+    if (inFlight.current || conflict || !step) return
+    if (changed.length) {
+      setAssignmentReview(true);setMessage("Review the new character revisions before saving.");return
+    }
+    inFlight.current=true;setBusy(true);setIssues([]);setMessage("")
+    onPending?.(edit)
+    try {
+      const acknowledged=await api.saveDraft(edit.opened,pending,lifetime.current?.signal)
+      if (lifetime.current?.signal.aborted) return
+      onPending?.(null);onSaved(acknowledged,edit.stepId)
+    } catch (reason) {
+      if (lifetime.current?.signal.aborted) return
+      if (reason instanceof StudioError && reason.status===409) {
+        try { await inspectHead() } catch (error) {
+          setMessage(error instanceof StudioError ? error.message : "The current draft could not be compared. Check the entries and save again.")
+        }
+      } else {
+        setMessage(reason instanceof StudioError ? reason.message : "The draft could not be saved. Your edits are still here.")
+        setIssues(reason instanceof StudioError ? reason.fields : [])
+      }
+    } finally {inFlight.current=false;setBusy(false)}
+  }
+  function acceptCharacters() {
+    const revisions=new Map(changed.map(row=>[row.step.id,row.current.revision]))
+    remember({...edit,pending:{...pending,steps:pending.steps.map(s=>revisions.has(s.id)?{...s,character_revision:revisions.get(s.id)!}:s)}})
+    setAssignmentReview(false);setMessage("")
+  }
+  function applyReviewedChanges(value:Conflict) {
+    if (!value.draft.steps.some(s=>s.id===edit.stepId)) {
+      onPending?.(null);onSaved(value.latest,value.latest.draft.steps[0]?.id??edit.stepId);return
+    }
+    remember({...edit,opened:value.latest,pending:value.draft})
+    setEditingId(edit.stepId);setConflict(null);setIssues([]);setMessage("Review the reapplied entries, then save.")
+  }
+  function navigateIssue(issue:FieldIssue) {
+    const target=locateIssue(issue,pending,editingId)
+    setEditingId(target.stepId)
+    requestAnimationFrame(()=>focusIssue(target))
+  }
+  const saveLabel=step?.mode==="exam"?"Save exam":"Save step"
+  return <EditorSheet title={step?.mode==="exam"?"Edit exam":persisted?"Edit practice step":"Add practice step"}
+    saveLabel={saveLabel} dirty={dirty} busy={busy} onSave={save} onCancel={abandon} returnFocus={returnFocus}>
+    <div className="grid gap-5">
+      {message && <p role="alert" className="rounded-lg border p-3">{message}</p>}
+      {issues.length>0 && <ul aria-label="Fields to review" className="grid gap-2">{issues.map((issue,index)=><li key={index}>
+        <button type="button" className="text-left underline" onClick={()=>navigateIssue(issue)}>{locateIssue(issue,pending,editingId).label} · {issue.message}</button>
+      </li>)}</ul>}
+      {conflict && <div className="grid gap-2 rounded-lg border bg-secondary p-4">
+        <p>Opened revision {edit.opened.draft_revision} · saved revision {conflict.latest.draft_revision}</p>
+        {conflict.conflicts.length===0 ? <p>Your edits can be reapplied to the new revision.</p> :
+          <ul>{conflict.conflicts.map(path=><li className="mb-3 break-words" key={path}><strong>{path.split("/").at(-1)?.replaceAll("_"," ")}</strong>
+            <p>Saved · {conflictValue(conflict.latest.draft,path)}</p><p>Your edit · {conflictValue(pending,path)}</p></li>)}</ul>}
+        <div className="flex flex-wrap gap-2"><Button type="button" onClick={()=>applyReviewedChanges(conflict)}>Reapply my edits</Button>
+          <Button type="button" variant="outline" onClick={()=>{onPending?.(null);onSaved(conflict.latest,conflict.latest.draft.steps.find(s=>s.id===edit.stepId)?.id??conflict.latest.draft.steps[0]?.id??edit.stepId)}}>Use saved draft</Button></div>
+      </div>}
+      {assignmentReview && changed.length>0 && <div className="grid gap-2 rounded-lg border bg-secondary p-4">
+        <h3>Updated character assignments</h3><ul>{changed.map(({step:s,current:c})=><li key={s.id}>
+          {s.title} · {c.name} · revision {s.character_revision} → {c.revision} · {s.difficulty_override ? `step override: ${s.difficulty_override}` : `new character default: ${c.default_difficulty}`}
+        </li>)}</ul><Button type="button" onClick={acceptCharacters}>Accept character updates</Button>
+      </div>}
+      {step ? <fieldset disabled={busy || Boolean(conflict)} className="grid min-w-0 gap-5">
+        <StepFields key={step.id} step={step} characters={latestCharacters} assets={assets} onChange={update} />
+        <div id="step-assignment"><AssignmentEditor key={step.id} step={step} cases={pending.cases} characters={latestCharacters}
+          onChange={update} loadSavedAssignment={edit.opened.draft.steps.some(s=>s.id===step.id) ?
+            ()=>api.assignment(edit.opened.path_id,step.id,edit.opened.draft_revision,lifetime.current?.signal) : undefined}/></div>
+      </fieldset> : <p role="alert">This step is no longer in the opened draft.</p>}
+    </div>
+  </EditorSheet>
+}

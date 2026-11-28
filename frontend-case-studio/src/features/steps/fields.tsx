@@ -1,0 +1,93 @@
+"use client"
+
+import Image from "next/image"
+import { useState } from "react"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { Textarea } from "@/components/ui/textarea"
+import { CharacterPicker, DifficultyChoices, titleCase } from "@/features/characters"
+import type { Assets, Character, Step } from "@/lib/contracts"
+import { templates, type TemplateName } from "./model"
+import conversation from "./assets/conversation.svg"
+import clock from "./assets/clock.svg"
+import followUp from "./assets/follow-up.svg"
+import documentIcon from "./assets/document.svg"
+
+const topics = [
+  ["Opening a call", "Put a patient at ease", conversation],
+  ["Daily routines", "Understand the patient’s routine", clock],
+  ["Follow-up", "Call after discharge", followUp],
+  ["Next steps", "Explain next steps", documentIcon],
+] as const
+
+type Props = { step: Step; characters: Character[]; assets: Assets; onChange: (step:Step)=>void }
+
+export function StepFields({step, characters, assets, onChange}: Props) {
+  const [suggestedTitle,setSuggestedTitle] = useState("")
+  const [template,setTemplate] = useState<TemplateName|null>(null)
+  const [replaceId,setReplaceId] = useState("")
+  const character = characters.find(c => c.id === step.character_id)
+  const exam = step.mode === "exam"
+  const options = topics.map(([topic,title,icon],index) => ({
+    topic: exam && index===0 ? "Patient concern" : topic, title: exam && index===0 ? "Explore the patient’s concern" : title, icon,
+  }))
+  if (!options.some(o=>o.topic===step.topic)) options.push({topic:step.topic,title:"",icon:documentIcon})
+  const suggestions: TemplateName[] = exam ? ["Acknowledge concern","Confirm next steps","Clarify and summarize"] :
+    ["Open and listen","Clarify and summarize","Confirm next steps"]
+  const section = exam ? "Exam grading criteria" : "Practice objectives"
+  function applyTemplate(name:TemplateName) {
+    const selected = step.objectives.find(o=>o.id===replaceId)
+    const content = templates[name]
+    const objectives = selected ? step.objectives.map(o=>o.id === replaceId ? {...o,...content} : o)
+      : [...step.objectives,{...content,id:crypto.randomUUID(),fact_ids:[],reaction_ids:[]}]
+    onChange({...step,objectives})
+    setTemplate(null);setReplaceId("")
+  }
+  return <>
+    <div><Label htmlFor="step-title">Case title</Label>
+      <Input id="step-title" className="mt-2 min-h-[43px] rounded-full bg-secondary px-4" maxLength={160} value={step.title} onChange={e=>onChange({...step,title:e.target.value})}/>
+    </div>
+    <fieldset id="step-topic"><legend className="mb-2 font-medium">Topic</legend>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">{options.map(o=><label key={o.topic}
+        className="flex min-h-16 cursor-pointer flex-col items-center justify-center gap-2 rounded-[17px] border bg-secondary p-2 text-center text-sm has-checked:bg-primary has-focus-visible:ring-2 has-focus-visible:ring-ring">
+        <input type="radio" className="sr-only" name="step-topic" checked={step.topic===o.topic} onChange={()=>{
+          const offer = o.title && step.title.trim() && step.title !== o.title
+          setSuggestedTitle(offer ? o.title : "")
+          onChange({...step,topic:o.topic,title:step.title.trim() ? step.title : o.title})
+        }}/><Image src={o.icon} alt="" width={22} height={22} unoptimized/>{o.topic}</label>)}</div>
+      {suggestedTitle && <div className="mt-2 flex flex-wrap items-center gap-2 text-sm"><span>Suggested title · {suggestedTitle}</span>
+        <Button type="button" variant="outline" size="sm" onClick={()=>{onChange({...step,title:suggestedTitle});setSuggestedTitle("")}}>Use suggested title</Button>
+        <Button type="button" variant="ghost" size="sm" onClick={()=>setSuggestedTitle("")}>Keep my title</Button></div>}
+    </fieldset>
+    <div id="step-character"><CharacterPicker characters={characters} selectedId={step.character_id} onChange={c=>onChange({...step,character_id:c.id,character_revision:c.revision,difficulty_override:null})}/></div>
+    <div id="step-difficulty"><DifficultyChoices options={assets.difficulties} value={step.difficulty_override ?? character?.default_difficulty ?? null}
+      onChange={difficulty_override=>onChange({...step,difficulty_override})}/>
+      <div className="mt-2 flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
+        <span>{step.difficulty_override ? `Step override · ${titleCase(step.difficulty_override)}` : character ? `Character default · ${titleCase(character.default_difficulty)}` : "Choose a character to use its default difficulty."}</span>
+        {character && !step.difficulty_override && <Button type="button" variant="outline" size="sm"
+          onClick={()=>onChange({...step,difficulty_override:character.default_difficulty})}>Keep {titleCase(character.default_difficulty)} for this step</Button>}
+        {step.difficulty_override && <Button type="button" variant="outline" size="sm" onClick={()=>onChange({...step,difficulty_override:null})}>Use character default</Button>}
+      </div>
+    </div>
+    <fieldset><legend className="mb-2 font-medium">{section}</legend>
+      <div className="grid gap-2">
+        {step.objectives.length===0 && <p className="text-sm text-muted-foreground">Choose a suggestion or add an objective in Case content and assessment.</p>}
+        {step.objectives.map((o,i)=><Textarea key={o.id} aria-label={`${exam?"Private criterion":"Practice focus"} ${i+1}`}
+          className="min-h-[54px] rounded-[24px] px-4" maxLength={160} value={o.public_focus} onChange={e=>onChange({...step,
+            objectives:step.objectives.map(row=>row.id===o.id?{...row,public_focus:e.target.value}:row)})}/>)}
+      </div>
+      <div className="mt-2 grid gap-2 sm:grid-cols-3">{suggestions.map(s=><Button type="button" className="whitespace-normal" variant="outline" key={s} onClick={()=>{setTemplate(s);setReplaceId("")}}>{s}</Button>)}</div>
+      {template && <div className="mt-3 grid gap-2 rounded-lg border bg-secondary p-3 text-sm" aria-label="Suggested objective">
+        <strong>{templates[template].public_focus}</strong><p>Full evidence · {templates[template].demonstrated}</p>
+        <p>Partial evidence · {templates[template].partly_demonstrated}</p><p>Opportunity · {templates[template].opportunity}</p>
+        <label>Apply suggestion<select className="ml-2 max-w-full rounded border bg-card p-2" value={replaceId} onChange={e=>setReplaceId(e.target.value)}>
+          <option value="">Add an objective</option>{step.objectives.map((o,i)=><option key={o.id} value={o.id}>Replace objective {i+1} · {o.public_focus}</option>)}</select></label>
+        <div className="flex flex-wrap gap-2"><Button type="button" size="sm" disabled={!replaceId && step.objectives.length>=16} onClick={()=>applyTemplate(template)}>
+          {replaceId ? "Replace selected wording" : "Add suggested objective"}</Button>
+        <Button type="button" size="sm" variant="outline" onClick={()=>setTemplate(null)}>Dismiss suggestion</Button></div>
+      </div>}
+      {exam && <p className="mt-3 text-sm text-mint">Learners see the criteria only after completing the call.</p>}
+    </fieldset>
+  </>
+}

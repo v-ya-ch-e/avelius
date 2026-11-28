@@ -2,7 +2,7 @@
 
 Avelius is an English-language simulated patient for medical interview practice. An educator builds and publishes a learning path. A learner practises with the assigned patients, reviews specific exchanges, retries a difficult moment and takes a final patient call. The assessment measures authored communication objectives. A patient can hesitate, misunderstand or volunteer a concern while remaining consistent with the case.
 
-The active designs reviewed on 28 November 2026 are the [iPhone learner prototype](https://www.figma.com/design/zoIt026PZw6BPAA2iw7O7y/Avelius-Design-System?node-id=73-4) and [Desktop path builder](https://www.figma.com/design/zoIt026PZw6BPAA2iw7O7y/Avelius-Design-System?node-id=113-4). They define the intended experience. Values shown on the canvases are fictional examples. The existing case-publication and encounter contracts cover the first live loop. Path publication, progress, exam visibility and replay need coordinated support across clients and services. [Backend specification](BACKEND_SPEC.md)
+The active designs reviewed on 28 November 2026 are the [iPhone learner prototype](https://www.figma.com/design/zoIt026PZw6BPAA2iw7O7y/Avelius-Design-System?node-id=73-4) and [Desktop path builder](https://www.figma.com/design/zoIt026PZw6BPAA2iw7O7y/Avelius-Design-System?node-id=113-4). They define the intended experience. Values shown on the canvases are fictional examples. The v2 services expose path publication, progress, exam review and moment replay. The learner and Studio clients use the same immutable publication and attempt identities. [Backend specification](BACKEND_SPEC.md)
 
 ## Educator workflow
 

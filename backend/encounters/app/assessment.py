@@ -53,18 +53,21 @@ class Sample:
     reviewer_policy_version: str = PROMPT_VERSION
     disclosures: tuple[dict, ...] = ()
 
+    def assessable_turns(self):
+        return [{key: t[key] for key in ("id", "speaker", "text", "start_ms")}
+                 for t in self.turns if t["text"] and t["finality"] == "final"
+                 and t["verified_prefix_chars"] == len(t["text"]) and (
+                     (t["speaker"] == "patient" and t["delivery"] == "played")
+                     or (t["speaker"] == "student" and t["delivery"] == "captured"))]
+
     def payload(self):
         # Include only corroborated dialogue. Omit uncertain spans, provider controls and case truth.
         version = PROMPT_VERSION
         if os.getenv("AVELIUS_REVIEW_MODE") == "openai":
             version += "/" + os.getenv("AVELIUS_REVIEW_MODEL", "")
-        if self.reviewer_policy_version != version:
+        turns = self.assessable_turns()
+        if turns and self.reviewer_policy_version != version:
             raise AssessmentError("unsupported_reviewer_policy")
-        turns = [{key: t[key] for key in ("id", "speaker", "text", "start_ms")}
-                 for t in self.turns if t["text"] and t["finality"] == "final"
-                 and t["verified_prefix_chars"] == len(t["text"]) and (
-                     (t["speaker"] == "patient" and t["delivery"] == "played")
-                     or (t["speaker"] == "student" and t["delivery"] == "captured"))]
         if len(turns) != len({t["id"] for t in turns}):
             raise AssessmentError("ambiguous_turns")
         selected = turns[:MAX_TURNS]

@@ -1,5 +1,9 @@
-import { WorkspaceEntry } from "@/app/workspace-entry"
-
+import { Suspense } from "react"
+import { BuilderRoute } from "./builder-route"
 export default function Page() {
-  return <WorkspaceEntry title="Path builder" />
+  return (
+    <Suspense fallback={<p role="status">Loading workspace…</p>}>
+      <BuilderRoute />
+    </Suspense>
+  )
 }

@@ -50,14 +50,14 @@ finish() {
   exit "$result"
 }
 trap finish EXIT
-for file in compose.yaml Caddyfile images.env release-runtime.sh probe-media.py fixture.tgz smoke-images.tar.gz SHA256SUMS; do
+for file in compose.yaml Caddyfile images.env release-runtime.sh verify_serving.py fixture.tgz smoke-images.tar.gz SHA256SUMS; do
   aws s3 cp "s3://$RELEASE_BUCKET/releases/backend/$release/$file" "$file" --only-show-errors
 done
 sha256sum -c --quiet SHA256SUMS
 source ./release-runtime.sh
 aws s3 cp "s3://$RELEASE_BUCKET/transfers/backend/$release.env" transfer.env --only-show-errors
 verify_bearer=$(sed -n 's/^RELEASE_SMOKE_LEARNER_BEARER=//p' transfer.env)
-[[ $verify_bearer =~ ^[A-Za-z0-9_.-]+$ ]]
+[[ $verify_bearer =~ ^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$ ]]
 prior_bearer=$(sed -n 's/^RELEASE_ROLLBACK_LEARNER_BEARER=//p' transfer.env)
 prior_bearer=${prior_bearer:-$verify_bearer}
 [[ $prior_bearer =~ ^[A-Za-z0-9_.-]+$ ]]

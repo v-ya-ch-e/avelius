@@ -21,24 +21,21 @@ open_admissions() {
 }
 
 verify_serving() {
-  local host route code body chunk
+  local host code body chunk
   host=$(sed -n 's/^PUBLIC_HOST=//p' runtime.env)
   [[ $host =~ ^[a-z0-9.-]+$ ]] || return 1
   local -a request=(curl --silent --show-error --max-time 10 --resolve "$host:443:127.0.0.1")
-  for route in /v1/practice /v1/attempts/latest; do
-    code=$("${request[@]}" -o /dev/null -w '%{http_code}' "https://$host$route") && [[ $code == 401 ]] || return 1
-    # Consume the release verifier through stdin, keeping it off the command line.
-    code=$(printf 'Authorization: Bearer %s\n' "$verify_bearer" | "${request[@]}" --header @- -o /dev/null -w '%{http_code}' "https://$host$route") || return 1
-    [[ $code == 200 ]] || return 1
-  done
-  code=$("${request[@]}" -o /dev/null -w '%{http_code}' "https://$host/internal/v1/voice/turn") && [[ $code == 404 ]] || return 1
+  # Original backend images support the scoped HTTP probes. Require the
+  # WSS admission checks for any predecessor that includes the Studio export.
+  local generation=v1
+  if [[ -f compose.yaml ]]; then generation=v2; fi
+  printf '%s' "$verify_bearer" | compose exec -T encounters python -c "$(< "$candidate/verify_serving.py")" "https://$host" "$generation" || return 1
   if [[ -f compose.yaml ]]; then
     body=$("${request[@]}" --fail "https://$host/builder/") || return 1
     chunk=$(echo "$body" | sed -n 's/.*src="\(\/_next\/static\/[^"]*\.js\)".*/\1/p' | head -1)
     [[ -n $chunk ]] || return 1
     "${request[@]}" --fail -o /dev/null "https://$host$chunk" || return 1
     code=$("${request[@]}" -o /dev/null -w '%{http_code}' "https://$host/v2/studio/paths") && [[ $code == 401 ]] || return 1
-    compose exec -T encounters python - < "$candidate/probe-media.py" || return 1
   fi
   compose exec -T worker python -m app.worker --check
 }

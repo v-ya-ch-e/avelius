@@ -10,7 +10,7 @@ from sqlalchemy.dialects.postgresql import insert
 from avelius_contracts.access import Claims, SafeError, user_auth
 from avelius_contracts import v2
 from .assessment import AssessmentError, Sample, assess
-from .attempts_v2 import current_review, get_attempt, project
+from .attempts_v2 import current_review, get_attempt, incomplete_exam, not_found, project
 from .db import transaction
 from .jobs import Lease, MAX_TRIES, utcnow
 from .models_v2 import PathAttempt, PathJob, PathObservation, PathReview, PathWorkerState, TranscriptSnapshot
@@ -38,7 +38,12 @@ def changed(session, attempt):
     session.execute(delete(PathJob).where(PathJob.attempt_id == attempt.id, stale))
     session.execute(delete(PathObservation).where(PathObservation.attempt_id == attempt.id,
                                                   PathObservation.revision != attempt.transcript_revision))
-    if not attempt.transcript_revision:
+    if incomplete_exam(attempt):
+        session.execute(delete(PathJob).where(PathJob.attempt_id == attempt.id))
+        attempt.review_status, attempt.review_reason = "unavailable", "exam_incomplete"
+        return
+    completed_exam = ended and attempt.pin["brief"]["mode"] == "exam"
+    if not attempt.transcript_revision and not completed_exam:
         if ended:
             attempt.review_status, attempt.review_reason = "unavailable", "no_usable_transcript"
         return
@@ -57,7 +62,10 @@ def changed(session, attempt):
 @router.post("/v2/attempts/{attempt_id}/review/retry")
 def retry_review(attempt_id: UUID, claims: Claims = Depends(user_auth)) -> v2.Detail:
     with transaction() as session:
-        attempt = get_attempt(session, attempt_id, claims, owner_only=True, lock=True)
+        attempt = get_attempt(session, attempt_id, claims, lock=True)
+        if (claims.role == "educator" and attempt.mode not in {"practice", "exam"}
+                and not (attempt.mode == "preview" and attempt.owner_sub == claims.sub)):
+            raise not_found()
         if attempt.phase != "ended":
             raise SafeError(409, "call_active", "Finish the call to review it.")
         if attempt.review_status == "failed":
@@ -82,6 +90,10 @@ def _locked(session, lease, clock):
     attempt = session.get(PathAttempt, lease.attempt_id, with_for_update=True)
     job = session.get(PathJob, (lease.attempt_id, lease.kind, lease.revision), with_for_update=True)
     if not attempt or not job or job.lease_id != lease.id or job.lease_until <= clock():
+        return None, None
+    if incomplete_exam(attempt):
+        session.delete(job)
+        attempt.review_status, attempt.review_reason = "unavailable", "exam_incomplete"
         return None, None
     if attempt.transcript_revision != lease.revision or (lease.kind == "review") != (attempt.phase == "ended"):
         session.delete(job)
@@ -112,19 +124,21 @@ def prepare(lease, clock):
             return None
         if job.tries > MAX_TRIES:
             raise AssessmentError("review_attempts_exhausted")
-        if not _reserve(session, attempt, job, clock()):
-            session.delete(job)
-            return None
         snapshot = session.get(TranscriptSnapshot, (attempt.id, job.revision))
-        if snapshot is None:
+        if snapshot is None and job.revision != 0:
             raise AssessmentError("transcript_unavailable")
+        turns = snapshot.turns if snapshot else []
         from .stream_evidence import disclosures
 
         pin = attempt.pin
-        sample = Sample(attempt.id, job.revision, pin["assessment"]["objectives"], snapshot.turns,
+        sample = Sample(attempt.id, job.revision, pin["assessment"]["objectives"], turns,
                         pin["brief"]["mode"], attempt.transcript_status == "complete",
                         tuple(pin["assessment"]["case_context"]), pin["reviewer_policy_version"],
-                        tuple(disclosures(pin, snapshot.turns)))
+                        tuple(disclosures(pin, turns)))
+        # No-evidence results are derived locally and consume no provider allowance.
+        if sample.assessable_turns() and not _reserve(session, attempt, job, clock()):
+            session.delete(job)
+            return None
         return sample
 
 

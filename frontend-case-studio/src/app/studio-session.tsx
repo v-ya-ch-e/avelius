@@ -1,0 +1,171 @@
+"use client"
+
+import Image from "next/image"
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { openStudio, StudioError, type StudioApi } from "@/lib/api"
+import type { Character, DraftView, PathDraft, Workspace } from "@/lib/contracts"
+
+export type LessonEdits = { opened: DraftView; pending: PathDraft; stepId: string }
+type Pending =
+  | { kind: "step"; pathId: string; editing: string | null; draft: LessonEdits }
+  | { kind: "character"; initial: Character; value: Character; isNew: boolean }
+type Identity = { api: StudioApi; workspace: Workspace }
+type Session = Identity & {
+  signOut: () => void
+  pending: Pending | null
+  remember: (pending: Pending | null) => void
+}
+const Context = createContext<Session | null>(null)
+export function useStudio() {
+  const context = useContext(Context)
+  if (!context) throw new Error("Educator session required")
+  return context
+}
+export function StudioSession({ children }: { children: ReactNode }) {
+  const [session, setSession] = useState<Identity | null>(null)
+  const [pending, remember] = useState<Pending | null>(null)
+  const [error, setError] = useState("")
+  const [busy, setBusy] = useState(false)
+  const [credential, setCredential] = useState("")
+  const [staleAssets, setStaleAssets] = useState(false)
+  const owner = useRef("")
+  const generation = useRef(0)
+  const live = useRef<StudioApi | null>(null)
+  useEffect(
+    () => () => {
+      generation.current++
+      live.current?.close()
+    },
+    [],
+  )
+  useEffect(() => {
+    const detect = (e: Event) => {
+      const target = e.target
+      if (
+        (target instanceof HTMLScriptElement &&
+          new URL(target.src, location.href).pathname.startsWith("/_next/")) ||
+        (target instanceof HTMLLinkElement &&
+          new URL(target.href, location.href).pathname.startsWith("/_next/")) ||
+        (e instanceof PromiseRejectionEvent &&
+          /ChunkLoadError|Loading chunk .*failed/i.test(
+            String(e.reason?.name) + " " + String(e.reason?.message),
+          ))
+      )
+        setStaleAssets(true)
+    }
+    window.addEventListener("error", detect, true)
+    window.addEventListener("unhandledrejection", detect)
+    return () => {
+      window.removeEventListener("error", detect, true)
+      window.removeEventListener("unhandledrejection", detect)
+    }
+  }, [])
+  const signOut = useCallback(() => {
+    generation.current++
+    live.current?.close()
+    live.current = null
+    owner.current = ""
+    remember(null)
+    setError("")
+    setCredential("")
+    setSession(null)
+  }, [])
+  async function enter() {
+    if (busy || !credential.trim()) return
+    const request = ++generation.current
+    setError("")
+    setBusy(true)
+    try {
+      const next = await openStudio(credential, {
+        onAccessLost: (status) => {
+          if (request !== generation.current) return
+          setSession(null)
+          setCredential("")
+          setError(new StudioError(status).message)
+          if (status === 403) {
+            remember(null)
+            owner.current = ""
+          }
+        },
+      })
+      if (request !== generation.current) {
+        next.api.close()
+        return
+      }
+      if (next.workspace.educator_id !== owner.current) remember(null)
+      owner.current = next.workspace.educator_id
+      live.current = next.api
+      setSession(next)
+      setCredential("")
+    } catch (e) {
+      if (request === generation.current)
+        setError(e instanceof Error ? e.message : "Workspace unavailable.")
+    } finally {
+      if (request === generation.current) setBusy(false)
+    }
+  }
+  return (
+    <>
+      {staleAssets && (
+        <div
+          role="alert"
+          className="relative z-[60] flex flex-wrap items-center justify-center gap-3 border-b bg-secondary p-3"
+        >
+          A new Studio build is available.{" "}
+          {pending ? "Finish or discard your open edit before reloading." : ""}
+          <Button size="sm" disabled={!!pending} onClick={() => location.reload()}>
+            Reload Studio
+          </Button>
+        </div>
+      )}
+      {session ? (
+        <Context.Provider value={{ ...session, signOut, pending, remember }}>{children}</Context.Provider>
+      ) : (
+        <div className="min-h-dvh bg-background">
+          <header className="flex h-16 items-center gap-6 border-b bg-card px-6">
+            <Image src="/workspace/sponsor.svg" alt="Avelios" width={126} height={25} />
+            <span className="border-l pl-6 text-muted-foreground">Case Studio</span>
+          </header>
+          <main className="mx-auto flex min-h-[min(680px,78dvh)] max-w-[520px] items-center px-5">
+            <section className="w-full rounded-[24px] border bg-secondary p-7 sm:p-9">
+              <h1 className="text-[32px] leading-tight font-medium">Educator sign in</h1>
+              <p className="mt-3 text-muted-foreground">
+                Enter your team-issued credential to open your Case Studio workspace.
+              </p>
+              <form
+                className="mt-7 grid gap-3"
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  void enter()
+                }}
+              >
+                <Label htmlFor="educator-credential">Educator credential</Label>
+                <Input
+                  id="educator-credential"
+                  type="password"
+                  autoComplete="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  required
+                  value={credential}
+                  onChange={(e) => setCredential(e.target.value)}
+                />
+                {error && (
+                  <p role="alert" className="text-sm text-destructive">
+                    {error}
+                  </p>
+                )}
+                <Button disabled={busy || !credential.trim()} type="submit" className="mt-2">
+                  {busy ? "Opening workspace…" : "Open workspace"}
+                </Button>
+              </form>
+            </section>
+          </main>
+        </div>
+      )}
+    </>
+  )
+}

@@ -73,6 +73,7 @@ with httpx.Client(trust_env=False) as client:
     # The seeded assignment may already have been edited since the smoke began.
     assert response.status_code in (200, 409), response.status_code
 PY
-"${compose[@]}" exec -T encounters python - < deploy/probe-media.py
+learner=$("${compose[@]}" exec -T cases python - --subject release-read --role learner --fixture --case 00000000-0000-0000-0000-000000000001 < backend/tools/demo_token.py)
+printf '%s' "$learner" | "${compose[@]}" exec -T -e SSL_CERT_FILE=/srv/backend/encounters/.venv/lib/python3.12/site-packages/certifi/cacert.pem encounters python -c "$(< deploy/verify_serving.py)" https://studio.localhost v2
 "${compose[@]}" exec -T worker python -m app.worker --check
 echo "Studio routing, scoped read, private TLS and worker probes passed."

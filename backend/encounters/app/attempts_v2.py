@@ -12,22 +12,25 @@ from avelius_contracts.access import Claims, SafeError, educator, learner, requi
 from fastapi import APIRouter, Depends, Request
 from sqlalchemy import func, or_, select
 
-from . import cases_client
+from . import cases_client, realtime
 from .attempts import Preview, StartKey, lock_key
 from .db import transaction
 from .jobs import utcnow
 from .lifecycle import seconds
-from .models_v2 import PathAttempt, PathReview, PathWorkerState
+from .models_v2 import PathAttempt, PathReview, PathWorkerState, TranscriptSnapshot
 
 router = APIRouter()
 
 
-def require_admissions():
+def require_admissions(pin=None):
     mode = os.getenv("AVELIUS_VOICE_MODE")
     if (os.getenv("AVELIUS_V2_ADMISSIONS") != "1" or mode not in {"fixture", "openai"}
-            or Path("/tmp/avelius-draining").exists()):
+            or not realtime.available() or Path("/tmp/avelius-draining").exists()):
         raise SafeError(503, "admissions_paused", "New calls are temporarily unavailable.")
+    config_version = os.getenv("AVELIUS_PROVIDER_CONFIG_VERSION")
     if mode == "openai" and (os.getenv("AVELIUS_OPENAI_PROJECT_VERIFIED") != "1"
+                            or config_version != "realtime-en-v1/" + os.getenv("OPENAI_REALTIME_MODEL", "")
+                            or (pin is not None and pin["provider_config_version"] != config_version)
                             or not all(os.getenv(name) for name in ("AVELIUS_VOICE_DAILY_CALLS", "MAX_GLOBAL_CALLS",
                                                                     "MAX_SIMULTANEOUS_CALLS", "MAX_JOINS_PER_MINUTE"))):
         raise SafeError(503, "voice_unavailable", "Call connection is unavailable.")
@@ -53,6 +56,11 @@ def get_attempt(session, attempt_id, claims, *, owner_only=False, lock=False):
     return attempt
 
 
+def incomplete_exam(attempt):
+    return (attempt.phase == "ended" and attempt.pin["brief"]["mode"] == "exam"
+            and attempt.outcome != "ended_by_student")
+
+
 def project(attempt):
     end = attempt.ended_at or utcnow()
     duration = (end - attempt.started_at).total_seconds() if attempt.started_at else 0
@@ -61,6 +69,8 @@ def project(attempt):
         "created_at", "started_at", "ended_at", "phase", "outcome", "closure", "transcript_status",
         "transcript_revision", "review_status", "review_reason",
     )}
+    if incomplete_exam(attempt):
+        fields.update(review_status="unavailable", review_reason="exam_incomplete")
     for name in ("created_at", "started_at", "ended_at"):
         if fields[name]:
             fields[name] = fields[name].astimezone(UTC)
@@ -106,7 +116,7 @@ def preview(path_id: UUID, step_id: UUID, body: Preview, start_key: StartKey,
 
 
 def current_review(session, attempt):
-    if attempt.phase != "ended" or attempt.review_status != "available":
+    if attempt.phase != "ended" or attempt.review_status != "available" or incomplete_exam(attempt):
         return None
     result = session.get(PathReview, (attempt.id, attempt.transcript_revision))
     return v2.Review.model_validate(result.content) if result else None
@@ -131,8 +141,9 @@ def _finish(session, attempt, reason, now):
         attempt.closure = "closing"
     elif attempt.binding_intent_at and attempt.closure == "not_opened":
         attempt.closure = "unconfirmed"
-    if attempt.transcript_status == "pending":
-        attempt.transcript_status = "partial" if attempt.transcript_revision else "unavailable"
+    from .stream_evidence import status
+    snapshot = session.get(TranscriptSnapshot, (attempt.id, attempt.transcript_revision))
+    attempt.transcript_status = status(snapshot.turns if snapshot else [], ended=True, interrupted=reason == "interrupted")
     settle_review(session, attempt)
 
 
@@ -167,7 +178,7 @@ def _ticket(attempt):
 def _issue(attempt_id, claims, can_resume):
     with transaction() as session:
         attempt = get_attempt(session, attempt_id, claims, owner_only=True, lock=True)
-        require_admissions()
+        require_admissions(attempt.pin)
         now = utcnow()
         if attempt.phase == "ended" or _expired(attempt, now):
             _finish(session, attempt, "interrupted", now)
@@ -226,9 +237,11 @@ class RelayBinding:
     reconnect: bool
     case_id: UUID
     mode: str
+    provider_config_version: str = "realtime-en-v1"
+    attempt_mode: str = "practice"
 
 
-def redeem(attempt_id, ticket):
+def redeem(attempt_id, ticket, can_resume=None):
     """Commit an irreversible binding intent before the caller opens the provider socket."""
     require_admissions()
     with transaction() as session:
@@ -238,8 +251,9 @@ def redeem(attempt_id, ticket):
                 or attempt.ticket_nonce is None or attempt.ticket_expires_at <= now
                 or not isinstance(ticket, str) or not ticket.isascii() or not hmac.compare_digest(_ticket(attempt), ticket)):
             raise SafeError(401, "invalid_admission", "Media admission is unavailable.")
+        require_admissions(attempt.pin)
         reconnect = attempt.binding_intent_at is not None
-        if reconnect and not (attempt.detached and attempt.provider_id):
+        if reconnect and not (attempt.detached and attempt.provider_id and can_resume and can_resume(attempt.id)):
             raise SafeError(409, "session_bound", "Finish this attempt to review the call.")
         if not reconnect:
             _check_capacity(session, attempt.owner_sub, now, consume=True)
@@ -249,7 +263,7 @@ def redeem(attempt_id, ticket):
         attempt.ticket_nonce = attempt.ticket_expires_at = None
         pin = v2.Bundle.model_validate(attempt.pin)
         return RelayBinding(attempt.id, attempt.media_epoch, pin.actor.model_dump(mode="json"), attempt.replay_history,
-                            reconnect, pin.case_id, pin.brief.mode)
+                            reconnect, pin.case_id, pin.brief.mode, pin.provider_config_version, attempt.mode)
 
 
 def mark_open(attempt_id, epoch, provider_id):

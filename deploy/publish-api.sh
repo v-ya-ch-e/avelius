@@ -34,10 +34,10 @@ for service in cases encounters frontend; do
   fi
   echo "${service^^}_IMAGE=$target@$digest" >> "$work/images.env"
 done
-cp deploy/{compose.yaml,Caddyfile,activate-api.sh,release-runtime.sh,probe-media.py} "$work/"
-tar -czf "$work/fixture.tgz" backend/compose.yaml backend/tools/demo_token.py deploy/Caddyfile deploy/studio.dev.compose.yaml deploy/studio-stack.sh deploy/studio-routing.sh deploy/studio-candidate-smoke.sh deploy/probe-media.py deploy/prove-api.sh deploy/fixture.compose.yaml deploy/release_smoke.py backend/postgres/init.sql
-(cd "$work" && sha256sum compose.yaml Caddyfile images.env release-runtime.sh probe-media.py fixture.tgz smoke-images.tar.gz > SHA256SUMS)
-for file in compose.yaml Caddyfile activate-api.sh images.env release-runtime.sh probe-media.py fixture.tgz smoke-images.tar.gz SHA256SUMS; do
+cp deploy/{compose.yaml,Caddyfile,activate-api.sh,release-runtime.sh,verify_serving.py} "$work/"
+tar -czf "$work/fixture.tgz" backend/compose.yaml backend/tools/demo_token.py deploy/Caddyfile deploy/studio.dev.compose.yaml deploy/studio-stack.sh deploy/studio-routing.sh deploy/studio-candidate-smoke.sh deploy/verify_serving.py deploy/prove-api.sh deploy/fixture.compose.yaml deploy/release_smoke.py backend/postgres/init.sql
+(cd "$work" && sha256sum compose.yaml Caddyfile images.env release-runtime.sh verify_serving.py fixture.tgz smoke-images.tar.gz > SHA256SUMS)
+for file in compose.yaml Caddyfile activate-api.sh images.env release-runtime.sh verify_serving.py fixture.tgz smoke-images.tar.gz SHA256SUMS; do
   aws s3 cp "$work/$file" "s3://$RELEASE_BUCKET/releases/backend/$release/$file" --only-show-errors
 done
 printf '%s\n' "$PRODUCTION_ENV_FILE" > "$work/runtime.env"

@@ -12,6 +12,7 @@ candidate=$base/candidate
 previous=$base/prior
 maintenance=$base/maintenance
 prior_bearer=fixture-predecessor-scope
+verify_bearer=fixture-new-issuer
 mkdir -p "$candidate" "$previous"
 trap 'cd "$root"; deploy/studio-stack.sh "$project" down; rm -rf "$base"' EXIT
 
@@ -44,6 +45,7 @@ source deploy/release-runtime.sh
 pull_candidate() { return 0; }
 request=(curl --noproxy '*' --silent --show-error --max-time 10 --cacert "$STUDIO_CA_FILE" --resolve "$PUBLIC_HOST:$STUDIO_PORT:127.0.0.1")
 verify_serving() {
+  if [[ $PWD == "$previous" && $verify_bearer != "$prior_bearer" ]]; then return 1; fi
   local body origin="https://$PUBLIC_HOST:$STUDIO_PORT"
   body=$("${request[@]}" --fail "$origin/") || return 1
   if [[ -f api.compose.yaml ]]; then
@@ -57,7 +59,7 @@ verify_isolated() {
   # Inject a post-start gate failure by asking the real proxy for a missing asset.
   "${request[@]}" --fail -o /dev/null "https://$PUBLIC_HOST:$STUDIO_PORT/_next/static/missing-for-rehearsal.js"
 }
-(cd "$previous" && compose up -d --wait --wait-timeout 90 && verify_serving)
+(cd "$previous" && verify_bearer=$prior_bearer && compose up -d --wait --wait-timeout 90 && verify_serving)
 ln -s "$previous" "$base/current"
 cd "$candidate"
 cp compose.yaml good-compose.json
@@ -72,13 +74,13 @@ PY
 drained=false touched=false activated=false
 if activate_candidate; then echo 'Expected migration gate failure.' >&2; exit 1; fi
 [[ $touched == false && $drained == false && $(readlink "$base/current") == "$previous" ]]
-(cd "$previous" && verify_serving)
+(cd "$previous" && verify_bearer=$prior_bearer && verify_serving)
 mv good-compose.json compose.yaml
 for format in api.compose.yaml compose.yaml; do
   if [[ $format == compose.yaml ]]; then
     cp "$candidate/compose.yaml" "$previous/compose.yaml"
     rm "$previous/api.compose.yaml"
-    (cd "$previous" && compose up -d --wait --wait-timeout 90 && verify_serving)
+    (cd "$previous" && verify_bearer=$prior_bearer && compose up -d --wait --wait-timeout 90 && verify_serving)
   fi
   activated=false touched=false drained=false
   if activate_candidate; then echo 'Expected post-start gate failure.' >&2; exit 1; fi

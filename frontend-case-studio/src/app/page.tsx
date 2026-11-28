@@ -1,5 +1,4 @@
-import { WorkspaceEntry } from "@/app/workspace-entry"
-
+import { WorkspaceEntry } from "./workspace-entry"
 export default function Page() {
-  return <WorkspaceEntry title="Case Studio" />
+  return <WorkspaceEntry />
 }

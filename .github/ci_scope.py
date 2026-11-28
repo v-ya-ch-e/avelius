@@ -25,7 +25,7 @@ def release_input(path):
         "deploy/api.compose.yaml",
         "deploy/activate-api.sh",
         "deploy/release-runtime.sh",
-        "deploy/probe-media.py",
+        "deploy/verify_serving.py",
     }
 
 

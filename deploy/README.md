@@ -12,6 +12,8 @@ Follow the [first provisioning runbook](../docs/first-provisioning.md) for chang
 
 [Backend-only release](../docs/backend-release.md) covers the API proxy, Compose runtime, GitHub OIDC role and SSM activation.
 
+[prove-api.sh](prove-api.sh) verifies the candidate image pair against isolated fictional data before activation finishes. It takes the release images.env path. The release bundle includes [fixture.compose.yaml](fixture.compose.yaml), [release_smoke.py](release_smoke.py) and the PostgreSQL fixture initialization SQL.
+
 ## Studio candidate
 
 Build the pinned Node export and final Caddy image with `docker build -t avelius-studio:test frontend-case-studio` from the repository root. Supply that image under `FRONTEND_IMAGE` to [the unified manifest](compose.yaml). The release must set all three image references by digest. Its public ports, database roles, private resolver, certificate volumes and Compose project match the API-only predecessor. The [candidate proxy](Caddyfile) serves fixed pages, export navigation files and hashed assets with their respective cache rules.
