@@ -63,14 +63,18 @@ def test_websocket_one_ticket_safe_playout_cutoff_and_late_correction(call):
         with client.websocket_connect(address, subprotocols=[PROTOCOL]) as wrong:
             wrong.send_json({"type": "admit", "ticket": admission["ticket"]})
             assert wrong.receive()["type"] == "websocket.close"
+        ws.send_json({"type": "ping"})
+        assert ws.receive_json()["type"] == "pong"
+        ws.send_json({"type": "audio", "seq": 0, "pcm": "AAA="})
+        assert ws.receive_json()["speaker"] == "student"
         assert ws.receive_json()["type"] == "audio"
         final = ws.receive_json()
         assert final["type"] == "audio_end"
         ws.send_json({"type": "played", "turn_id": final["turn_id"], "samples": final["samples"]})
         assert ws.receive_json()["type"] == "caption"
-        ws.send_json({"type": "audio", "seq": 0, "pcm": "AAA="})
+        ws.send_json({"type": "audio", "seq": 1, "pcm": "AAA="})
         student = ws.receive_json()
-        assert student["text"] == "What does a typical week look like for you?"
+        assert student["speaker"] == "student" and "how many doses" in student["text"]
         assert ws.receive_json()["type"] == "audio"
         final = ws.receive_json()
         event = {"type": "cutoff", "samples": 0, "epoch": 1, "event_id": str(uuid4()), "turn_id": final["turn_id"]}
@@ -82,13 +86,13 @@ def test_websocket_one_ticket_safe_playout_cutoff_and_late_correction(call):
         assert ws.receive_json() == {"type": "state", "state": "ended"}
     original = client.get(url + "/transcript", headers=headers).json()
     assert [(t["speaker"], t["delivery"]) for t in original["turns"]] == [
-        ("patient", "played"), ("student", "captured"), ("patient", "partial")]
+        ("student", "captured"), ("patient", "played"), ("student", "captured"), ("patient", "partial")]
     cut = original["turns"][-1]
     assert cut["interrupted"] and cut["text"] == "" and cut["verified_prefix_chars"] == 0
     with transaction() as session:
         attempt = session.get(PathAttempt, aid)
         provider = attempt.provider_id
-        state = session.get(StreamItem, (aid, "p_0")).state
+        state = session.get(StreamItem, (aid, "p_1")).state
         assert state["evidence"]["generation_completed"] and state["evidence"]["played_samples"] == 480
     corrected = "Walk me through a normal working week."
     assert stream_evidence.correct_student(aid, provider, "s_1", 99, "correction-1", corrected)
@@ -97,8 +101,8 @@ def test_websocket_one_ticket_safe_playout_cutoff_and_late_correction(call):
     assert not stream_evidence.correct_student(aid, provider, "p_1", 99, "wrong-speaker", corrected)
     new = client.get(url + "/transcript", headers=headers).json()
     assert new["revision"] == original["revision"] + 1
-    assert new["turns"][1]["id"] == str(uuid5(aid, "s_1"))
-    assert new["turns"][1]["text"] == corrected
+    assert new["turns"][0]["id"] == str(uuid5(aid, "s_1"))
+    assert new["turns"][0]["text"] == corrected
     assert client.get(url + "/transcript", params={"revision": original["revision"]}, headers=headers).json() == original
     assert client.get(url + "/transcript", headers=path_token("another", paths=[pin.path_id])).status_code == 404
     assert client.post(url + "/events", headers=headers, json=event).status_code == 200
@@ -111,6 +115,8 @@ def test_resume_only_original_peer_and_reject_old_epoch(call):
     with client.websocket_connect(join["media_path"], subprotocols=[PROTOCOL]) as ws:
         ws.send_json({"type": "admit", "ticket": join["ticket"]})
         assert ws.receive_json()["epoch"] == 1
+        ws.send_json({"type":"audio", "seq":0, "pcm":"AAA="})
+        assert ws.receive_json()["speaker"] == "student"
         ws.receive_json()
         final = ws.receive_json()
         with transaction() as session:
@@ -155,7 +161,7 @@ def test_upstream_loss_settles_same_active_attempt(call, monkeypatch):
     original = FixturePeer.receive
     async def lose_after_configuration(self):
         event = await original(self)
-        if event["type"] == "response.created":
+        if event["type"] == "input_audio_buffer.speech_started":
             raise MediaFault("Voice connection interrupted")
         return event
     monkeypatch.setattr(FixturePeer, "receive", lose_after_configuration)
@@ -165,6 +171,7 @@ def test_upstream_loss_settles_same_active_attempt(call, monkeypatch):
     with client.websocket_connect(join["media_path"], subprotocols=[PROTOCOL]) as ws:
         ws.send_json({"type": "admit", "ticket": join["ticket"]})
         assert ws.receive_json()["type"] == "ready"
+        ws.send_json({"type":"audio", "seq":0, "pcm":"AAA="})
         assert ws.receive_json() == {"type": "state", "state": "interrupted"}
     deadline = time.monotonic() + 2
     while time.monotonic() < deadline:

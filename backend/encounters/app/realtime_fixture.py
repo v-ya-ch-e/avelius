@@ -25,7 +25,6 @@ class FixturePeer:
     def __init__(self, binding):
         self.id = f"fixture-{uuid4()}"
         self.queue = asyncio.Queue(maxsize=128)
-        self.card = binding.actor_card
         self.script = EXAM if binding.mode == "exam" else {1: MARA, 2: LEYLA}.get(binding.case_id.int, ())
         self.index = sum(t["speaker"] == "student" for t in getattr(binding, "playback_history", []))
         self.configured = False
@@ -60,8 +59,8 @@ class FixturePeer:
             self.emit("session.updated", session={"id": self.id, "model": "fixture", **event["session"]})
         elif kind == "conversation.item.create":
             self.emit("conversation.item.done", item={"id": event["item"]["id"]})
-        elif kind == "response.create":
-            self.patient(self.index, self.script[self.index - 1][1] if self.index else self.card["opening"])
+        elif kind == "response.create" and self.index:
+            self.patient(self.index, self.script[self.index - 1][1])
         elif kind in {"conversation.item.truncate", "conversation.item.delete"}:
             ack = "conversation.item.truncated" if kind.endswith("truncate") else "conversation.item.deleted"
             self.emit(ack, item_id=event["item_id"])

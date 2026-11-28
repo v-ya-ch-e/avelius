@@ -141,17 +141,7 @@ struct ReviewView: View {
             } label: {
               ratingCard(review, disclosure: true)
             }.buttonStyle(.plain).padding(.top, 8)
-            if encounter.step.isExam {
-              VStack(alignment: .leading, spacing: 8) {
-                Text("Exam feedback").font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                VStack(alignment: .leading, spacing: 12) {
-                  Text(review.summary)
-                  if let next = review.nextStep, !next.isEmpty {
-                    Text(next).foregroundStyle(Theme.secondary)
-                  }
-                }.fixedSize(horizontal: false, vertical: true).panel()
-              }
-            }
+            callDebrief(review)
           } else if !(encounter.isPreview && encounter.isReplay) {
             feedbackState
           }
@@ -298,9 +288,66 @@ struct ReviewView: View {
     }.panel()
   }
 
+  private func callDebrief(_ result: Assessment) -> some View {
+    let gap = result.objectives.first { ["partly_demonstrated", "not_observed"].contains($0.status) }
+    let advice: String
+    if let next = result.nextStep, !next.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+      advice = next
+    } else if let gap {
+      advice = gap.label
+    } else if result.objectives.contains(where: { $0.status == "cannot_assess" }) || result.objectives.isEmpty {
+      advice = "The available evidence doesn’t point to a specific change yet."
+    } else {
+      advice = "You demonstrated every assessed skill in this call."
+    }
+    let turns = transcript?.revision == result.transcriptRevision ? visibleTurns : []
+    let source = gap?.evidence.last(where: { evidence in
+      turns.contains { $0.id == evidence.turnId && $0.text.contains(evidence.quote) }
+    })
+    return VStack(alignment: .leading, spacing: 14) {
+      Text("Call recap").font(.headline).accessibilityAddTraits(.isHeader)
+      Text(recapText(for: result, turns: turns)).fixedSize(horizontal: false, vertical: true)
+      Divider()
+      Text("What to improve").font(.headline).accessibilityAddTraits(.isHeader)
+      Text(advice).fixedSize(horizontal: false, vertical: true)
+      if let source {
+        Button {
+          evidenceTurn = source.turnId
+          sheet = .transcript
+        } label: {
+          Label("View that exchange", systemImage: "text.bubble")
+            .font(.subheadline.weight(.semibold))
+        }
+        .tint(Theme.mint)
+      }
+    }.frame(maxWidth: .infinity, alignment: .leading).panel()
+  }
+
+  private func recapText(for result: Assessment, turns: [SpokenTurn]) -> String {
+    // Earlier reviews contain a score count. Show the saved exchange behind it.
+    guard result.summary.hasSuffix(" assessable objectives fully demonstrated.") else { return result.summary }
+    let verified = turns.filter { $0.finality == "final" && ["captured", "played"].contains($0.delivery) }
+    let evidenceIDs = Set(result.objectives.flatMap(\.evidence).map(\.turnId))
+    let pairs = zip(verified, verified.dropFirst()).filter { $0.0.speaker == "student" && $0.1.speaker == "patient" }
+    let example = pairs.first { evidenceIDs.contains($0.0.id) || evidenceIDs.contains($0.1.id) } ?? pairs.first
+    if let (learner, patient) = example {
+      func quote(_ text: String) -> String {
+        if text.count <= 180 { return text }
+        let prefix = text.prefix(180)
+        return (prefix.lastIndex(of: " ").map { String(prefix[..<$0]) } ?? String(prefix)) + "…"
+      }
+      return "You said “" + quote(learner.text) + "” The patient said “" + quote(patient.text) + "”"
+    }
+    if let line = verified.first, verified.allSatisfy({ $0.speaker == line.speaker }) {
+      return line.speaker == "student" ? "Only your side of the call was available to review."
+        : "Only the patient’s side of the call was available to review."
+    }
+    return result.summary
+  }
+
   private var statusTitle: String {
     if encounter.isPreview, let scenario = OfflinePreview.scenario(for: encounter.step) {
-      return "You reached " + String(visibleTurns.count) + " of " + String(scenario.dialogue.count)
+      return "You reached " + String(visibleTurns.count) + " of " + String(scenario.callTurns(for: encounter).count)
         + " sample turns. Finish the conversation to see its example rating."
     }
     return switch attempt?.reviewStatus {

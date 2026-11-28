@@ -15,12 +15,26 @@ class LiveStream(Stream):
         self.output_end = 0
         self.last_audio = 0
         self.last_audible_end = 0
+        self.learner_started = False
+        self.onset_samples = 0
+        self.silent_opening_end = 0
         self.student = None
         self.student_end = 0
         self.spans = {}
         self.fragments = []
 
     async def microphone(self, frame):
+        if not self.learner_started:
+            pcm = pcm_bytes(frame.pcm, FRAME_BYTES)
+            for pos in range(0, len(pcm), 960):
+                chunk = pcm[pos:pos + 960]
+                n = len(chunk) // 2
+                # Only gate unsolicited opening audio. Always send the whole microphone stream.
+                energy = sum(v * v for v, in iter_unpack("<h", chunk))
+                self.onset_samples = self.onset_samples + n if energy >= n * 100 ** 2 else 0
+                if self.onset_samples >= SAMPLE_RATE * 60 // 1000:
+                    self.learner_started = True
+                    break
         await self.peer.send({"type": "session.input_audio.append", "audio": frame.pcm})
 
     async def provider(self, event):
@@ -44,6 +58,7 @@ class LiveStream(Stream):
         if not words or end == start:
             return
         if kind == "session.input_transcript.delta":
+            self.learner_started = True
             if self.student is None or start > self.student_end + 750 or start < self.student.start_ms:
                 self.student = self.item("live-in-" + key, "student")
                 self.student.start_ms = start
@@ -52,6 +67,8 @@ class LiveStream(Stream):
             await self.append(self.student, words, key)
             self.student_end = end
         else:
+            if not self.learner_started or start < self.silent_opening_end:
+                return
             if len(self.fragments) >= 256:
                 raise MediaFault("Live transcript backlog")
             self.fragments.append((start, end, key, words))
@@ -106,6 +123,9 @@ class LiveStream(Stream):
             return
         if start < self.output_end:
             raise MediaFault("Overlapping Live audio ranges")
+        if not self.learner_started:
+            self.silent_opening_end = self.output_end = end
+            return
         if start != self.output_end:
             await self.finish_audio()
         for pos in range(0, len(pcm), FRAME_BYTES):
@@ -162,7 +182,7 @@ class LiveStream(Stream):
         if not self.detached:
             await self.peer.send({"type": "session.thinking.append", "delegation_id": None,
                                   "event_id": f"cutoff-{item.turn_id}", "content":
-                                  "The caller heard only part of your previous speech. Continue the conversation naturally."})
+                                  "The caller interrupted and heard only part of your reply. Listen and let them finish."})
 
     async def stop_pending(self, *, detach=False):
         for item, _ in self.spans.values():

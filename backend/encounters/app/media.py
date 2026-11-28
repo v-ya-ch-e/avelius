@@ -181,11 +181,11 @@ async def new_call(binding):
     stack = AsyncExitStack()
     try:
         peer, model = await stack.enter_async_context(realtime.open_peer(binding))
-        replay = getattr(binding, "attempt_mode", None) == "replay"
         if isinstance(peer, LivePeer):
-            provider_id = await peer.configure(binding.actor_card, binding.playback_history, replay)
+            provider_id = await peer.configure(binding.actor_card, binding.playback_history,
+                                               getattr(binding, "attempt_mode", None) == "replay")
         else:
-            provider_id = await realtime.configure(peer, binding.actor_card, model, binding.playback_history, replay=replay)
+            provider_id = await realtime.configure(peer, binding.actor_card, model, binding.playback_history)
         await asyncio.to_thread(attempts_v2.mark_open, binding.attempt_id, binding.epoch, provider_id)
         call = Call(binding, peer, provider_id, stack)
         _calls[binding.attempt_id] = call

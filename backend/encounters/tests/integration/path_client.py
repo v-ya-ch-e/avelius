@@ -87,9 +87,10 @@ class PathClient:
         with self.socket(admission["media_path"]) as ws:
             ws.send(json.dumps({"type": "admit", "ticket": admission["ticket"]}))
             assert receive(ws)["type"] == "ready"
-            for index in range(1 if attempt["mode"] == "replay" else 0, turns + 1):
-                if index:
-                    ws.send(json.dumps({"type": "audio", "seq": index - 1, "pcm": "AAA="}))
+            if on_active:
+                on_active()
+            for index in range(1, turns + 1):
+                ws.send(json.dumps({"type": "audio", "seq": index - 1, "pcm": "AAA="}))
                 while True:
                     frame = receive(ws)
                     if frame["type"] == "audio_end":
@@ -101,8 +102,6 @@ class PathClient:
                 ws.send(json.dumps({"type": "ping"}))
                 while receive(ws)["type"] != "pong":
                     pass
-                if index == 0 and on_active:
-                    on_active()
             for _ in range(2):
                 ended = self.stack.e("POST", prefix + "/end", auth=self.learner,
                                      json={"reason": "ended_by_student"}).json()

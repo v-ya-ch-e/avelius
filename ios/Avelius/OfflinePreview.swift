@@ -5,6 +5,7 @@ struct PreviewRun: Codable {
   var offsets = [0]
   var durationMs: Int?
   var interrupted = false
+  var learnerOpens: Bool?
 
   func elapsed() -> Int {
     max(offsets.last ?? 0, Int(Date().timeIntervalSince(started) * 1000))
@@ -40,6 +41,13 @@ struct PreviewCase {
     }
   }
 
+  func callTurns(for encounter: Encounter) -> [SpokenTurn] {
+    guard encounter.previewRun?.learnerOpens == true, !encounter.isReplay else { return turns }
+    let greeting = SpokenTurn(id: key + "-introduction", speaker: "student",
+      text: "Hello. What would you like to talk about today?", finality: "final", delivery: "sample",
+      startMs: 0, interrupted: false)
+    return [greeting] + turns
+  }
   func firstLine(for encounter: Encounter) -> Int {
     encounter.moment.flatMap { moment in turns.firstIndex { $0.id == moment.excerpt.turnId } } ?? 0
   }
@@ -47,20 +55,22 @@ struct PreviewCase {
   func exampleReview(for encounter: Encounter) -> CurrentReview {
     guard let run = encounter.previewRun else { return CurrentReview() }
     let lines = turns
-    let recorded = zip(lines.dropFirst(firstLine(for: encounter)), run.offsets).map { turn, ms in
+    let callLines = callTurns(for: encounter)
+    let recorded = zip(callLines.dropFirst(firstLine(for: encounter)), run.offsets).map { turn, ms in
       SpokenTurn(
         id: turn.id, speaker: turn.speaker, text: turn.text, finality: turn.finality,
         delivery: turn.delivery, startMs: ms, interrupted: false)
     }
-    let complete = !encounter.isReplay && !run.interrupted && recorded.count == lines.count
+    let complete = !encounter.isReplay && !run.interrupted && recorded.count == callLines.count
     func evidence(_ index: Int) -> Evidence {
       Evidence(turnId: lines[index].id, quote: lines[index].text)
     }
     func moment(_ index: Int, _ title: String, _ explanation: String) -> Moment {
-      Moment(
+      let position = recorded.firstIndex { $0.id == lines[index].id }
+      return Moment(
         id: key + "-moment-" + String(index), title: title, explanation: explanation,
-        atMs: recorded.indices.contains(index) ? recorded[index].startMs : 0,
-        turnIds: recorded.dropFirst(max(0, index - 1)).prefix(3).map(\.id),
+        atMs: position.map { recorded[$0].startMs } ?? 0,
+        turnIds: recorded.dropFirst(max(0, (position ?? 0) - 1)).prefix(3).map(\.id),
         excerpt: evidence(index))
     }
     let criteria =
@@ -72,6 +82,7 @@ struct PreviewCase {
     let citations: [[Int]]
     let moments: [Moment]
     let summary: String
+    var nextStep: String?
     if key == "mara" {
       statuses = ["demonstrated", "partly_demonstrated", "not_observed"]
       explanations = [
@@ -94,7 +105,8 @@ struct PreviewCase {
           "Summarize the routine in your own words and invite Mara to correct it."),
       ]
       summary =
-        "You opened up the conversation. Ask for a concrete example on a busy day and summarize what you heard."
+        "You asked Mara to walk you through a morning. She described rushing out the door on early shifts."
+      nextStep = "When Mara mentions rushing out the door, ask her to walk you through that morning."
     } else if isExam {
       statuses = ["demonstrated", "demonstrated", "partly_demonstrated"]
       explanations = [
@@ -104,7 +116,8 @@ struct PreviewCase {
       citations = [[1], [3], [5]]
       moments = []
       summary =
-        "You gave Eva room to explain. Next time, confirm the agreed next step before ending the call."
+        "You invited Eva to share her concern, acknowledged her uncertainty and offered to write down her question."
+      nextStep = "Ask Eva to describe the agreed next step in her own words."
     } else {
       statuses = ["demonstrated", "cannot_assess"]
       explanations = [
@@ -118,7 +131,7 @@ struct PreviewCase {
           "Listen to the patient’s concern before choosing your next question.")
       ]
       summary =
-        "The learner gives the patient room to explain. This short exchange covers one practice objective."
+        "You asked “\(lines[1].text)” \(name.components(separatedBy: " ").first ?? name) replied “\(lines[2].text)”"
     }
     let results = criteria.enumerated().map { i, criterion in
       ObjectiveResult(
@@ -139,7 +152,7 @@ struct PreviewCase {
       rating: complete
         ? Rating(
           percent: percent, label: key == "mara" ? "Developing" : isExam ? "Strong" : "Demonstrated"
-        ) : nil)
+        ) : nil, nextStep: complete ? nextStep : nil)
     let attempt = Attempt(
       id: encounter.id, patientName: name, phase: "ended", transcriptStatus: "complete",
       reviewStatus: complete ? "available" : "unavailable",

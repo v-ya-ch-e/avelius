@@ -6,7 +6,7 @@ import httpx
 import pytest
 
 from avelius_contracts.examples import example_v2
-from app.assessment import AssessmentError, Sample, assess, build_review
+from app.assessment import AssessmentError, Citation, Recap, Sample, assess, build_review
 from app.assessment_fixture import select_labels
 
 
@@ -34,6 +34,25 @@ def test_half_credit_denominator_and_opportunity():
     assert (review["score_percent"], review["rating"], review["assessable_count"]) == (50, "Developing", 3)
     assert [m["at_ms"] for m in review["moments"]] == [0, 200, 400]
     assert review["criteria"] == []
+
+
+def test_recap_requires_corroborated_words_from_both_speakers():
+    data = sample(0, [("student", "What does a typical week look like for you?"),
+                      ("patient", "My shifts change a lot.")])
+    selection = select_labels(data.payload())
+    citations = [Citation(turn_id=t["id"], speaker=t["speaker"], quote=t["text"]) for t in data.turns]
+    selection.recap = Recap(text="You asked about a typical week. The patient described changing shifts.",
+                            evidence=citations)
+    review = build_review(data, data.payload(), selection)
+    assert review["summary"] == selection.recap.text
+    assert [e["turn_id"] for e in review["summary_evidence"]] == [t["id"] for t in data.turns]
+    selection.recap.evidence[1].quote = "My shifts never change."
+    fallback = build_review(data, data.payload(), selection)
+    assert fallback["summary"] != review["summary"] and "My shifts change a lot." in fallback["summary"]
+    assert "never" not in str(fallback)
+    data.turns[1]["delivery"] = "partial"
+    one_side = build_review(data, data.payload(), selection)
+    assert "Only your side" in one_side["summary"] and not one_side["summary_evidence"]
 
 
 def test_exam_reveals_criteria_and_second_task():

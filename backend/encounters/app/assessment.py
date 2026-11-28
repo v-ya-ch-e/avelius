@@ -38,8 +38,19 @@ class Judgment(StrictModel):
     opportunity: Citation | None
 
 
+class Recap(StrictModel):
+    text: str
+    evidence: list[Citation]
+
+
 class Selection(StrictModel):
     results: list[Judgment]
+    recap: Recap | None = None
+
+
+class ProviderSelection(Selection):
+    # Structured Outputs requires every field, including nullable fields, in the wire schema.
+    recap: Recap | None
 
 
 @dataclass(frozen=True)
@@ -56,7 +67,7 @@ class Sample:
 
     def assessable_turns(self):
         return [{key: t[key] for key in ("id", "speaker", "text", "start_ms")}
-                 for t in self.turns if t["text"] and t["finality"] == "final"
+                 for t in self.turns if t["text"].strip() and t["finality"] == "final"
                  and t["verified_prefix_chars"] == len(t["text"]) and (
                      (t["speaker"] == "patient" and t["delivery"] == "played")
                      or (t["speaker"] == "student" and t["delivery"] == "captured"))]
@@ -88,6 +99,9 @@ heard account supports its details. For clarification or teach-back, examine the
 turns and the authored opportunity. Cite the earlier patient opportunity when required.
 For not_observed require a genuine patient opportunity followed by a student response and
 complete evidence. Use cannot_assess with null citations if the evidence is insufficient.
+Also write a two-sentence recap addressed to the learner as "you". Describe what the learner
+explored and what the patient actually said in response. Cite both speakers using two or three exact dialogue excerpts. Use only heard dialogue for the recap. Keep grades, private case facts
+and next-time advice out of it. Return a null recap if a meaningful exchange is unavailable.
 Never infer clinical facts, add objectives or offer medical advice."""
 
 
@@ -103,7 +117,7 @@ def _responses(payload, instructions, client, model):
             json={"model": model, "store": False, **reasoning, "instructions": instructions,
                   "input": json.dumps(payload), "max_output_tokens": 4096,
                   "text": {"format": {"type": "json_schema", "name": "communication_evidence",
-                                      "strict": True, "schema": Selection.model_json_schema()}}})
+                                      "strict": True, "schema": ProviderSelection.model_json_schema()}}})
         if response.status_code == 429:
             raise AssessmentError("review_rate_limit")
         response.raise_for_status()
@@ -115,7 +129,7 @@ def _responses(payload, instructions, client, model):
             raise AssessmentError("review_refused")
         if len(parts) != 1 or parts[0]["type"] != "output_text":
             raise AssessmentError("invalid_review")
-        return Selection.model_validate_json(parts[0]["text"])
+        return ProviderSelection.model_validate_json(parts[0]["text"])
     except httpx.TimeoutException:
         raise AssessmentError("review_timeout") from None
     except (httpx.HTTPError, ValueError, ValidationError, KeyError, TypeError):
@@ -128,7 +142,9 @@ def _adjudicate(payload, client, model):
     # or a student can repeat a number that the patient already volunteered.
     second = _responses(dict(payload, proposed=first.model_dump()), INSTRUCTIONS + """
 Independently check the proposed actions and opportunities against the original turns.
-Return your own judgments and exact citations. Withhold unsupported credit.""", client, model)
+Return your own judgments and exact citations. Withhold unsupported credit.
+For the recap, retain the proposed text verbatim only if each assertion is supported by the
+cited dialogue. Otherwise return a null recap.""", client, model)
     independent = {j.objective_id: j for j in second.results}
     if len(independent) != len(first.results) or len(independent) != len(second.results):
         raise AssessmentError("invalid_review")
@@ -143,7 +159,8 @@ Return your own judgments and exact citations. Withhold unsupported credit.""", 
         else:
             out.append(Judgment(objective_id=result.objective_id, status="cannot_assess",
                                 action=None, opportunity=None))
-    return Selection(results=out)
+    recap = second.recap if first.recap and second.recap and first.recap.text == second.recap.text else None
+    return Selection(results=out, recap=recap)
 
 
 def assess(sample, client=None):
@@ -172,6 +189,39 @@ def assess(sample, client=None):
     else:
         raise AssessmentError("review_disabled")
     return build_review(sample, payload, selection)
+
+
+def conversation_recap(recap, turns, results):
+    if not turns:
+        return "No complete spoken turns were available to review.", []
+    speakers = {t["speaker"] for t in turns.values()}
+    if len(speakers) == 1:
+        who = "your side" if "student" in speakers else "the patient’s side"
+        return f"Only {who} of the conversation was available to review.", []
+    if recap and 0 < len(recap.text.strip()) <= 600 and 2 <= len(recap.evidence) <= 3:
+        if ({c.speaker for c in recap.evidence} == speakers
+                and all((turn := turns.get(c.turn_id)) and turn["speaker"] == c.speaker
+                        and c.quote.strip() and len(c.quote) <= 4000 and c.quote in turn["text"]
+                        for c in recap.evidence)):
+            return recap.text.strip(), [{"turn_id": c.turn_id, "quote": c.quote} for c in recap.evidence]
+
+    # Quote a real exchange when a narrative could not be corroborated.
+    dialogue = list(turns.values())
+    cited = {e["turn_id"] for r in results for e in r["evidence"]}
+    pairs = [(q, a) for q, a in zip(dialogue, dialogue[1:])
+             if q["speaker"] == "student" and a["speaker"] == "patient"]
+    if not pairs:
+        pairs = [(q, a) for q, a in zip(dialogue, dialogue[1:]) if q["speaker"] != a["speaker"]]
+    pair = max(pairs, key=lambda pair: sum(t["id"] in cited for t in pair))
+    lines, evidence = [], []
+    for turn in pair:
+        spoken = turn["text"].strip()
+        quote = spoken if len(spoken) <= 220 else spoken[:220].rsplit(" ", 1)[0]
+        excerpt = quote + ("…" if quote != spoken else "")
+        lead = "You said" if turn["speaker"] == "student" else "The patient said"
+        lines.append(f"{lead} “{excerpt}”")
+        evidence.append({"turn_id": turn["id"], "quote": quote})
+    return " ".join(lines), evidence
 
 
 def build_review(sample, payload, selection):
@@ -239,11 +289,10 @@ def build_review(sample, payload, selection):
     next_step = next((o["demonstrated"] for o in sample.objectives
                       if any(r["objective_id"] == o["id"] and r["status"] in
                              ("partly_demonstrated", "not_observed") for r in results)), None)
+    summary, sources = conversation_recap(selection.recap, turns, results)
     return Review(transcript_revision=sample.revision, objectives=results,
                   moments=sorted(moments, key=lambda m: (m["at_ms"], m["id"]))[:5],
-                  summary=f"{full} of {denominator} assessable objectives fully demonstrated." if denominator
-                          else "There was insufficient evidence to assess the objectives.",
-                  summary_evidence=next((r["evidence"] for r in results if r["evidence"]), []),
+                  summary=summary, summary_evidence=sources,
                   assessable_count=denominator, demonstrated_count=full, score_percent=percent,
                   rating=rating, criteria=sample.objectives if sample.mode == "exam" else [],
                   next_step=next_step).model_dump(mode="json")

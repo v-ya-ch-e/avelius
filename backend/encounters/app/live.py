@@ -42,9 +42,6 @@ class LivePeer:
 
     async def configure(self, card, history, replay):
         messages = []
-        if not replay:
-            messages.append({"role": "developer", "content": [{"type": "input_text", "text":
-                "Begin now in English with the opening from your role card, then listen."}], "type": "message"})
         for turn in history:
             learner = turn["speaker"] == "student"
             messages.append({"type": "message", "role": "user" if learner else "assistant",

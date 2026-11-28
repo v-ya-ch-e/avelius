@@ -87,7 +87,7 @@ import SwiftUI
       let i = previewCalls.firstIndex(where: { $0.id == active.id }),
       let scenario = OfflinePreview.scenario(for: active.step), var run = active.previewRun,
       run.durationMs == nil,
-      scenario.firstLine(for: active) + run.offsets.count < scenario.dialogue.count
+      scenario.firstLine(for: active) + run.offsets.count < scenario.callTurns(for: active).count
     else { return }
     run.offsets.append(run.elapsed())
     previewCalls[i].previewRun = run
@@ -281,7 +281,7 @@ import SwiftUI
       let call = Encounter(
         id: UUID().uuidString, version: version, step: step,
         parent: parent?.id, moment: moment, parentRevision: revision, replayCue: replayCue, isPreview: true,
-        previewRun: PreviewRun())
+        previewRun: PreviewRun(learnerOpens: true))
       previewCalls.append(call)
       savePreviewCalls()
       destination = .call(call)
