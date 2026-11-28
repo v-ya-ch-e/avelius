@@ -30,7 +30,7 @@ touched=false
 drained=false
 verify_bearer=
 prior_bearer=
-smoke_images_loaded=false
+smoke_import_started=false
 finish() {
   result=$?
   trap - EXIT
@@ -42,8 +42,12 @@ finish() {
     fi
     rm -f "$candidate/runtime.env"
   fi
-  if [[ $smoke_images_loaded == true ]]; then
-    docker image rm "studio-smoke:${release%/*}" "studio-postgres:${release%/*}" >/dev/null || true
+  if [[ $smoke_import_started == true ]]; then
+    for proof_image in "studio-smoke:${release%/*}" "studio-postgres:${release%/*}"; do
+      if docker image inspect "$proof_image" >/dev/null 2>&1; then
+        docker image rm "$proof_image" >/dev/null || echo "Could not remove verification tag $proof_image." >&2
+      fi
+    done
   fi
   rm -f "$candidate/transfer.env" "$candidate/smoke-images.tar.gz"
   rm -rf "$DOCKER_CONFIG"
@@ -78,8 +82,9 @@ unset CASES_IMAGE ENCOUNTERS_IMAGE FRONTEND_IMAGE
 aws ecr get-login-password --region "$AWS_REGION" | docker login --username AWS --password-stdin "$registry" >/dev/null
 mkdir -p fixture
 tar -xzf fixture.tgz -C fixture
+# Docker can restore the first verification tag before an interrupted import exits.
+smoke_import_started=true
 docker load -i smoke-images.tar.gz
-smoke_images_loaded=true
 verify_isolated() (
   export CASES_IMAGE=$fixture_cases ENCOUNTERS_IMAGE=$fixture_encounters FRONTEND_IMAGE=$fixture_frontend
   export STUDIO_SMOKE_IMAGE="studio-smoke:${release%/*}" STUDIO_POSTGRES_IMAGE="studio-postgres:${release%/*}"
