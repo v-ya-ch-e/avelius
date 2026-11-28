@@ -1,4 +1,6 @@
-# Backend contracts
+# Backend contracts and operations
+
+## Backend contracts
 
 - [Authentication and response conventions](access.md)
 - [Local PostgreSQL, services and worker](../backend/README.md)
@@ -8,3 +10,7 @@
 - [Turn reconciliation and provider callback](transcript.md)
 - [Grounded review and Studio analytics](review.md)
 - [Fixture smoke and live verification](smoke.md)
+
+## Operations
+
+Start with the [AWS setup handoff](HUMAN_DEPLOYMENT.md) for account access and the inputs needed for provisioning. The [deployment implementation plan](../plans_and_specs/DEPLOYMENT_PLAN.md) covers infrastructure, release verification and recovery.

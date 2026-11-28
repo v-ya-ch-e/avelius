@@ -1,0 +1,60 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Human operator role for the Avelius production stack in this account and region.
+Resources:
+  BootstrapRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: AveliusBootstrap
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:user/avelius-operator'
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: AveliusStackOperations
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: InspectDeploymentRegion
+                Effect: Allow
+                Action:
+                  - ec2:DescribeAvailabilityZones
+                  - ec2:DescribeSubnets
+                  - ec2:DescribeVpcs
+                  - cloudformation:ValidateTemplate
+                Resource: '*'
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: !Ref AWS::Region
+              - Sid: VerifyAccessStack
+                Effect: Allow
+                Action: cloudformation:DescribeStacks
+                Resource: !Ref AWS::StackId
+              - Sid: PrepareProductionChangeSet
+                Effect: Allow
+                Action: cloudformation:CreateChangeSet
+                Resource: !Sub 'arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/avelius-production/*'
+                Condition:
+                  ArnEquals:
+                    cloudformation:RoleArn: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/AveliusCloudFormationExecution'
+              - Sid: OperateProductionChangeSets
+                Effect: Allow
+                Action:
+                  - cloudformation:DescribeStacks
+                  - cloudformation:DescribeStackEvents
+                  - cloudformation:DescribeChangeSet
+                  - cloudformation:DeleteChangeSet
+                  - cloudformation:ExecuteChangeSet
+                Resource: !Sub 'arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/avelius-production/*'
+              - Sid: PassProductionExecutionRole
+                Effect: Allow
+                Action: iam:PassRole
+                Resource: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/AveliusCloudFormationExecution'
+                Condition:
+                  StringEquals:
+                    iam:PassedToService: cloudformation.amazonaws.com
+Outputs:
+  BootstrapRoleArn:
+    Value: !GetAtt BootstrapRole.Arn
