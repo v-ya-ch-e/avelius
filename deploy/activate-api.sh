@@ -29,6 +29,8 @@ activated=false
 touched=false
 drained=false
 verify_bearer=
+prior_bearer=
+smoke_images_loaded=false
 finish() {
   result=$?
   trap - EXIT
@@ -40,12 +42,15 @@ finish() {
     fi
     rm -f "$candidate/runtime.env"
   fi
+  if [[ $smoke_images_loaded == true ]]; then
+    docker image rm "studio-smoke:${release%/*}" "studio-postgres:${release%/*}" >/dev/null || true
+  fi
   rm -f "$candidate/transfer.env" "$candidate/smoke-images.tar.gz"
   rm -rf "$DOCKER_CONFIG"
   exit "$result"
 }
 trap finish EXIT
-for file in compose.yaml Caddyfile images.env release-runtime.sh fixture.tgz smoke-images.tar.gz SHA256SUMS; do
+for file in compose.yaml Caddyfile images.env release-runtime.sh probe-media.py fixture.tgz smoke-images.tar.gz SHA256SUMS; do
   aws s3 cp "s3://$RELEASE_BUCKET/releases/backend/$release/$file" "$file" --only-show-errors
 done
 sha256sum -c --quiet SHA256SUMS
@@ -53,7 +58,10 @@ source ./release-runtime.sh
 aws s3 cp "s3://$RELEASE_BUCKET/transfers/backend/$release.env" transfer.env --only-show-errors
 verify_bearer=$(sed -n 's/^RELEASE_SMOKE_LEARNER_BEARER=//p' transfer.env)
 [[ $verify_bearer =~ ^[A-Za-z0-9_.-]+$ ]]
-sed '/^RELEASE_SMOKE_LEARNER_BEARER=/d' transfer.env > runtime.env
+prior_bearer=$(sed -n 's/^RELEASE_ROLLBACK_LEARNER_BEARER=//p' transfer.env)
+prior_bearer=${prior_bearer:-$verify_bearer}
+[[ $prior_bearer =~ ^[A-Za-z0-9_.-]+$ ]]
+sed -e '/^RELEASE_SMOKE_LEARNER_BEARER=/d' -e '/^RELEASE_ROLLBACK_LEARNER_BEARER=/d' transfer.env > runtime.env
 rm -f transfer.env
 registry=$(sed -n 's/^CASES_IMAGE=\([^/]*\)\/.*/\1/p' images.env)
 [[ $registry =~ ^[0-9]{12}\.dkr\.ecr\.[a-z0-9-]+\.amazonaws\.com$ ]]
@@ -71,11 +79,17 @@ aws ecr get-login-password --region "$AWS_REGION" | docker login --username AWS 
 mkdir -p fixture
 tar -xzf fixture.tgz -C fixture
 docker load -i smoke-images.tar.gz
+smoke_images_loaded=true
 verify_isolated() (
   export CASES_IMAGE=$fixture_cases ENCOUNTERS_IMAGE=$fixture_encounters FRONTEND_IMAGE=$fixture_frontend
   export STUDIO_SMOKE_IMAGE="studio-smoke:${release%/*}" STUDIO_POSTGRES_IMAGE="studio-postgres:${release%/*}"
   cd fixture
   deploy/studio-candidate-smoke.sh "studio-release-${release##*/}"
 )
+# Verify the predecessor's credential while it still serves, before any migration
+# or drain. Its scoped token may belong to a different issuer during rotation.
+if [[ -n $previous && ( -f $previous/api.compose.yaml || -f $previous/compose.yaml ) ]]; then
+  (cd "$previous" && verify_bearer=$prior_bearer && verify_serving)
+fi
 activate_candidate
 find "$base" -mindepth 3 -maxdepth 3 -type f -name runtime.env ! -path "$candidate/runtime.env" ! -path "$previous/runtime.env" -delete

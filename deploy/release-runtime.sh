@@ -38,6 +38,7 @@ verify_serving() {
     [[ -n $chunk ]] || return 1
     "${request[@]}" --fail -o /dev/null "https://$host$chunk" || return 1
     code=$("${request[@]}" -o /dev/null -w '%{http_code}' "https://$host/v2/studio/paths") && [[ $code == 401 ]] || return 1
+    compose exec -T encounters python - < "$candidate/probe-media.py" || return 1
   fi
   compose exec -T worker python -m app.worker --check
 }
@@ -45,7 +46,7 @@ verify_serving() {
 restore_predecessor() {
   if [[ -n $previous && ( -f $previous/compose.yaml || -f $previous/api.compose.yaml ) ]]; then
     (cd "$candidate" && drain_serving) || echo 'Candidate drain failed; restoring the predecessor.' >&2
-    (cd "$previous" && compose up -d --wait --wait-timeout 120 --remove-orphans && open_admissions && verify_serving)
+    (cd "$previous" && verify_bearer=$prior_bearer && compose up -d --wait --wait-timeout 120 --remove-orphans && open_admissions && verify_serving)
   else
     local host code
     host=$(sed -n 's/^PUBLIC_HOST=//p' "$candidate/runtime.env")

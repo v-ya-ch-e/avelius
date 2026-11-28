@@ -25,7 +25,7 @@ jobs:
         with:
           fetch-depth: 0
       - name: Verify component selection
-        run: python3 -m unittest discover -s .github -p test_ci_scope.py
+        run: python3 -m unittest discover -s .github -p 'test_*.py'
       - name: Select components
         id: scope
         env:

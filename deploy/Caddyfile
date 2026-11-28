@@ -56,6 +56,17 @@
 		file_server @assets
 		@art path_regexp art ^/(workspace|design)/[a-zA-Z0-9_/-]+\.(svg|png|jpg|jpeg|webp)$
 		file_server @art
+		@unknownPage {
+			method GET HEAD
+			header_regexp browser Accept text/html
+			not path /v1 /v1/* /v2 /v2/* /internal /internal/* /health /docs /docs/* /redoc /openapi.json /webhooks/* /_next/* /assets/* /workspace/* /design/*
+		}
+		handle @unknownPage {
+			rewrite * /404.html
+			file_server {
+				status 404
+			}
+		}
 		respond 404
 	}
 }

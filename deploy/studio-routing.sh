@@ -34,6 +34,10 @@ chunk=$(python3 -c 'import re,sys; print(re.search(r"""src="(/_next/static/[^"]+
 probe 200 "$chunk"
 grep -qi 'cache-control: .*immutable' "$tmp/headers"
 probe 200 /builder/__next._tree.txt
+probe 404 /unknown-studio-page -H "Accept: text/html"
+grep -qi "^content-type: text/html" "$tmp/headers"
+probe 404 /v2/unknown -H "Accept: text/html"
+if grep -qi "^content-type: text/html" "$tmp/headers"; then exit 1; fi
 for route in /agt /agt/; do
   probe 200 "$route"
   grep -qi '^clear-site-data: "cache"' "$tmp/headers"
@@ -69,5 +73,6 @@ with httpx.Client(trust_env=False) as client:
     # The seeded assignment may already have been edited since the smoke began.
     assert response.status_code in (200, 409), response.status_code
 PY
+"${compose[@]}" exec -T encounters python - < deploy/probe-media.py
 "${compose[@]}" exec -T worker python -m app.worker --check
 echo "Studio routing, scoped read, private TLS and worker probes passed."

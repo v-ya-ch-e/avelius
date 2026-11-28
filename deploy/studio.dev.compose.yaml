@@ -18,7 +18,7 @@ services:
     volumes: *ca-trust
     environment:
       CASES_URL: https://${PUBLIC_HOST:-studio.localhost}:8443
-      AVELIUS_MEDIA_ORIGINS: https://${PUBLIC_HOST:-studio.localhost}:${STUDIO_PORT:-58443}
+      AVELIUS_MEDIA_ORIGINS: https://${PUBLIC_HOST:-studio.localhost}:${STUDIO_PORT:-58443},https://${PUBLIC_HOST:-studio.localhost}
   worker:
     image: ${ENCOUNTERS_IMAGE:-${COMPOSE_PROJECT_NAME}-encounters}
     volumes: *ca-trust

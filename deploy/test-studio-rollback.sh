@@ -11,6 +11,7 @@ export STUDIO_CA_FILE="$base/root.crt"
 candidate=$base/candidate
 previous=$base/prior
 maintenance=$base/maintenance
+prior_bearer=fixture-predecessor-scope
 mkdir -p "$candidate" "$previous"
 trap 'cd "$root"; deploy/studio-stack.sh "$project" down; rm -rf "$base"' EXIT
 

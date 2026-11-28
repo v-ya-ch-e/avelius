@@ -78,6 +78,11 @@ Resources:
                   - !Sub 'arn:${AWS::Partition}:s3:::${ReleaseBucket}/releases/backend/*'
                   - !Sub 'arn:${AWS::Partition}:s3:::${ReleaseBucket}/transfers/backend/*'
               - Effect: Allow
+                Action: s3:GetObject
+                Resource:
+                  - !Sub 'arn:${AWS::Partition}:s3:::${ReleaseBucket}/releases/backend/verified/*'
+                  - !Sub 'arn:${AWS::Partition}:s3:::${ReleaseBucket}/releases/backend/*/verified-input-*/*'
+              - Effect: Allow
                 Action: s3:DeleteObjectVersion
                 Resource: !Sub 'arn:${AWS::Partition}:s3:::${ReleaseBucket}/transfers/backend/*'
               - Effect: Allow
