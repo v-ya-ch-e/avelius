@@ -30,4 +30,4 @@ The release builder uses `node:24.22.3-bookworm-slim@sha256:873f586f3794f52281bd
 
 Open the deployed origin or disposable TLS ingress and enter a team-issued educator credential. The server grants access to paths and reusable characters independently. Reload requires credential re-entry. Learning paths and Characters are the two primary destinations. Select a published step and choose **View attempts** for its publication history, recorded calls and transcript evidence.
 
-Each lesson save includes its private case and rubric. Learner preview reads the saved server projection and opens no call. A publication freezes the reviewed revision. [Browser service handoff](../docs/studio-contracts.md) · [Local TLS stack](../deploy/README.md) · [Service browser checks](tests/service/README.md)
+Each lesson save includes its private case and rubric. Learner preview reads the saved server projection and opens no call. A publication freezes the reviewed revision. [Acceptance record](../docs/studio-verification.md) · [Browser service handoff](../docs/studio-contracts.md) · [Local TLS stack](../deploy/README.md) · [Service browser checks](tests/service/README.md)
