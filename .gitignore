@@ -20,3 +20,10 @@ thumbs.db
 .venv/
 .pytest_cache/
 .env
+
+node_modules/
+dist/
+xcuserdata/
+DerivedData/
+test-results/
+playwright-report/
