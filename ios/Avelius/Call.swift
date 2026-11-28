@@ -213,20 +213,16 @@ struct CallView: View {
     action: @escaping () -> Void
   ) -> some View {
     Button(action: action) {
-      VStack(spacing: 8) {
-        Image(systemName: icon).font(.title2).contentTransition(.symbolEffect(.replace))
-          .frame(width: 64, height: 64)
-          .learnerGlass(
-            in: Circle(),
-            tint: destructive
-              ? .red.opacity(0.46) : selected ? Theme.color("primary").opacity(0.55) : nil,
-            interactive: true)
-        Text(
-          title == "Microphone" && selected
-            ? "Mic muted" : title == "Captions" && selected ? "Captions on" : title
-        ).font(.caption.weight(.semibold))
-      }.frame(maxWidth: .infinity)
-    }.buttonStyle(.plain).accessibilityValue(
+      Image(systemName: icon).font(.title2).contentTransition(.symbolEffect(.replace))
+        .frame(width: 64, height: 64)
+        .learnerGlass(
+          in: Circle(),
+          tint: destructive
+            ? .red.opacity(0.46) : selected ? Theme.color("primary").opacity(0.55) : nil,
+          interactive: true
+        )
+        .frame(maxWidth: .infinity)
+    }.buttonStyle(.plain).accessibilityLabel(title).accessibilityValue(
       destructive
         ? "" : title == "Microphone" ? (selected ? "Muted" : "Unmuted") : selected ? "On" : "Off")
   }
@@ -239,63 +235,71 @@ private struct GlassControlGroup<Content: View>: View {
   }
 }
 struct PatientOrb: View {
-  @ObservedObject var output: PatientOutput
+  let output: PatientOutput
   let interrupted: Bool
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.scenePhase) private var phase
   var body: some View {
-    let level = interrupted ? 0 : output.level
-    let still = reduceMotion || interrupted || phase != .active
-    ZStack {
-      Circle().fill(Theme.mint.opacity(0.42 * level)).blur(radius: 25)
-        .scaleEffect(reduceMotion ? 1 : 1.06 + 0.25 * level)
-      PatientOrbGradient(still: still, level: level, travel: output.gradientTravel)
-        .saturation(0.86 + 0.75 * level)
-        .contrast(0.94 + 0.31 * level)
-        .brightness(0.09 * level)
-        .scaleEffect(reduceMotion ? 1 : 1 + 0.28 * level)
-    }.frame(width: 168, height: 168).opacity(interrupted ? 0.55 : 1)
-      .animation(reduceMotion || interrupted ? nil : .linear(duration: 0.016), value: level)
+    PatientOrbAnimation(
+      output: output, reduceMotion: reduceMotion,
+      paused: interrupted || phase != .active
+    )
+    .opacity(interrupted ? 0.55 : 1)
+  }
+}
+
+struct PatientOrbAnimation: View {
+  let output: PatientOutput
+  let reduceMotion: Bool
+  var paused = false
+
+  var body: some View {
+    TimelineView(.animation(minimumInterval: reduceMotion ? 1.0 / 20 : 1.0 / 60, paused: paused)) {
+      _ in
+      let frame = output.frame()
+      let level = paused ? 0 : frame.level
+      let still = reduceMotion || paused
+      ZStack {
+        Circle().fill(Theme.mint.opacity(0.42 * level)).blur(radius: 25)
+          .scaleEffect(still ? 1 : frame.scale * 1.06)
+        PatientOrbGradient(level: level, angle: still ? 0 : frame.angle)
+          .saturation(0.86 + 0.75 * level)
+          .contrast(0.94 + 0.31 * level)
+          .brightness(0.09 * level)
+          .scaleEffect(still ? 1 : frame.scale)
+      }
+    }.frame(width: 168, height: 168)
+      .transaction { $0.animation = nil }
       .accessibilityHidden(true)
   }
 }
 
-struct PatientOrbGradient: View {
-  let still: Bool
-  var level: Double = 0
-  var travel: Double = 0
+private struct PatientOrbGradient: View {
+  let level, angle: Double
   var body: some View {
-    TimelineView(.animation(minimumInterval: 1.0 / 60, paused: still)) { tick in
-      let angle =
-        still
-        ? 0
-        : 2 * Double.pi
-          * tick.date.timeIntervalSinceReferenceDate
-          .truncatingRemainder(dividingBy: 12) / 12 + travel
-      ZStack {
-        Artwork(name: "orb").rotationEffect(.degrees(14 * sin(angle)))
-        Canvas { context, size in
-          let bounds = Path(ellipseIn: CGRect(origin: .zero, size: size))
-          func bloom(_ color: Color, x: Double, y: Double, radius: Double) {
-            context.fill(
-              bounds,
-              with: .radialGradient(
-                Gradient(colors: [color, color.opacity(0)]),
-                center: CGPoint(x: x * size.width, y: y * size.height),
-                startRadius: 0, endRadius: size.width * radius))
-          }
-          bloom(
-            Color(red: 0.79 + 0.17 * level, green: 0.96, blue: 0.55 - 0.19 * level).opacity(0.85),
-            x: 0.40 + 0.32 * cos(angle), y: 0.34 + 0.22 * sin(angle), radius: 0.58)
-          bloom(
-            Color(red: 0.49, green: 0.96, blue: 1.0).opacity(0.74),
-            x: 0.56 - 0.30 * sin(angle), y: 0.44 + 0.29 * cos(angle), radius: 0.51)
-          bloom(
-            Color(red: 0.04 + 0.12 * level, green: 0.35 - 0.19 * level, blue: 0.68 + 0.25 * level)
-              .opacity(0.72 + 0.23 * level),
-            x: 0.53 - 0.33 * cos(angle), y: 0.76 - 0.17 * sin(angle), radius: 0.57)
+    ZStack {
+      Artwork(name: "orb").rotationEffect(.degrees(14 * sin(angle)))
+      Canvas { context, size in
+        let bounds = Path(ellipseIn: CGRect(origin: .zero, size: size))
+        func bloom(_ color: Color, x: Double, y: Double, radius: Double) {
+          context.fill(
+            bounds,
+            with: .radialGradient(
+              Gradient(colors: [color, color.opacity(0)]),
+              center: CGPoint(x: x * size.width, y: y * size.height),
+              startRadius: 0, endRadius: size.width * radius))
         }
-      }.clipShape(Circle())
-    }
+        bloom(
+          Color(red: 0.79 + 0.17 * level, green: 0.96, blue: 0.55 - 0.19 * level).opacity(0.85),
+          x: 0.40 + 0.32 * cos(angle), y: 0.34 + 0.22 * sin(angle), radius: 0.58)
+        bloom(
+          Color(red: 0.49, green: 0.96, blue: 1.0).opacity(0.74),
+          x: 0.56 - 0.30 * sin(angle), y: 0.44 + 0.29 * cos(angle), radius: 0.51)
+        bloom(
+          Color(red: 0.04 + 0.12 * level, green: 0.35 - 0.19 * level, blue: 0.68 + 0.25 * level)
+            .opacity(0.72 + 0.23 * level),
+          x: 0.53 - 0.33 * cos(angle), y: 0.76 - 0.17 * sin(angle), radius: 0.57)
+      }
+    }.clipShape(Circle())
   }
 }

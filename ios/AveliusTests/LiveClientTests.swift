@@ -1,5 +1,4 @@
 import AVFoundation
-import Combine
 import SwiftUI
 import XCTest
 
@@ -273,11 +272,12 @@ private final class HTTPContract: URLProtocol {
     let meter = PatientAudioMeter()
     let output = PatientOutput()
     let heard = expectation(description: "Audible speech reaches orb")
-    meter.report = { db, t in
+    let onset = ProcessInfo.processInfo.systemUptime
+    meter.report = { db, _ in
       // A peak of 0.5 on the right only, during half of the 20 ms window, has RMS 0.25.
       XCTAssertEqual(db, 20 * log10(Float(0.25)), accuracy: 0.03)
       Task { @MainActor in
-        output.receive(db, at: t)
+        output.receive(db, at: onset)
         heard.fulfill()
       }
     }
@@ -290,37 +290,34 @@ private final class HTTPContract: URLProtocol {
       meter.didReceive(buffer)
     }
     await fulfillment(of: [heard], timeout: 1)
-    XCTAssertGreaterThan(output.level, 0.6)
-    let peak = output.level
-    try await Task.sleep(for: .milliseconds(240))
-    XCTAssertGreaterThan(output.level, 0)
-    XCTAssertLessThan(output.level, peak)
-    try await Task.sleep(for: .milliseconds(860))
-    XCTAssertEqual(output.level, 0)
+    XCTAssertEqual(output.frame(at: onset).level, 0)
+    let peak = output.frame(at: onset + 0.085).level
+    XCTAssertGreaterThan(peak, 0.6)
+    let release = output.frame(at: onset + 0.24).level
+    XCTAssertGreaterThan(release, 0)
+    XCTAssertLessThan(release, peak)
+    XCTAssertEqual(output.frame(at: onset + 1).level, 0)
     let beforeCutoff = ProcessInfo.processInfo.systemUptime
     output.receive(-15)
     output.reset()
     output.receive(-12, at: beforeCutoff)
-    XCTAssertEqual(output.level, 0)
+    XCTAssertEqual(output.frame().level, 0)
     output.receive(-75)
-    XCTAssertEqual(output.level, 0)
+    XCTAssertEqual(output.frame().level, 0)
   }
 
   func testPreviewPatientSpeechDrivesOrbAndStops() async throws {
     let speech = SampleSpeech()
     defer { speech.stop() }
-    let audible = expectation(description: "Offline patient playback drives the orb")
-    let observer = speech.output.$level.filter { $0 > 0.55 }.prefix(1).sink { _ in audible.fulfill()
-    }
-    defer { observer.cancel() }
     speech.play(OfflinePreview.cases[2].turns[0])
-    await fulfillment(of: [audible], timeout: 10)
+    await waitForSpeech(speech, above: 0.55)
     XCTAssertTrue(speech.issue.isEmpty, speech.issue)
     speech.stop()
     XCTAssertFalse(speech.active)
-    XCTAssertEqual(speech.output.level, 0)
+    XCTAssertEqual(speech.output.frame().level, 0)
     try await Task.sleep(for: .milliseconds(200))
-    XCTAssertEqual(speech.output.level, 0, "Queued meter readings must not restart the stopped orb")
+    XCTAssertEqual(
+      speech.output.frame().level, 0, "Queued meter readings must not restart the stopped orb")
   }
 
   func testEveryPreviewEndsOnItsOwnSummary() throws {
@@ -379,13 +376,8 @@ private final class HTTPContract: URLProtocol {
       let patch = CGRect(x: window.bounds.midX + 87, y: window.bounds.midY, width: 4, height: 4)
       let rest = self.brightPixels(window, in: patch, above: 85)
       XCTAssertTrue(rest.isEmpty)
-      let audible = self.expectation(description: "Actual sample reaches speech level")
-      let observer = speech.output.$level.filter { $0 > 0.65 }.prefix(1).sink { _ in
-        audible.fulfill()
-      }
-      defer { observer.cancel() }
       speech.play(OfflinePreview.cases[2].turns[0])
-      await self.fulfillment(of: [audible], timeout: 5)
+      await self.waitForSpeech(speech, above: 0.65)
       try? await Task.sleep(for: .milliseconds(34))
       XCTAssertGreaterThan(self.brightPixels(window, in: patch, above: 85).count, 8)
       speech.stop()
@@ -456,7 +448,7 @@ private final class HTTPContract: URLProtocol {
 
   func testIdleOrbGradientMovesAndHonorsReduceMotion() async {
     for reduce in [false, true] {
-      let orb = PatientOrbGradient(still: reduce).frame(width: 168, height: 168)
+      let orb = PatientOrbAnimation(output: PatientOutput(), reduceMotion: reduce)
       await attach(orb, reduce ? "Reduced motion orb" : "Idle orb") { window in
         let center = CGRect(
           x: window.bounds.midX - 45, y: window.bounds.midY - 45, width: 90, height: 90)
@@ -464,6 +456,55 @@ private final class HTTPContract: URLProtocol {
         try? await Task.sleep(for: .milliseconds(550))
         let after = self.pixels(window, in: center)
         if reduce { XCTAssertEqual(before, after) } else { XCTAssertNotEqual(before, after) }
+      }
+    }
+  }
+
+  private func waitForSpeech(_ speech: SampleSpeech, above threshold: Double) async {
+    let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+    while speech.output.frame().level < threshold && ContinuousClock.now < deadline && speech.active
+    {
+      try? await Task.sleep(for: .milliseconds(10))
+    }
+    XCTAssertGreaterThanOrEqual(speech.output.frame().level, threshold, speech.issue)
+  }
+
+  func testPulseContinuesBetweenSamplesAndThroughSustainedSpeech() {
+    let output = PatientOutput()
+    var speakingRadii: [Double] = []
+    var previous = output.frame(at: 10)
+    for tick in 0...240 {
+      let time = 10 + Double(tick) / 120
+      let before = output.frame(at: time)
+      if tick.isMultiple(of: 6) {
+        output.receive(-13, at: time)  // A steady voice level reported only every 50 ms.
+      }
+      let after = output.frame(at: time)
+      XCTAssertEqual(after.scale, before.scale, accuracy: 0.00001)
+      XCTAssertEqual(after.angle, before.angle, accuracy: 0.00001)
+      if tick > 40 {
+        speakingRadii.append(after.scale)
+        XCTAssertLessThan(abs(after.scale - previous.scale), 0.012)
+      }
+      previous = after
+    }
+    XCTAssertGreaterThan(speakingRadii.max()! - speakingRadii.min()!, 0.15)
+  }
+
+  func testRenderedIdleOrbPassesThroughIntermediateRadii() async {
+    let orb = PatientOrbAnimation(output: PatientOutput(), reduceMotion: false)
+    await attach(orb, "Idle pulse") { window in
+      let strip = CGRect(x: window.bounds.midX + 70, y: window.bounds.midY, width: 32, height: 1)
+      var edges: [Int] = []
+      for _ in 0..<26 {
+        let pixels = self.brightPixels(window, in: strip, above: 75)
+        guard let edge = pixels.max() else { return XCTFail("Missing orb edge") }
+        edges.append(edge)
+        try? await Task.sleep(for: .milliseconds(85))
+      }
+      XCTAssertGreaterThanOrEqual(Set(edges).count, 4)
+      for (a, b) in zip(edges, edges.dropFirst()) {
+        XCTAssertLessThanOrEqual(abs(b - a), 2, "Idle pulse skipped intermediate radii")
       }
     }
   }
@@ -502,14 +543,22 @@ private final class HTTPContract: URLProtocol {
   )
     async
   {
-    guard
-      let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first
-    else { return XCTFail("Missing scene") }
+    var scene: UIWindowScene?
+    let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+    repeat {
+      scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        .first { $0.activationState == .foregroundActive }
+      if scene != nil { break }
+      try? await Task.sleep(for: .milliseconds(50))
+    } while ContinuousClock.now < deadline
+    guard let scene else { return XCTFail("Visual checks require an active foreground scene") }
+    let previousKeyWindow = scene.keyWindow
     let window = UIWindow(windowScene: scene)
     let host = UIHostingController(
       rootView: ZStack {
         Theme.bg.ignoresSafeArea()
-        view
+        // A standalone hosting controller does not inherit the app WindowGroup’s scene phase.
+        view.environment(\.scenePhase, .active)
       }.foregroundStyle(Theme.text).preferredColorScheme(.dark))
     window.rootViewController = host
     window.overrideUserInterfaceStyle = .dark
@@ -525,6 +574,7 @@ private final class HTTPContract: URLProtocol {
       XCTAssertTrue(window.drawHierarchy(in: window.bounds, afterScreenUpdates: true))
     }
     window.isHidden = true
+    previousKeyWindow?.makeKey()
     let attachment = XCTAttachment(image: image)
     attachment.name = name
     attachment.lifetime = .keepAlways

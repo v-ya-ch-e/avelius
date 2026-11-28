@@ -50,53 +50,69 @@ final class PatientAudioMeter: ConversationAudioObserver, @unchecked Sendable {
   }
 }
 
-@MainActor final class PatientOutput: ObservableObject {
-  @Published private(set) var level: CGFloat = 0
-  @Published private(set) var gradientTravel: Double = 0
-  private var lastSample: TimeInterval = 0
-  private var envelopeTime: TimeInterval = 0
-  private var watchdog: Task<Void, Never>?
+/// A critically damped envelope keeps both size and velocity continuous when
+/// a new audio window changes the target. The view samples it on its own clock.
+private struct SpeechEnvelope {
+  var level = 0.0
+  var velocity = 0.0
+
+  func advanced(toward target: Double, by seconds: Double) -> Self {
+    guard seconds > 0 else { return self }
+    let rate = 32.0
+    let offset = level - target
+    let slope = velocity + rate * offset
+    let decay = exp(-rate * seconds)
+    return Self(
+      level: target + (offset + slope * seconds) * decay,
+      velocity: (velocity - rate * slope * seconds) * decay)
+  }
+}
+
+struct OrbFrame {
+  let level, scale, angle: Double
+}
+
+@MainActor final class PatientOutput {
+  private var envelope = SpeechEnvelope()
+  private var target = 0.0
+  private var lastSample: TimeInterval?
+  private var speechTravel = 0.0
+  // Short callback gaps are normal. Release automatically if output falls silent.
+  private let hold: TimeInterval = 0.09
 
   func receive(_ decibels: Float, at time: TimeInterval = ProcessInfo.processInfo.systemUptime) {
-    guard time > lastSample, decibels.isFinite else { return }
-    lastSample = time
+    guard decibels.isFinite, time.isFinite, time > (lastSample ?? -.infinity) else { return }
+    advance(to: time)
     let normalized = min(1, max(0, Double(decibels + 54) / 45))
-    advance(toward: pow(normalized, 0.91), at: time)
-    guard level > 0, watchdog == nil else { return }
-    watchdog = Task { [weak self] in
-      while !Task.isCancelled {
-        do { try await Task.sleep(for: .milliseconds(17)) } catch { return }
-        guard let self else { return }
-        let now = ProcessInfo.processInfo.systemUptime
-        if now - self.lastSample > 0.043 { self.advance(toward: 0, at: now) }
-        if self.level == 0 {
-          self.watchdog = nil
-          return
-        }
-      }
-    }
+    target = pow(normalized, 0.91)
   }
 
-  private func advance(toward target: Double, at time: TimeInterval) {
-    let elapsed = envelopeTime == 0 ? 0.05 : min(0.1, max(0, time - envelopeTime))
-    envelopeTime = max(time, envelopeTime)
-    let response = target > level ? 0.018 : 0.085
-    let next = level + (target - level) * (1 - exp(-elapsed / response))
-    let value = next > 0.008 ? next : 0
-    // Accumulate travel so speed changes continuously across syllables.
-    if level + value > 0 {
-      gradientTravel = (gradientTravel + elapsed * (level + value) * 2.7)
-        .truncatingRemainder(dividingBy: 2 * .pi)
-    }
-    if value != level { level = value }
+  private func projected(at time: TimeInterval) -> (envelope: SpeechEnvelope, travel: Double) {
+    let elapsed = max(0, time - (lastSample ?? time))
+    let voiced = min(elapsed, hold)
+    let next = envelope.advanced(toward: target, by: voiced)
+      .advanced(toward: 0, by: elapsed - voiced)
+    return (next, speechTravel + target * voiced)
+  }
+
+  private func advance(to time: TimeInterval) {
+    (envelope, speechTravel) = projected(at: time)
+    lastSample = time
+  }
+
+  func frame(at time: TimeInterval = ProcessInfo.processInfo.systemUptime) -> OrbFrame {
+    let motion = projected(at: time)
+    let level = motion.envelope.level < 0.001 ? 0 : min(1, motion.envelope.level)
+    let beat = sin(time * (2 * .pi / 3.2) + 6.5 * motion.travel)
+    let scale = 1 + 0.28 * level + (0.03 + 0.075 * level) * beat
+    let angle = time * (2 * .pi / 12) + 5.4 * motion.travel
+    return OrbFrame(level: level, scale: scale, angle: angle)
   }
 
   func reset() {
-    lastSample = ProcessInfo.processInfo.systemUptime
-    envelopeTime = 0
-    if level != 0 { level = 0 }
-    watchdog?.cancel()
-    watchdog = nil
+    advance(to: ProcessInfo.processInfo.systemUptime)
+    envelope = SpeechEnvelope()
+    target = 0
   }
 }
 
@@ -228,8 +244,14 @@ private final class PreviewPlayback: @unchecked Sendable {
     }
   }
   private func finish(_ success: Bool) {
-    stop()
-    if !success { issue = "The sample voice is unavailable on this device." }
+    if success {
+      // The clip ended naturally. Let its last syllable release into the idle pulse.
+      generation = UUID()
+      active = false
+    } else {
+      stop()
+      issue = "The sample voice is unavailable on this device."
+    }
   }
   func stop() {
     generation = UUID()
