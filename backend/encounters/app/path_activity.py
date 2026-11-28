@@ -13,7 +13,8 @@ from sqlalchemy import select, text, tuple_
 from . import cases_client
 from .attempts_v2 import current_review, get_attempt, not_found, project
 from .db import transaction
-from .models_v2 import PathAttempt
+from .models_v2 import PathAttempt, TranscriptSnapshot
+from .stream_evidence import disclosures
 
 router = APIRouter()
 STUDIO = "/v2/studio/paths/{path_id}/steps/{step_id}"
@@ -95,7 +96,10 @@ def inspect_attempt(path_id: UUID, step_id: UUID, publication_id: UUID, attempt_
         if attempt.mode not in {"practice", "exam"}:
             raise not_found()
         pin = v2.EducatorPin.model_validate({name: attempt.pin[name] for name in v2.EducatorPin.model_fields})
-        return v2.StudioDetail(attempt=project(attempt), review=current_review(session, attempt), pin=pin)
+        snapshot = session.get(TranscriptSnapshot, (attempt.id, attempt.transcript_revision))
+        findings = disclosures(attempt.pin, snapshot.turns) if snapshot else []
+        return v2.StudioDetail(attempt=project(attempt), review=current_review(session, attempt),
+                               pin=pin, disclosures=findings)
 
 
 # Evaluate the cohort and its revision-matching review under a single PostgreSQL statement snapshot.

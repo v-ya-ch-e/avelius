@@ -77,7 +77,7 @@ def test_start_privacy_identity_and_scope(path_call, monkeypatch):
     assert client.post(f"/v2/attempts/{aid}/end", headers=headers, json={"reason":"ended_by_student"}).json()["outcome"] == "failed_to_start"
 
 
-def test_single_use_admission_intent_ambiguous_open_and_reconnect(path_call):
+def test_single_use_admission_intent_ambiguous_open_and_reconnect(path_call, monkeypatch):
     client, sub, pin = path_call
     headers, _, aid = make_call(path_call)
     url = f"/v2/attempts/{aid}"
@@ -100,11 +100,11 @@ def test_single_use_admission_intent_ambiguous_open_and_reconnect(path_call):
     api.mark_open(aid, 1, "test-"+aid)
     api.mark_detached(aid, 1)
     assert client.post(url+"/join", headers=headers).status_code == 409
-    app.state.can_resume = lambda key: str(key) == aid
-    try:
-        second = api.redeem(aid, join()["ticket"])
-    finally:
-        del app.state.can_resume
+    monkeypatch.setattr(app.state, "can_resume", lambda key: str(key) == aid)
+    ticket2 = join()["ticket"]
+    with pytest.raises(SafeError):
+        api.redeem(aid, ticket2, lambda key: False)
+    second = api.redeem(aid, ticket2, app.state.can_resume)
     assert second.epoch == 2 and second.reconnect
     api.mark_lost(aid, 1)
     assert api.is_open(aid, 2)
@@ -158,3 +158,37 @@ def test_unconfirmed_binding_ages_out_of_concurrency_cap(path_call, monkeypatch)
     with transaction() as session:
         session.get(PathAttempt, aid).binding_intent_at = now() - timedelta(hours=2)
     assert client.post(url, headers=headers).status_code == 200
+
+
+def test_fixture_media_entry_point_ends_on_same_revision(path_call):
+    client, _, _ = path_call
+    headers, _, aid = make_call(path_call)
+    url = f"/v2/attempts/{aid}"
+    admission = client.post(url+"/join", headers=headers).json()
+    with client.websocket_connect(admission["media_path"], subprotocols=[admission["transport"]]) as socket:
+        socket.send_json({"type":"admit", "ticket":admission["ticket"]})
+        assert socket.receive_json() == {"type":"ready", "epoch":1}
+        def play():
+            captions = []
+            while True:
+                event = socket.receive_json()
+                if event["type"] == "caption":
+                    captions.append(event["speaker"])
+                elif event["type"] == "audio_end":
+                    socket.send_json({"type":"played", "turn_id":event["turn_id"], "samples":event["samples"]})
+                    break
+                else:
+                    assert event["type"] == "audio"
+            heard = socket.receive_json()
+            assert heard["type"] == "caption" and heard["speaker"] == "patient"
+            return captions
+        play()
+        socket.send_json({"type":"audio", "seq":0, "pcm":"AAA="})
+        assert play() == ["student"]
+        end = client.post(url+"/end", headers=headers, json={"reason":"ended_by_student"})
+        assert end.status_code == 200
+        assert socket.receive_json() == {"type":"state", "state":"ended"}
+    detail = client.get(url, headers=headers).json()["attempt"]
+    snapshot = client.get(url+"/transcript", params={"revision":detail["transcript_revision"]}, headers=headers).json()
+    assert detail["transcript_status"] == "complete" and detail["outcome"] == "ended_by_student"
+    assert snapshot["attempt_id"] == aid and [t["speaker"] for t in snapshot["turns"]] == ["patient","student","patient"]

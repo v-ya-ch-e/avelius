@@ -185,7 +185,7 @@ async def media(socket: WebSocket, attempt_id: UUID):
     binding = call = None
     try:
         admit = await receive(socket, ADMISSION_TIMEOUT, admitting=True)
-        binding = await asyncio.to_thread(attempts_v2.redeem, attempt_id, admit.ticket)
+        binding = await asyncio.to_thread(attempts_v2.redeem, attempt_id, admit.ticket, can_resume)
         if binding.reconnect:
             if not can_resume(attempt_id):
                 raise MediaFault("Reconnect unavailable")
