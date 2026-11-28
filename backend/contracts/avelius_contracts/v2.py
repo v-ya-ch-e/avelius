@@ -100,6 +100,7 @@ class DraftView(Wire):
     draft_revision: Positive
     draft: PathDraft
     current_publication_id: UUID | None
+    checks: list[v1.FieldError]
 
 
 class PathRow(Wire):
@@ -189,7 +190,7 @@ class ActorCard(Wire):
 
 class Assessment(Wire):
     objectives: list[Objective]
-    case_context: Annotated[list[Line], Field(max_length=72)]
+    case_context: Annotated[list[Annotated[str, Field(min_length=1, max_length=4001)]], Field(max_length=72)]
 
 
 class Bundle(Wire):

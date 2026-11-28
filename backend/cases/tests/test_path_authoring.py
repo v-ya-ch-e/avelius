@@ -16,7 +16,7 @@ from app.seed import seed_path
 
 def grants(path, chars=(), role="educator", subject=None):
     now = datetime.now(UTC)
-    claims = dict(sub=subject or "fictional-" + role, role=role, iss="avelius-team", aud="avelius-api", iat=now,
+    claims = dict(sub=subject or f"fictional-{role}-{path}", role=role, iss="avelius-team", aud="avelius-api", iat=now,
                   exp=now + timedelta(minutes=2), case_ids=[], path_ids=[str(path)],
                   character_ids=list(map(str, chars)))
     return {"Authorization": "Bearer " + jwt.encode(claims, Ed25519PrivateKey.from_private_bytes(bytes(range(32))),
