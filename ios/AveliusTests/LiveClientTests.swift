@@ -113,6 +113,67 @@ private final class HTTPContract: URLProtocol {
     }
   }
 
+  /// Run explicitly against the repository's seeded loopback fixture with simulator microphone permission.
+  func testNativePlaybackAgainstLocalRelay() async throws {
+    let env = ProcessInfo.processInfo.environment
+    guard let cases = env["AVELIUS_LOCAL_CASES_PORT"].flatMap(UInt16.init),
+      let encounters = env["AVELIUS_LOCAL_ENCOUNTERS_PORT"].flatMap(UInt16.init),
+      let token = env["AVELIUS_LOCAL_FIXTURE_LEARNER"]
+    else { throw XCTSkip("Requires the local Cases and Encounters fixture services.") }
+    let access = try LearnerAccess(token: token, path: "")
+    let host = "127.0.0.1"
+    func request<T: Decodable>(_ port: UInt16, _ route: String, _ type: T.Type,
+                               method: String = "GET", body: [String: String]? = nil) async throws -> T {
+      let url = try XCTUnwrap(URL(string: "http://" + host + ":" + String(port) + route))
+      var req = URLRequest(url: url, timeoutInterval: 10)
+      req.httpMethod = method
+      req.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+      if let body {
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue(UUID().uuidString, forHTTPHeaderField: "Idempotency-Key")
+        req.httpBody = try JSONEncoder().encode(body)
+      }
+      let (data, response) = try await URLSession.shared.data(for: req)
+      let http = try XCTUnwrap(response as? HTTPURLResponse)
+      guard (200..<300).contains(http.statusCode) else { throw URLError(.badServerResponse) }
+      return try API.decoder.decode(type, from: data)
+    }
+    let path = try await request(cases, "/v2/paths/" + access.pathID, PublishedPath.self)
+    let step = try XCTUnwrap(path.steps.first)
+    let version = try XCTUnwrap(path.publicationId)
+    let attempt = try await request(encounters, "/v2/attempts", Attempt.self, method: "POST",
+      body: ["path_id": access.pathID, "step_id": step.stepId, "expected_publication_id": version])
+    let route = "/v2/attempts/" + attempt.id
+    let join = try await request(encounters, route + "/join", JoinCredential.self, method: "POST")
+    let origin = try XCTUnwrap(URL(string: "ws://" + host + ":" + String(encounters)))
+    let relay = LiveMedia(output: PatientOutput(), origin: origin)
+    relay.muted = true
+    var heardTurn: String?
+    relay.caption = { id, speaker, text in
+      if speaker == "patient" && !text.isEmpty { heardTurn = id }
+    }
+    do {
+      try await relay.connect(join, attempt: attempt.id)
+      let timeout = ContinuousClock.now + .seconds(8)
+      while heardTurn == nil && ContinuousClock.now < timeout {
+        try await Task.sleep(for: .milliseconds(40))
+      }
+    } catch {
+      await relay.stop()
+      _ = try? await request(encounters, route + "/end", Attempt.self, method: "POST",
+                             body: ["reason": "interrupted"])
+      throw error
+    }
+    relay.silence()
+    let ended = try await request(encounters, route + "/end", Attempt.self, method: "POST",
+                                 body: ["reason": "ended_by_student"])
+    await relay.stop()
+    XCTAssertEqual(ended.id, attempt.id)
+    let id = try XCTUnwrap(heardTurn, "The relay only releases the opening caption after native playout.")
+    let transcript = try await request(encounters, route + "/transcript", Transcript.self)
+    XCTAssertTrue(transcript.turns.contains { $0.id == id && !$0.text.isEmpty })
+  }
+
   func testUpdatedBriefRequiresAcknowledgementAndActiveCallKeepsItsVersion() async throws {
     let model = testSession()
     let first = path("v1")

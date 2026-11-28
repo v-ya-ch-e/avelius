@@ -36,6 +36,8 @@ import Foundation
   private let output: PatientOutput
   private let origin: URL
   private var routeObserver: NSObjectProtocol?
+  private var configurationObserver: NSObjectProtocol?
+  private var interruptionObserver: NSObjectProtocol?
 
   init(output: PatientOutput, origin: URL = URL(string: "wss://doubleu.team")!) {
     self.origin = origin
@@ -80,6 +82,21 @@ import Foundation
         do { for await frame in channel.stream { try await ws.send(.string(frame)) } } catch {
           self?.lost()
         }
+      }
+      configurationObserver = NotificationCenter.default.addObserver(
+        forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main
+      ) { [weak self] _ in
+        Task { @MainActor in
+          guard let self, self.active, !self.engine.isRunning else { return }
+          do { try self.restoreIdleEngine() } catch { self.lost() }
+        }
+      }
+      interruptionObserver = NotificationCenter.default.addObserver(
+        forName: AVAudioSession.interruptionNotification, object: nil, queue: .main
+      ) { [weak self] note in
+        guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+          AVAudioSession.InterruptionType(rawValue: raw) == .began else { return }
+        Task { @MainActor in self?.lost() }
       }
       try startAudio()
       routeObserver = NotificationCenter.default.addObserver(forName: AVAudioSession.routeChangeNotification,
@@ -209,6 +226,17 @@ import Foundation
     }
   }
 
+  // Voice processing can renegotiate the hardware format immediately after engine.start().
+  // Resume an idle graph. A graph reset with queued audio has lost its reliable playout clock.
+  private func restoreIdleEngine() throws {
+    guard !engine.isRunning else { return }
+    guard items.isEmpty else { throw ClientError(message: "Audio playback was interrupted.") }
+    player.stop()
+    tail = 0
+    try engine.start()
+    player.play()
+  }
+
   private func receive(_ message: [String: Any]) throws {
     guard active else { return }
     let id = message["turn_id"] as? String ?? ""
@@ -235,6 +263,7 @@ import Foundation
         let src = bytes.bindMemory(to: Int16.self)
         for i in 0..<count { buffer.floatChannelData![0][i] = Float(src[i]) / 32768 }
       }
+      try restoreIdleEngine()
       let start = max(tail, renderSample + 128)
       var item = items[id] ?? Item()
       item.segments.append(Segment(start: start, offset: offset, length: count))
@@ -310,6 +339,8 @@ import Foundation
     capture?.cancel()
     heartbeat?.cancel()
     if let routeObserver { NotificationCenter.default.removeObserver(routeObserver); self.routeObserver = nil }
+    if let configurationObserver { NotificationCenter.default.removeObserver(configurationObserver); self.configurationObserver = nil }
+    if let interruptionObserver { NotificationCenter.default.removeObserver(interruptionObserver); self.interruptionObserver = nil }
     if inputTap {
       engine.inputNode.removeTap(onBus: 0)
       inputTap = false
