@@ -104,8 +104,19 @@ def exercise(p):
     finally:
         p.stack.e("POST", call + "/end", auth=p.learner, json={"reason":"ended_by_student"})
     print("Call ended. Waiting for confirmed closure and the reviewed revision.", flush=True)
-    detail = wait_for(lambda: p.detail(aid), lambda d: d["attempt"]["review_status"] in
-                      {"available","failed","unavailable"} and d["attempt"]["closure"] == "confirmed", timeout=140)
+    previous = None
+    def status():
+        nonlocal previous
+        detail = p.detail(aid)
+        attempt = detail["attempt"]
+        current = tuple(attempt[key] for key in ("closure", "transcript_status", "review_status", "review_reason"))
+        if current != previous:
+            print("Attempt status (closure, transcript, review, reason):", *current, flush=True)
+            previous = current
+        return detail
+    detail = wait_for(status, lambda d: d["attempt"]["review_status"] in {"available","failed","unavailable"}
+                      and d["attempt"]["closure"] in {"confirmed","unconfirmed"}, timeout=140)
+    assert detail["attempt"]["closure"] == "confirmed"
     assert detail["attempt"]["review_status"] == "available", detail["attempt"]["review_reason"]
     rev = detail["review"]["transcript_revision"]
     turns = p.stack.e("GET", call + "/transcript", auth=p.learner, params={"revision":rev}).json()["turns"]
