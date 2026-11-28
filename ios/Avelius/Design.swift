@@ -52,11 +52,19 @@ struct Artwork: View {
 struct Portrait: View {
   let step: LearningStep
   var size: CGFloat = 80
+  var concealIdentity = false
   var body: some View {
-    Artwork(
-      name: ["daniel", "leyla", "mara", "jonas", "eva"].contains(step.portraitKey)
-        ? step.portraitKey : "neutral"
-    ).frame(width: size, height: size).clipShape(Circle())
+    if concealIdentity {
+      Image(systemName: "person.fill.questionmark")
+        .font(.system(size: size * 0.42, weight: .medium)).foregroundStyle(Theme.secondary)
+        .frame(width: size, height: size).background(Theme.surface, in: Circle())
+        .accessibilityHidden(true)
+    } else {
+      Artwork(
+        name: ["daniel", "leyla", "mara", "jonas", "eva"].contains(step.portraitKey)
+          ? step.portraitKey : "neutral"
+      ).frame(width: size, height: size).clipShape(Circle())
+    }
   }
 }
 /// Keep the shared controls available on devices running the original iOS 17 target.

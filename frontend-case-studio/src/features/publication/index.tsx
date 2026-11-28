@@ -95,7 +95,7 @@ export function LearnerProjection({ projection, stepId }: { projection: PublicPa
             </div>
             <div className={styles.focus}>
               <strong>{brief.mode === "practice" ? "Your objectives" : "Your task"}</strong>
-              <p>{brief.task}</p>
+              <p>{brief.mode === "exam" ? "Introduce yourself and let the patient tell you what brought them here." : brief.task}</p>
               {brief.mode === "practice" && (
                 <ul>
                   {brief.objectives.map((o, i) => (

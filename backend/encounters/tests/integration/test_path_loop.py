@@ -139,7 +139,9 @@ def test_second_assignment_exam_preview_and_replay(path_client):
     def inspect_active():
         private_free(p.detail(aid))
         private_free(s.e("GET", f"/v2/attempts/{aid}/transcript", auth=p.learner).json())
+    assert exam["patient_name"] == "Unknown patient"
     complete = p.call(exam, 3, on_active=inspect_active)
+    assert complete["attempt"]["patient_name"] == "Leyla Demir"
     review = complete["review"]
     assert review["score_percent"] == 83 and review["rating"] == "Strong" and review["moments"] == []
     assert "EXAM_PRIVATE" in json.dumps(review["criteria"]) and review["next_step"]

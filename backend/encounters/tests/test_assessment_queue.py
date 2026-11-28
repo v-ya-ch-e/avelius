@@ -160,7 +160,7 @@ def test_retry_keeps_previews_private_and_withholds_active_exam_feedback():
 
     stamp = utcnow()
     source = example_v2("bundle")
-    exam_brief = example_v2("exam_brief")
+    exam_brief = dict(example_v2("exam_brief"), patient_name=source["actor"]["name"])
     preview, exam = uuid4(), uuid4()
     source["step_id"] = exam_brief["step_id"]
     source["brief"] = exam_brief
@@ -209,7 +209,7 @@ def test_exam_criteria_require_explicit_connected_completion_even_without_speech
     monkeypatch.setenv("AVELIUS_REVIEW_DAILY_REQUESTS", "0")
     monkeypatch.setattr(assessment, "_responses", lambda *args: pytest.fail("Unexpected provider request"))
     source = example_v2("bundle")
-    brief = example_v2("exam_brief")
+    brief = dict(example_v2("exam_brief"), patient_name=source["actor"]["name"])
     marker = "FICTIONAL_PRIVATE_EXAM_CRITERION"
     source["assessment"]["objectives"][0]["demonstrated"] = marker
     source.update(step_id=brief["step_id"], brief=brief)

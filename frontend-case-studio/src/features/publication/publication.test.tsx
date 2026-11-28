@@ -10,7 +10,8 @@ it("changes the public brief from practice to a neutral exam without any call co
   expect(screen.getByText("Your objectives")).toBeVisible()
   await userEvent.click(screen.getByRole("button", { name: /Final patient call/ }))
   expect(screen.queryByText("Your objectives")).not.toBeInTheDocument()
-  expect(screen.getByText("Begin a conversation with the assigned patient.")).toBeVisible()
+  expect(screen.getAllByText("Unknown patient").length).toBeGreaterThan(0)
+  expect(screen.getByText("Introduce yourself and let the patient tell you what brought them here.")).toBeVisible()
   expect(screen.getByRole("button", { name: "Start conversation" })).toBeDisabled()
 })
 it("requires a new review if the saved revision changed during confirmation", async () => {
