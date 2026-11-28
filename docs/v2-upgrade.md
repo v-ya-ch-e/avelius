@@ -28,3 +28,9 @@ The v2 starter draft uses its independently authored teaching content. Educators
 ## Fixture result
 
 On 28 November 2026, the local rehearsal passed against PostgreSQL 17.12, baseline `dc364c4` and candidate `cff30ad`. The Cases image ID began `bca06bbed9e3`. The Encounters API and worker used `24d6750b7a00`. The schema heads were `cases_0003` and `encounters_0004`. The reviewed historical attempt was `19302ccd-6b68-4267-bb46-827775e737ee`. After restoring the candidate binaries, the worker assessed retained path attempt `f3716678-3f08-4534-961d-02c850363e3a` at transcript revision 8. The complete test took 62 seconds and made zero external provider calls.
+
+## Candidate proof on the serving host
+
+Before marking a release current, run `bash ./prove-api.sh ./images.env` in its staged directory. Supply the release's `prove-api.sh`, `fixture.compose.yaml`, `release_smoke.py` and the checked-in `backend/postgres/init.sql` staged as `fixture-init.sql`. The host needs Python 3, Docker Compose, both candidate images locally available and access to the pinned PostgreSQL image when it is absent. For a repository checkout the script locates the same SQL in `backend/postgres`. [Fixture manifest](../deploy/fixture.compose.yaml) · [Release proof](../deploy/prove-api.sh)
+
+The script gives its project a unique internal network and a new PostgreSQL volume. It runs migrations and seed, starts both candidate APIs and their worker, then runs a synthetic Mara call from the candidate Encounters image. The proof checks the learner's delivered turn evidence against the current review, opens the matching educator inspection and checks the Studio count. A successful run prints the publication ID, attempt ID and transcript revision. A failed assertion or deadline fails the release gate. The cleanup trap removes the proof's containers, network and volume.
