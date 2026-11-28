@@ -22,6 +22,12 @@ jobs:
           done
           docker compose -f backend/compose.yaml up -d --wait cases encounters worker
           backend/test-db.sh test_ci
+      - name: Verify first-install RDS schema grants
+        run: |
+          db=$(docker run -d -e POSTGRES_DB=avelius -e POSTGRES_PASSWORD=fixture_root -p 127.0.0.1::5432 postgres:17.12)
+          trap 'docker rm -fv "$db" >/dev/null' EXIT
+          port=$(docker port "$db" 5432/tcp)
+          BOOTSTRAP_TEST_PORT=${port##*:} backend/encounters/.venv/bin/python -m pytest -q deploy/test_database_roles.py
       - name: Cases suite
         working-directory: backend/cases
         env:
@@ -32,9 +38,27 @@ jobs:
         env:
           DATABASE_URL: postgresql+psycopg://encounters:encounters_local@127.0.0.1:55432/test_ci
         run: uv run --frozen pytest -q --ignore=tests/integration
+      - name: Release unit-suite containers before the isolated integration stacks
+        run: docker compose -f backend/compose.yaml down --volumes
       - name: Q1 HTTP contracts and privacy
         working-directory: backend/encounters
         run: uv run --frozen pytest -q tests/integration/test_http_contracts.py
       - name: Q2 encounter loop
         working-directory: backend/encounters
         run: uv run --frozen pytest -q -s tests/integration/test_encounter_loop.py
+  infrastructure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: '0.13.9'
+      - name: Validate Frankfurt CloudFormation templates
+        run: uvx --from cfn-lint==1.43.3 cfn-lint -r eu-central-1 -t deploy/bootstrap-role.yaml deploy/production-access.yaml deploy/production.yaml deploy/budget.yaml
+      - name: Validate first-install maintenance configuration
+        env:
+          PUBLIC_HOST: avelius.example
+        run: |
+          docker compose -f deploy/maintenance.compose.yaml config --quiet
+          docker compose -f deploy/maintenance.compose.yaml run --rm --no-deps frontend caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile

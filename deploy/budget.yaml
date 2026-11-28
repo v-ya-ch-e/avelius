@@ -1,0 +1,23 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Monthly gross AWS cost alerts for resources tagged Project=Avelius.
+Parameters:
+  AlertEmail:
+    Type: String
+    NoEcho: true
+Resources:
+  MonthlyBudget:
+    Type: AWS::Budgets::Budget
+    Properties:
+      Budget:
+        BudgetName: avelius-monthly
+        BudgetType: COST
+        BudgetLimit: {Amount: 200, Unit: USD}
+        TimeUnit: MONTHLY
+        CostFilters:
+          TagKeyValue: ['user:Project$Avelius']
+        CostTypes: {IncludeCredit: false, IncludeRefund: false}
+      NotificationsWithSubscribers:
+        - Notification: {NotificationType: ACTUAL, ComparisonOperator: GREATER_THAN, ThresholdType: PERCENTAGE, Threshold: 75}
+          Subscribers: [{SubscriptionType: EMAIL, Address: !Ref AlertEmail}]
+        - Notification: {NotificationType: FORECASTED, ComparisonOperator: GREATER_THAN, ThresholdType: PERCENTAGE, Threshold: 100}
+          Subscribers: [{SubscriptionType: EMAIL, Address: !Ref AlertEmail}]

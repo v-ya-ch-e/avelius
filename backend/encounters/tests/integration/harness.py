@@ -101,13 +101,30 @@ class Stack:
             raise AssertionError(f"Compose {command[0]} failed: {run.stderr[-1800:]}")
         return run.stdout
 
+    def up_ready(self, *services, options=()):
+        self.compose("up", "-d", "--no-build", *options, *services)
+        expected = {service: ("running", "healthy") for service in services}
+        deadline = time.monotonic() + 120
+        while True:
+            rows = self.compose("ps", "--all", "--format", "{{.Service}} {{.State}} {{.Health}}", *services)
+            observed = {}
+            for line in rows.splitlines():
+                name, state, *health = line.split()
+                observed[name] = (state, " ".join(health))
+            if observed == expected:
+                return
+            if time.monotonic() >= deadline or any(
+                    state in {"dead", "exited"} or health == "unhealthy" for state, health in observed.values()):
+                raise AssertionError(f"Fixture did not become healthy: {observed}, expected {expected}")
+            time.sleep(0.5)
+
     def start(self):
-        self.compose("build", "cases", "encounters", timeout=420)
-        self.compose("up", "-d", "--wait", "postgres")
+        self.compose("build", "postgres", "cases", "encounters", timeout=420)
+        self.up_ready("postgres")
         for service in ["cases", "encounters"]:
             self.compose("run", "--rm", "--no-deps", service, "alembic", "upgrade", "head")
         self.compose("run", "--rm", "--no-deps", "cases", "python", "-m", "app.seed")
-        self.compose("up", "-d", "--no-build", "--wait", "cases", "encounters", "worker")
+        self.up_ready("cases", "encounters", "worker")
         self.learner = token("learner-one")
         self.peer = token("learner-two")
         self.teacher = token("educator-one", "educator")
@@ -129,7 +146,8 @@ class Stack:
             else:
                 config[name] = str(value)
         self.override.write_text(json.dumps(self.config))
-        self.compose("up", "-d", "--no-build", "--no-deps", "--wait", "--force-recreate", "worker")
+        self.compose("rm", "--stop", "--force", "worker")
+        self.up_ready("worker", options=("--no-deps",))
 
     def db(self, role="encounters"):
         return psycopg.connect(host="127.0.0.1", port=self.db_port, dbname="avelius",
