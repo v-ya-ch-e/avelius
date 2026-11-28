@@ -60,7 +60,7 @@ struct Root: View {
       }
     }
 #endif
-    .task(id: phase == .active && session.shouldRefreshPath) {
+    .task(id: phase == .active && session.shouldRefreshPath ? session.api.storageScope : nil) {
       guard phase == .active, session.shouldRefreshPath else { return }
       await pollVisible(
         { try await session.refresh() },

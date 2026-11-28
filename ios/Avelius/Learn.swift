@@ -58,11 +58,17 @@ struct LearnView: View {
                 }
               }
             }
-          } else if session.loaded {
-            Text("Your practice will appear here when it is ready.").padding(.vertical, 50)
-              .foregroundStyle(Theme.secondary)
-          } else if session.notice.isEmpty {
-            ProgressView("Loading learning path").padding(.vertical, 50)
+          } else if session.pathError.isEmpty {
+            if session.loaded && session.api.access != nil && session.path == nil {
+              ContentUnavailableView(
+                "Waiting for publication", systemImage: "books.vertical",
+                description: Text("Your educator can publish this path in Case Studio. It will appear here automatically."))
+            } else if session.loaded {
+              Text("Your practice will appear here when it is ready.").padding(.vertical, 50)
+                .foregroundStyle(Theme.secondary)
+            } else if session.notice.isEmpty {
+              ProgressView("Loading learning path").padding(.vertical, 50)
+            }
           }
         }.padding(.horizontal, Theme.inset).padding(.top, 8).padding(.bottom, Theme.inset)
       }.scrollClipDisabled()

@@ -2,6 +2,8 @@
 
 Case Studio and the native learner use the HTTPS origin `https://doubleu.team`. Studio needs an educator grant on the selected path and referenced characters. The iPhone accepts a learner grant for that path from **Learn → profile → Learner account**. Its bundled five-patient path is available immediately. Live Learn displays the steps and order the educator actually published.
 
+If a signed-in learner sees **Waiting for publication**, open the same path in Case Studio and publish its saved draft. Seeding creates a draft. The learner path endpoint returns 404 until the first publication is available, and the foreground iPhone picks it up automatically.
+
 | Screen | Request and behavior |
 | --- | --- |
 | Studio editor | Read or update `/v2/studio/paths/{path}/draft`. Send the editable document and base revision. Preserve edits on failed saves. The character catalogue under `/v2/studio/characters` supplies versioned assignments. |

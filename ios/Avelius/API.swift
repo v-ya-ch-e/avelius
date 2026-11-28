@@ -124,7 +124,9 @@ struct API {
   func learningPath() async throws -> LearningPath? {
     guard let access else { return try await fetch("learn/path", PathResponse.self).path }
     let route = "paths/" + access.pathID
-    let path = try await fetch(route, PublishedPath.self)
+    let path: PublishedPath
+    do { path = try await fetch(route, PublishedPath.self) }
+    catch let error as ClientError where error.status == 404 { return nil }
     guard let publication = path.publicationId else { return nil }
     let progress = try await fetch(
       route + "/progress?publication_id=" + publication, PublishedProgress.self)

@@ -37,7 +37,9 @@ import SwiftUI
       previewCalls[i].previewRun?.interrupted = true
     }
     if !unfinished.isEmpty { savePreviewCalls() }
-    if api.access == nil, let data = defaults.data(forKey: publishedKey),
+    if api.access != nil {
+      showingPreview = false
+    } else if let data = defaults.data(forKey: publishedKey),
       let published = try? JSONDecoder().decode(LearningPath.self, from: data)
     {
       path = published
@@ -177,15 +179,14 @@ import SwiftUI
     let next: LearningPath?
     do { next = try await source.learningPath() } catch {
       if source.access != nil, source.access?.token == api.access?.token,
-        let failure = error as? ClientError, [401, 403, 404].contains(failure.status)
+        let failure = error as? ClientError, [401, 403].contains(failure.status)
       {
         defaults.removeObject(forKey: publishedKey)
-        path = previewPath()
-        showingPreview = true
-        notice =
-          failure.status == 404
-          ? "No published path is available for this learner yet."
-          : "Update the live credential in your learner account."
+        path = nil
+        showingPreview = false
+        loaded = true
+        if case .brief = destination { learn() }
+        throw ClientError(message: "Update the live credential in your learner account.", status: failure.status)
       }
       throw error
     }
@@ -197,16 +198,16 @@ import SwiftUI
   private func applyPath(_ next: LearningPath?) throws {
     let previous = path
     let wasPreview = showingPreview
-    showingPreview = next == nil
-    let displayed = next ?? previewPath()
+    showingPreview = next == nil && api.access == nil
+    let displayed = showingPreview ? previewPath() : next
     if previous != displayed {
       path = displayed
       if api.access == nil, let next { defaults.set(try JSONEncoder().encode(next), forKey: publishedKey) }
     }
-    if next == nil && !wasPreview { defaults.removeObject(forKey: publishedKey) }
+    if next == nil && previous != nil && !wasPreview { defaults.removeObject(forKey: publishedKey) }
     pathError = ""
     if case .brief(let id) = destination {
-      if let step = displayed.steps.first(where: { $0.id == id }) {
+      if let displayed, let step = displayed.steps.first(where: { $0.id == id }) {
         if displayed.versionId != briefVersion || wasPreview != showingPreview {
           changedBrief = true
           destination = .brief(step.id)
@@ -228,17 +229,12 @@ import SwiftUI
     let access = try LearnerAccess(
       token: token, path: pathID.trimmingCharacters(in: .whitespacesAndNewlines))
     let candidate = api.withAccess(access)
-    let next: LearningPath?
-    do { next = try await candidate.learningPath() } catch let error as ClientError where error.status == 404 {
-      next = nil
-    }
+    let next = try await candidate.learningPath()
     try Task.checkCancellation()
     try LearnerAccess.save(access)
     api = candidate
-    path = previewPath()
-    showingPreview = true
     try applyPath(next)
-    notice = next == nil ? "Waiting for a publication on this learner’s path." : ""
+    notice = ""
   }
   func disconnectLearner() throws {
     try LearnerAccess.save(nil)
