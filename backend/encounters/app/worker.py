@@ -5,7 +5,6 @@ from pathlib import Path
 
 from sqlalchemy.exc import SQLAlchemyError
 
-from . import assessment_jobs, attempts_v2, jobs, lifecycle, retention, review
 from .db import check_database
 
 log = logging.getLogger(__name__)
@@ -13,6 +12,7 @@ HEARTBEAT = Path("/tmp/avelius-worker-heartbeat")
 
 
 def run():
+    from . import assessment_jobs, attempts_v2, jobs, lifecycle, retention, review
     from .events import finalize_handler
 
     handlers = {"close": lifecycle.close_handler, "finalize": finalize_handler,
