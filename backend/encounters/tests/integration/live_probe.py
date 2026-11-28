@@ -4,6 +4,7 @@ import base64
 import io
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -146,7 +147,13 @@ def main():
         stack = Stack(Path(tmp))
         configure(stack)
         with proxied_path(stack, Path(tmp), external_tls=True) as client:
-            exercise(client)
+            try:
+                exercise(client)
+            except Exception:
+                logs = stack.compose("logs", "--no-color", "encounters")
+                for message in re.findall(r"Live provider check: [a-zA-Z0-9 _()]+", logs):
+                    print(message[:130], flush=True)
+                raise
 
 
 if __name__ == "__main__":

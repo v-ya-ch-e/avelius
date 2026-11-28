@@ -143,6 +143,9 @@ def proxied_path(stack, tmp, *, external_tls=False):
     for name in ("encounters", "worker"):
         service = stack.config["services"][name]
         service["environment"]["CASES_URL"] = "https://proxy:8443"
+        # As in production, Caddy terminates TLS and forwards the original WSS scheme.
+        if name == "encounters":
+            service["environment"]["FORWARDED_ALLOW_IPS"] = "*"
         service["volumes"] = [f"{tmp}/root.pem:/srv/backend/encounters/.venv/lib/python3.12/site-packages/certifi/cacert.pem:ro"]
     stack.override.write_text(json.dumps(stack.config))
     try:
