@@ -26,16 +26,27 @@ export DOCKER_CONFIG
 DOCKER_CONFIG=$(mktemp -d)
 activated=false
 touched=false
+drained=false
+drain_serving() {
+  # The v1 image predates relay admission and has no drain helper.
+  if compose ps --status running --services | grep -qx encounters; then
+    compose exec -T encounters python -c 'from importlib.util import find_spec; from runpy import run_module; find_spec("app.drain") and run_module("app.drain", run_name="__main__")'
+  fi
+}
 finish() {
   result=$?
   trap - EXIT
   if [[ $activated == false ]]; then
     if [[ $touched == true ]]; then
       if [[ -f "$previous/api.compose.yaml" ]]; then
+        (cd "$candidate" && drain_serving) || result=1
         (cd "$previous" && compose up -d --wait --wait-timeout 90 --remove-orphans) || result=1
       else
         (cd /opt/avelius/maintenance && PUBLIC_HOST=$(sed -n 's/^PUBLIC_HOST=//p' "$candidate/runtime.env") docker compose -f maintenance.compose.yaml up -d --remove-orphans) || result=1
       fi
+    fi
+    if [[ $drained == true && -f "$previous/api.compose.yaml" ]]; then
+      (cd "$previous" && compose exec -T encounters python -c 'from pathlib import Path; Path("/tmp/avelius-draining").unlink(missing_ok=True)') || result=1
     fi
     rm -f "$candidate/runtime.env"
   fi
@@ -50,10 +61,13 @@ compose pull --quiet cases encounters frontend
 compose run --rm --no-deps migrate-cases
 compose run --rm --no-deps migrate-encounters
 compose run --rm --no-deps cases python -m app.seed
+drained=true
+drain_serving
 touched=true
 compose up -d --wait --wait-timeout 120 --remove-orphans cases encounters worker frontend
+compose exec -T encounters python -c 'from pathlib import Path; Path("/tmp/avelius-draining").unlink(missing_ok=True)'
 host=$(sed -n 's/^PUBLIC_HOST=//p' runtime.env)
-for route in /v1/practice /v1/attempts/latest; do
+for route in /v1/practice /v1/attempts/latest /v2/studio/paths/00000000-0000-0000-0000-000000000001/draft /v2/paths/00000000-0000-0000-0000-000000000001/progress?publication_id=00000000-0000-0000-0000-000000000002; do
   code=$(curl --silent --show-error --max-time 10 --resolve "$host:443:127.0.0.1" -o /dev/null -w '%{http_code}' "https://$host$route")
   [[ $code == 401 ]]
 done

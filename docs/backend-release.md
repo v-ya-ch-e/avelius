@@ -27,3 +27,24 @@ An owner installs [backend-release-access.yaml](../deploy/backend-release-access
 A main push runs the locked service, integration and infrastructure checks. The deployment job publishes the tested images under immutable SHA tags and records their digests. SSM downloads the versioned release and temporary dotenv, runs both migration images with their schema-owner logins, seeds the case, starts all runtime containers, and verifies public authentication enforcement and private-route rejection. The activation command serializes changes and restores the previous configuration on failed application replacement. The first release uses the installed maintenance proxy as its fallback. The runner removes the transferred secret version. To retry, run the backend workflow manually on main.
 
 The apex and www return an API landing page. The former /agt and /agt/ links serve the same page and repair the address bar with the History API. The response asks the browser to clear the origin HTTP cache so a cached redirect can expire without a redirect loop. A bookmark or address-bar suggestion explicitly targeting the former path can be updated to the apex.
+
+## Version two runtime
+
+Deploy the additive schema revisions first. The API and worker use separate v2 tables and a dedicated v2 assessment queue. Start the compatible worker before enabling admissions. Keep the v1 images, runtime file and reader available during rollback. Leave the upgraded schemas in place when reverting an image. Re-enable the compatible worker to process parked v2 jobs. The API-only Caddy ingress routes step progress and Studio attempt lists to Encounters before matching the general path routes. The resolver and publication metadata are available on the private upstream listener.
+
+| Runtime setting | Consumer and meaning |
+|---|---|
+| `AVELIUS_V2_REPLAY` | API. Set to 1 to enable new practice replay attempts after verification. |
+| `AVELIUS_V2_ADMISSIONS` | API. Use 1 to enable new v2 attempts and tickets. Historical reads and End remain available during a drain. |
+| `AVELIUS_VOICE_MODE`, `AVELIUS_REVIEW_MODE` | Independent API and worker settings. Supported values are disabled, fixture and openai. Production defaults to disabled. |
+| `OPENAI_REALTIME_API_KEY`, `OPENAI_REALTIME_MODEL` | API only. Use a scoped project key and a voice-capable model approved for the English catalogue. |
+| `OPENAI_REVIEW_API_KEY`, `AVELIUS_REVIEW_MODEL`, `AVELIUS_REVIEW_MODELS` | Worker only. The selected Responses model must be in the comma-separated approved list. |
+| `AVELIUS_OPENAI_PROJECT_VERIFIED`, `AVELIUS_OPENAI_RETENTION_VERIFIED` | Set to 1 after verifying project restrictions, retention and spend approval. Verify current settings for each endpoint before using fictional live calls. |
+| `AVELIUS_VOICE_DAILY_CALLS`, `AVELIUS_VOICE_MAX_SECONDS` | Daily admission budget and maximum connected seconds. Set a positive daily cap and choose a duration up to 3600 seconds within the authorized spend. |
+| `MAX_SIMULTANEOUS_CALLS`, `MAX_GLOBAL_CALLS` | Bound concurrent admissions per subject and across the project. |
+| `AVELIUS_REVIEW_DAILY_REQUESTS`, `AVELIUS_OBSERVATIONS_PER_CALL` | Worker daily Responses request budget and maximum provisional evaluations per call. One live evaluation reserves two requests for scoring and evidence adjudication. |
+| `AVELIUS_MEDIA_ORIGINS` | API. Comma-separated exact browser origins permitted to open the media socket. Native clients can present a ticket without Origin. |
+
+Uvicorn bounds media frames to 8192 bytes and its receive queue to eight frames. A client sends a fresh one-use ticket as its first frame. Keep access logging of media URLs and bodies off. The release helper closes admission and allows connected sessions up to 30 seconds to finish before replacement. A lost session settles through the interruption path. Disable new admissions before rollback and keep a compatible reader available for retained v2 records. Provider charging depends on project pricing, audio and output length. Apply project spend controls in addition to the application request limits.
+
+Set `AVELIUS_PROVIDER_CONFIG_VERSION` and `AVELIUS_REVIEWER_POLICY_VERSION` at publication. Fixture defaults are `realtime-en-v1` and `communication-v2`. For OpenAI append a slash and the actual approved model identifier to each value. Pin a dated model where available, and publish a new version for a model change. Preserve matching readers and workers for historical pins. The worker health command checks database reachability and that its poll loop updated its heartbeat within 90 seconds.

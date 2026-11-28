@@ -82,6 +82,10 @@ jobs:
           docker run --rm -e PUBLIC_HOST=avelius.example -v "$PWD/deploy/api.Caddyfile:/etc/caddy/Caddyfile:ro" caddy@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0 caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
           bash -n deploy/publish-api.sh
           bash -n deploy/activate-api.sh
+          PUBLIC_HOST=avelius.example DEMO_PUBLIC_KEY=fixture SERVICE_TOKEN=fixture ADAPTER_TOKEN=fixture \
+            JOIN_ENCRYPTION_KEY=fixture CASES_IMAGE=fixture-cases ENCOUNTERS_IMAGE=fixture-encounters \
+            CASES_DATABASE_URL=fixture ENCOUNTERS_DATABASE_URL=fixture CASES_MIGRATION_DATABASE_URL=fixture \
+            ENCOUNTERS_MIGRATION_DATABASE_URL=fixture docker compose -f deploy/api.compose.yaml config --quiet
   deploy-api:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     needs: [test, infrastructure]

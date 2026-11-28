@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 from uuid import uuid4
 
 import httpx
@@ -89,6 +90,7 @@ def test_responses_wire_and_failures(monkeypatch, outcome):
                  "AVELIUS_REVIEW_MODELS": "test-model", "OPENAI_REVIEW_API_KEY": "fictional",
                  "AVELIUS_OPENAI_PROJECT_VERIFIED": "1"}.items():
         monkeypatch.setenv(k, v)
+    data = replace(data, reviewer_policy_version="communication-v2/test-model")
     calls = []
     def fake(request):
         body = json.loads(request.content)

@@ -40,13 +40,21 @@ services:
   encounters:
     image: avelius-encounters:local
     build: {context: ., dockerfile: encounters/Dockerfile}
-    environment: *encounters-env
+    command: [uvicorn, app.main:app, --host, "0.0.0.0", --port, "8000", --ws, websockets, --ws-max-size, "8192", --ws-max-queue, "8", --no-access-log]
+    environment:
+      <<: *encounters-env
+      AVELIUS_VOICE_MODE: fixture
+      AVELIUS_V2_ADMISSIONS: "1"
+      AVELIUS_V2_REPLAY: "1"
+      AVELIUS_MEDIA_ORIGINS: http://localhost:3000
     ports: ["127.0.0.1:${ENCOUNTERS_PORT:-58002}:8000"]
     healthcheck: *ready
   worker:
     image: avelius-encounters:local
     command: ["python", "-m", "app.worker"]
-    environment: *encounters-env
+    environment:
+      <<: *encounters-env
+      AVELIUS_REVIEW_MODE: fixture
     healthcheck:
       test: ["CMD", "python", "-m", "app.worker", "--check"]
       interval: 5s
