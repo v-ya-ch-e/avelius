@@ -1,0 +1,70 @@
+{$PUBLIC_HOST}, www.{$PUBLIC_HOST} {
+	root * /srv/studio
+	header ?Cache-Control no-store
+	route {
+		@local {
+			path /v1/* /v2/*
+			header_regexp Origin ^https?://(localhost|127\.0\.0\.1)(:[0-9]+)?$
+		}
+		header @local {
+			Access-Control-Allow-Origin "{http.request.header.Origin}"
+			Access-Control-Allow-Headers "Authorization, Content-Type, Idempotency-Key"
+			Access-Control-Allow-Methods "GET, POST, PUT, OPTIONS"
+			+Vary Origin
+		}
+		@preflight {
+			method OPTIONS
+			path /v1/* /v2/*
+			header_regexp Origin ^https?://(localhost|127\.0\.0\.1)(:[0-9]+)?$
+		}
+		respond @preflight 204
+
+		@cases path /v1/practice /v1/studio/case /v1/studio/assets /v1/studio/cases/*/draft /v1/studio/cases/*/publications /assets/mara-v1.svg /assets/mara-en-v1.mp3
+		reverse_proxy @cases cases:8000
+		@encounters path /v1/attempts /v1/attempts/* /v1/studio/previews/*/disclosures /v1/studio/cases/*/previews /v1/studio/cases/*/attempts /v1/studio/cases/*/stats
+		reverse_proxy @encounters encounters:8000
+		@encountersV2 path_regexp encounters ^/v2/(attempts(/[^/]+(/(join|end|events|media|transcript|review/retry|replays))?)?|paths/[^/]+/progress|studio/paths/[^/]+/steps/[^/]+/(previews|attempts(/[^/]+)?|stats))$
+		reverse_proxy @encountersV2 encounters:8000
+		@casesV2 path_regexp cases ^/v2/(studio/(assets|characters(/[^/]+)?|paths(/[^/]+/(draft|preview|publications(/[^/]+)?|steps/[^/]+/assignment))?)|paths/[^/]+(/steps/[^/]+/brief)?)$
+		reverse_proxy @casesV2 cases:8000
+		@legacy path /agt /agt/
+		header @legacy Clear-Site-Data "\"cache\""
+		handle @legacy {
+			header Content-Type "text/html; charset=utf-8"
+			respond `<!doctype html><html lang="en"><title>Avelius</title><script>history.replaceState(null,"","/");location.reload()</script><a href="/">Open Case Studio</a></html>` 200
+		}
+
+		@pages path / /paths /paths/ /builder /builder/ /characters /characters/ /attempts /attempts/
+		handle @pages {
+			header Cache-Control "no-cache"
+			file_server
+		}
+		@navigation path_regexp navigation ^/(paths/|builder/|characters/|attempts/)?(index|__next\.[^/]+)\.txt$
+		handle @navigation {
+			header Cache-Control "no-cache"
+			file_server
+		}
+		@immutable {
+			path_regexp hash ^/_next/static/.+[.-][0-9a-f]{8,}\.(js|css|woff2|svg|png|jpg|webp)$
+			file
+		}
+		handle @immutable {
+			header Cache-Control "public, max-age=31536000, immutable"
+			file_server
+		}
+		@assets path /_next/static/* /google-sans-license.txt
+		file_server @assets
+		@art path_regexp art ^/(workspace|design)/[a-zA-Z0-9_/-]+\.(svg|png|jpg|jpeg|webp)$
+		file_server @art
+		respond 404
+	}
+}
+
+# Compose-only port. Uses the same publicly trusted certificate as ingress.
+https://{$PUBLIC_HOST}:8443 {
+	route {
+		@resolver path_regexp resolver ^/internal/(v1/cases/[^/]+/(resolve|publications/[^/]+/objectives)|v2/paths/[^/]+/(steps/[^/]+/resolve|publications/[^/]+(/steps/[^/]+/objectives)?))$
+		reverse_proxy @resolver cases:8000
+		respond 404
+	}
+}
