@@ -101,10 +101,11 @@ def _responses(payload, instructions, client):
     key = os.environ.get("OPENAI_REVIEW_API_KEY", "")
     if not key or not model or model not in allowed or os.getenv("AVELIUS_OPENAI_PROJECT_VERIFIED") != "1":
         raise AssessmentError("review_configuration")
+    reasoning = {"reasoning": {"effort": "low"}} if model == "gpt-6.2-astra" else {}
     try:
         response = client.post("https://api.openai.com/v1/responses",
             headers={"Authorization": f"Bearer {key}"},
-            json={"model": model, "store": False, "instructions": instructions,
+            json={"model": model, "store": False, **reasoning, "instructions": instructions,
                   "input": json.dumps(payload), "max_output_tokens": 4096,
                   "text": {"format": {"type": "json_schema", "name": "communication_evidence",
                                       "strict": True, "schema": Selection.model_json_schema()}}})
@@ -160,7 +161,8 @@ def assess(sample, client=None):
         selection = select_labels(payload)
     elif os.getenv("AVELIUS_REVIEW_MODE") == "openai":
         if client is None:
-            with httpx.Client(timeout=httpx.Timeout(10, connect=3), trust_env=False) as http:
+            timeout = 22 if os.environ.get("AVELIUS_REVIEW_MODEL") == "gpt-6.2-astra" else 10
+            with httpx.Client(timeout=httpx.Timeout(timeout, connect=3), trust_env=False) as http:
                 selection = _adjudicate(payload, http)
         else:
             selection = _adjudicate(payload, client)

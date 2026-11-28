@@ -1,65 +1,20 @@
 """Public HTTPS, WebSocket, Postgres and worker acceptance using synthetic audio."""
 import json
 import runpy
-import ssl
 from uuid import uuid4
 
-import httpx
 import pytest
-import trustme
 from websockets.exceptions import ConnectionClosed, InvalidStatus
 
-from .harness import BACKEND, Stack, free_ports, wait_for
-from .path_client import PATH, PRIVATE_MARKERS, STEPS, PathClient, private_free
+from .harness import BACKEND, Stack, wait_for
+from .path_client import PATH, STEPS, private_free, proxied_path
 
 
 @pytest.fixture(scope="module")
 def path_client(tmp_path_factory):
     tmp = tmp_path_factory.mktemp("path-proxy")
-    stack = Stack(tmp)
-    port, = free_ports(1)
-    config = tmp / "Caddyfile"
-    # The fixture supplies its own root. Both listeners retain the production route blocks.
-    ca = trustme.CA()
-    cert = ca.issue_cert("localhost", "www.localhost", "proxy")
-    ca.cert_pem.write_to_path(tmp / "root.pem")
-    cert.cert_chain_pems[0].write_to_path(tmp / "cert.pem")
-    cert.private_key_pem.write_to_path(tmp / "key.pem")
-    release = (BACKEND.parent / "deploy/api.Caddyfile").read_text()
-    release = release.replace("https://{$PUBLIC_HOST}:8443", "https://proxy:8443")
-    release = release.replace("www.{$PUBLIC_HOST} {", "www.{$PUBLIC_HOST} {\n tls /tls/cert.pem /tls/key.pem")
-    release = release.replace("https://proxy:8443 {", "https://proxy:8443 {\n tls /tls/cert.pem /tls/key.pem")
-    config.write_text(release)
-    stack.config["services"]["proxy"] = {
-        "image": "caddy@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0",
-        "ports": [f"127.0.0.1:{port}:443"],
-        "volumes": [f"{config}:/etc/caddy/Caddyfile:ro", f"{tmp}:/tls:ro"],
-        "environment": {"PUBLIC_HOST": "localhost"}}
-    for name in ("encounters", "worker"):
-        service = stack.config["services"][name]
-        service["environment"]["CASES_URL"] = "https://proxy:8443"
-        service["volumes"] = [f"{tmp}/root.pem:/srv/backend/encounters/.venv/lib/python3.12/site-packages/certifi/cacert.pem:ro"]
-    stack.override.write_text(json.dumps(stack.config))
-    try:
-        stack.start()
-        stack.compose("up", "-d", "proxy")
-        stack.tls_context = ssl.create_default_context(cafile=str(tmp / "root.pem"))
-        stack.http.close()
-        stack.http = httpx.Client(verify=stack.tls_context, trust_env=False, timeout=10)
-        stack.urls = {"cases": f"https://localhost:{port}", "encounters": f"https://localhost:{port}"}
-        def proxy_ready():
-            try:
-                return stack.http.get(stack.urls["cases"]).status_code == 200
-            except httpx.TransportError:
-                return False
-        wait_for(proxy_ready, bool)
-        yield PathClient(stack)
-        # Inspect the actual buffers printed by the containers without printing them in CI.
-        logs = stack.compose("logs", "--no-color", "proxy", "cases", "encounters", "worker")
-        for marker in (*PRIVATE_MARKERS, "What does a typical week look like for you?"):
-            assert marker not in logs, "Content was written to a routine log"
-    finally:
-        stack.close()
+    with proxied_path(Stack(tmp), tmp) as client:
+        yield client
 
 
 def test_mara_publish_call_correct_review_and_studio(path_client):

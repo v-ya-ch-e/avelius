@@ -29,7 +29,7 @@ def require_admissions(pin=None):
         raise SafeError(503, "admissions_paused", "New calls are temporarily unavailable.")
     config_version = os.getenv("AVELIUS_PROVIDER_CONFIG_VERSION")
     if mode == "openai" and (os.getenv("AVELIUS_OPENAI_PROJECT_VERIFIED") != "1"
-                            or config_version != "realtime-en-v1/" + os.getenv("OPENAI_REALTIME_MODEL", "")
+                            or config_version != realtime.config_version(os.getenv("OPENAI_REALTIME_MODEL", ""))
                             or (pin is not None and pin["provider_config_version"] != config_version)
                             or not all(os.getenv(name) for name in ("AVELIUS_VOICE_DAILY_CALLS", "MAX_GLOBAL_CALLS",
                                                                     "MAX_SIMULTANEOUS_CALLS", "MAX_JOINS_PER_MINUTE"))):

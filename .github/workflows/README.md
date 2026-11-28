@@ -16,3 +16,5 @@ An integrated deployment requires a main push that changes production inputs and
 Select **Actions → Avelius CI → Run workflow** for a full check of the selected branch. Manual runs exercise verification.
 
 The Case Studio job installs the package's pinned Node and locked dependencies, runs lint, types and component tests, and extracts the static export from the candidate Caddy image for browser tests. The candidate job then probes the same image with isolated TLS, Cases, Encounters, PostgreSQL and worker services and exercises the W10 browser journey and rollback. Changes to the Studio package and candidate ingress select this job.
+
+On main, selecting the `live_smoke` option runs the isolated paid provider check described in the [release runbook](../../docs/backend-release.md#paid-acceptance-run).
