@@ -42,7 +42,7 @@ struct CallView: View {
           )
           .padding(.top, 56).padding(.bottom, 68)
           if encounter.isPreview, let scenario = OfflinePreview.scenario(for: encounter.step) {
-            let lines = scenario.turns
+            let lines = scenario.callTurns(for: encounter)
             let run = encounter.previewRun
             let index = scenario.firstLine(for: encounter) + (run?.offsets.count ?? 1) - 1
             let line = lines[min(index, lines.count - 1)]

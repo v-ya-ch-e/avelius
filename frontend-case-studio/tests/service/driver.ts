@@ -89,6 +89,7 @@ export async function openCall(page:Page,learner:string,attemptId:string) {
       const frame=JSON.parse(String(event.data));
       if (!allowed[frame.type] || Object.keys(frame).sort().join()!==[...allowed[frame.type]].sort().join() ||
         /ACTOR_PRIVATE|EXAM_PRIVATE/.test(String(event.data))) {fault=true;ws.close();return;}
+      if (frame.type==="ready") ws.send(JSON.stringify({type:"ping"}));
       if (frame.type==="audio_end") {
         ws.send(JSON.stringify({type:"played",turn_id:frame.turn_id,samples:frame.samples}));
         ws.send(JSON.stringify({type:"ping"}));

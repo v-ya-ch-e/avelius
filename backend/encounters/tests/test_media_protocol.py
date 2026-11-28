@@ -33,7 +33,6 @@ def test_server_owned_websocket_sends_one_card_and_reports_upstream_loss():
             await socket.send(json.dumps({"type": "session.updated",
                                          "session": session | update["session"]}))
             captured.append(json.loads(await socket.recv()))
-            captured.append(json.loads(await socket.recv()))
             await socket.close(code=1011)
 
         async with serve(fake, "127.0.0.1", 0) as server:
@@ -45,7 +44,7 @@ def test_server_owned_websocket_sends_one_card_and_reports_upstream_loss():
                 await peer.send({"type": "input_audio_buffer.append", "audio": "AAA="})
                 with pytest.raises(MediaFault, match="interrupted"):
                     await peer.receive()
-        assert [e["type"] for e in captured] == ["session.update", "response.create", "input_audio_buffer.append"]
+        assert [e["type"] for e in captured] == ["session.update", "input_audio_buffer.append"]
         assert sum("private-marker" in json.dumps(e) for e in captured) == 1
         assert captured[0]["session"]["tools"] == []
 

@@ -27,15 +27,13 @@ def test_fixture_stream_only_exposes_heard_words_and_has_no_grader_on_audio_path
                 await stream.provider(await peer.receive())
 
         await flush()
-        assert [f["type"] for f in frames] == ["audio", "audio_end"]
-        greeting = UUID(frames[-1]["turn_id"])
-        await stream.client(Receipt(type="played", turn_id=greeting, samples=480))
-        assert frames[-1] == {"type": "caption", "speaker": "patient", "turn_id": str(greeting), "text": "Hello."}
+        assert frames == []
         await stream.client(Audio(type="audio", seq=0, pcm="AAA="))
         await flush()
         first = frames[-1]
         assert first["type"] == "audio_end"
         await stream.client(Receipt(type="played", turn_id=UUID(first["turn_id"]), samples=first["samples"]))
+        assert frames[-1]["speaker"] == "patient" and "shift" in frames[-1]["text"]
         await stream.client(Audio(type="audio", seq=1, pcm="AAA="))
         await flush()
         expected = [e for e in frames if e["type"] == "audio_end"][-1]

@@ -217,7 +217,6 @@ def test_fixture_media_entry_point_ends_on_same_revision(path_call):
             heard = socket.receive_json()
             assert heard["type"] == "caption" and heard["speaker"] == "patient"
             return captions
-        play()
         socket.send_json({"type":"audio", "seq":0, "pcm":"AAA="})
         assert play() == ["student"]
         end = client.post(url+"/end", headers=headers, json={"reason":"ended_by_student"})
@@ -226,7 +225,7 @@ def test_fixture_media_entry_point_ends_on_same_revision(path_call):
     detail = client.get(url, headers=headers).json()["attempt"]
     snapshot = client.get(url+"/transcript", params={"revision":detail["transcript_revision"]}, headers=headers).json()
     assert detail["transcript_status"] == "complete" and detail["outcome"] == "ended_by_student"
-    assert snapshot["attempt_id"] == aid and [t["speaker"] for t in snapshot["turns"]] == ["patient","student","patient"]
+    assert snapshot["attempt_id"] == aid and [t["speaker"] for t in snapshot["turns"]] == ["student","patient"]
 
 def test_next_step_requires_passing_current_review(path_call):
     client, sub, pin = path_call

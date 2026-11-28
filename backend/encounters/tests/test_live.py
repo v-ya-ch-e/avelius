@@ -9,11 +9,11 @@ from websockets.asyncio.server import serve
 
 from app import live, realtime
 from app.live_stream import LiveStream
-from app.media_protocol import MediaFault, Receipt
+from app.media_protocol import Audio, MediaFault, Receipt
 
 
-@pytest.mark.parametrize("command_error", [False, True])
-def test_one_live_session_private_card_replay_and_remote_close(monkeypatch, command_error):
+@pytest.mark.parametrize("command_error,replay", [(False, False), (True, True)])
+def test_one_live_session_private_card_replay_and_remote_close(monkeypatch, command_error, replay):
     async def scenario():
         requests, received = [], []
         close_event = asyncio.Event()
@@ -40,15 +40,15 @@ def test_one_live_session_private_card_replay_and_remote_close(monkeypatch, comm
             async with live.open_live(SimpleNamespace(attempt_id=uuid4())) as peer:
                 history = [dict(speaker="student", text="How has your morning been?"),
                            dict(speaker="patient", text="Usually.")]
-                assert await peer.configure({"voice": "coral", "name": "private-marker"}, history, True) == "live_test"
+                assert await peer.configure({"voice": "coral", "name": "private-marker"}, history if replay else [], replay) == "live_test"
             assert peer.confirmed
         assert requests == ["/v1/live/sessions", "/v1/live/sessions/live_test/attach"]
         assert len(received) == 1 and json.dumps(received).count("private-marker") == 1
         config = received[0]["session"]
         assert config["store"] is False and config["delegation"] == {"type": "client"}
-        assert config["model"] == "gpt-live-1.1" and "Wait for the learner" in config["instructions"]
-        assert [(item["role"], item["content"][0]["type"]) for item in config["input"]] == [
-            ("user", "input_text"), ("assistant", "output_text")]
+        assert config["model"] == "gpt-live-1.1" and "Wait silently for the caller to speak first" in config["instructions"]
+        assert [(item["role"], item["content"][0]["type"]) for item in config["input"]] == ([
+            ("user", "input_text"), ("assistant", "output_text")] if replay else [])
 
     asyncio.run(scenario())
 
@@ -122,6 +122,7 @@ def test_timestamped_playout_correction_and_caption_isolation():
                      delta=base64.b64encode(b"\x00\x10" * 2400).decode())
         fragment = dict(type="session.output_transcript.delta", start_ms=110, end_ms=190,
                         event_id="out1", delta="Usually.")
+        await stream.client(Audio(type="audio", seq=0, pcm=audio["delta"]))
         await stream.provider(fragment)
         await stream.provider(audio)
         await stream.provider(audio)
@@ -173,9 +174,15 @@ def test_live_listening_silence_and_late_input_caption_do_not_cut_the_reply():
 
         silence, voice = bytes(4800), b"\x00\x11" * 2400
         for start in range(0, 5200, 100):
-            await audio(start, silence)
+            await audio(start, voice if start == 1000 else silence)
         assert not public and not observations and not stream.items
 
+        await stream.client(Audio(type="audio", seq=0, pcm=base64.b64encode(silence).decode()))
+        await audio(5100, voice)  # Repeated range from before the learner spoke.
+        await stream.provider(dict(type="session.output_transcript.delta", event_id="early",
+                                   start_ms=5000, end_ms=5070, delta="Unprompted greeting"))
+        assert not public and not stream.items
+        await stream.client(Audio(type="audio", seq=1, pcm=base64.b64encode(voice).decode()))
         await audio(5200, voice)
         first = stream.output
         await stream.provider(dict(type="session.input_transcript.delta", event_id="in_1",
@@ -184,7 +191,7 @@ def test_live_listening_silence_and_late_input_caption_do_not_cut_the_reply():
                                    start_ms=5210, end_ms=5290, delta="Hi"))
         for start in range(5300, 6100, 100):
             await audio(start, silence)
-        assert first.completed and not first.stopped and not commands
+        assert first.completed and not first.stopped and all(c["type"] == "session.input_audio.append" for c in commands)
         await stream.client(Receipt(type="played", turn_id=first.turn_id, samples=first.sent))
         assert [(f["speaker"], f["text"]) for f in public if f["type"] == "caption"] == [
             ("student", "Hello"), ("patient", "Hi")]

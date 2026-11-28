@@ -58,6 +58,8 @@ def test_wss_admission_origin_product_only_and_sanitized_failure(call, tmp_path,
                     duplicate.send(json.dumps({"type":"admit","ticket":ticket}))
                     with pytest.raises(ConnectionClosed):
                         duplicate.recv(timeout=2)
+                ws.send(json.dumps({"type":"audio", "seq":0, "pcm":"AAA="}))
+                assert json.loads(ws.recv(timeout=2))["speaker"] == "student"
                 received = []
                 for expected in ["audio", "audio_end"]:
                     frame = json.loads(ws.recv(timeout=2))
