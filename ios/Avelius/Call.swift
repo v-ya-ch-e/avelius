@@ -221,17 +221,56 @@ struct PatientOrb: View {
   @ObservedObject var output: PatientOutput
   let interrupted: Bool
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.scenePhase) private var phase
   var body: some View {
-    let amount = interrupted ? 0 : output.level
+    let level = interrupted ? 0 : output.level
+    let still = reduceMotion || interrupted || phase != .active
     ZStack {
-      Circle().fill(Theme.mint.opacity(0.25 * amount)).blur(radius: 16)
-        .scaleEffect(reduceMotion ? 1 : 1 + 0.24 * amount)
-      Artwork(name: "orb").clipShape(Circle())
-        .overlay(Circle().stroke(.white.opacity(0.10 + 0.34 * amount), lineWidth: 1.2))
-        .brightness(0.075 * amount)
-        .scaleEffect(reduceMotion ? 1 : 1 + 0.125 * amount)
+      Circle().fill(Theme.mint.opacity(0.32 * level)).blur(radius: 18)
+        .scaleEffect(reduceMotion ? 1 : 1.06 + 0.25 * level)
+      PatientOrbGradient(still: still)
+        .overlay(Circle().stroke(.white.opacity(0.12 + 0.22 * level), lineWidth: 1))
+        .brightness(0.07 * level)
+        .scaleEffect(reduceMotion ? 1 : 1 + 0.22 * level)
     }.frame(width: 168, height: 168).opacity(interrupted ? 0.55 : 1)
-      .animation(.easeOut(duration: reduceMotion ? 0.12 : 0.07), value: amount)
+      .animation(reduceMotion || interrupted ? nil : .linear(duration: 0.04), value: level)
       .accessibilityHidden(true)
+  }
+}
+
+struct PatientOrbGradient: View {
+  let still: Bool
+  var body: some View {
+    TimelineView(.animation(minimumInterval: 1.0 / 30, paused: still)) { tick in
+      let angle =
+        still
+        ? 0
+        : 2 * Double.pi
+          * tick.date.timeIntervalSinceReferenceDate
+          .truncatingRemainder(dividingBy: 12) / 12
+      ZStack {
+        Artwork(name: "orb").rotationEffect(.degrees(14 * sin(angle)))
+        Canvas { context, size in
+          let bounds = Path(ellipseIn: CGRect(origin: .zero, size: size))
+          func bloom(_ color: Color, x: Double, y: Double, radius: Double) {
+            context.fill(
+              bounds,
+              with: .radialGradient(
+                Gradient(colors: [color, color.opacity(0)]),
+                center: CGPoint(x: x * size.width, y: y * size.height),
+                startRadius: 0, endRadius: size.width * radius))
+          }
+          bloom(
+            Color(red: 0.79, green: 0.96, blue: 0.55).opacity(0.85),
+            x: 0.40 + 0.32 * cos(angle), y: 0.34 + 0.22 * sin(angle), radius: 0.58)
+          bloom(
+            Color(red: 0.49, green: 0.96, blue: 1.0).opacity(0.74),
+            x: 0.56 - 0.30 * sin(angle), y: 0.44 + 0.29 * cos(angle), radius: 0.51)
+          bloom(
+            Color(red: 0.04, green: 0.35, blue: 0.68).opacity(0.72),
+            x: 0.53 - 0.33 * cos(angle), y: 0.76 - 0.17 * sin(angle), radius: 0.57)
+        }
+      }.clipShape(Circle())
+    }
   }
 }

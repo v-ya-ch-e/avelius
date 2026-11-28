@@ -291,7 +291,11 @@ private final class HTTPContract: URLProtocol {
     }
     await fulfillment(of: [heard], timeout: 1)
     XCTAssertGreaterThan(output.level, 0.6)
-    try await Task.sleep(for: .milliseconds(330))
+    let peak = output.level
+    try await Task.sleep(for: .milliseconds(240))
+    XCTAssertGreaterThan(output.level, 0)
+    XCTAssertLessThan(output.level, peak)
+    try await Task.sleep(for: .milliseconds(860))
     XCTAssertEqual(output.level, 0)
     let beforeCutoff = ProcessInfo.processInfo.systemUptime
     output.receive(-15)
@@ -306,7 +310,7 @@ private final class HTTPContract: URLProtocol {
     let speech = SampleSpeech()
     defer { speech.stop() }
     let audible = expectation(description: "Offline patient playback drives the orb")
-    let observer = speech.output.$level.filter { $0 > 0.05 }.prefix(1).sink { _ in audible.fulfill()
+    let observer = speech.output.$level.filter { $0 > 0.55 }.prefix(1).sink { _ in audible.fulfill()
     }
     defer { observer.cancel() }
     speech.play("Usually I take it in the morning.")
@@ -315,6 +319,8 @@ private final class HTTPContract: URLProtocol {
     speech.stop()
     XCTAssertFalse(speech.active)
     XCTAssertEqual(speech.output.level, 0)
+    try await Task.sleep(for: .milliseconds(200))
+    XCTAssertEqual(speech.output.level, 0, "Queued meter readings must not restart the stopped orb")
   }
 
   func testCaseBriefSheetAtStandardAndAccessibleTextSizes() async {

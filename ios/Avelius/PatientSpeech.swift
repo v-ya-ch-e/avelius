@@ -53,29 +53,41 @@ final class PatientAudioMeter: ConversationAudioObserver, @unchecked Sendable {
 @MainActor final class PatientOutput: ObservableObject {
   @Published private(set) var level: CGFloat = 0
   private var lastSample: TimeInterval = 0
+  private var envelopeTime: TimeInterval = 0
   private var watchdog: Task<Void, Never>?
 
   func receive(_ decibels: Float, at time: TimeInterval = ProcessInfo.processInfo.systemUptime) {
-    guard time >= lastSample, decibels.isFinite else { return }
+    guard time > lastSample, decibels.isFinite else { return }
     lastSample = time
-    // Map a conversational dynamic range to motion and suppress the room noise floor.
-    let target = CGFloat(min(1, max(0, (decibels + 52) / 40)))
-    let next = level + (target - level) * (target > level ? 0.74 : 0.36)
-    if next > 0.012 { level = next } else if level != 0 { level = 0 }
+    let normalized = min(1, max(0, Double(decibels + 55) / 38))
+    advance(toward: pow(normalized, 0.82), at: time)
     guard level > 0, watchdog == nil else { return }
     watchdog = Task { [weak self] in
       while !Task.isCancelled {
-        do { try await Task.sleep(for: .milliseconds(120)) } catch { return }
+        do { try await Task.sleep(for: .milliseconds(33)) } catch { return }
         guard let self else { return }
-        if self.level == 0 || ProcessInfo.processInfo.systemUptime - self.lastSample >= 0.115 {
-          self.reset()
+        let now = ProcessInfo.processInfo.systemUptime
+        if now - self.lastSample > 0.065 { self.advance(toward: 0, at: now) }
+        if self.level == 0 {
+          self.watchdog = nil
           return
         }
       }
     }
   }
+
+  private func advance(toward target: Double, at time: TimeInterval) {
+    let elapsed = envelopeTime == 0 ? 0.05 : min(0.1, max(0, time - envelopeTime))
+    envelopeTime = max(time, envelopeTime)
+    let response = target > level ? 0.044 : 0.17
+    let next = level + (target - level) * (1 - exp(-elapsed / response))
+    let value = next > 0.008 ? next : 0
+    if value != level { level = value }
+  }
+
   func reset() {
     lastSample = ProcessInfo.processInfo.systemUptime
+    envelopeTime = 0
     if level != 0 { level = 0 }
     watchdog?.cancel()
     watchdog = nil
@@ -104,18 +116,77 @@ private final class RenderedLine: @unchecked Sendable {
   deinit { try? FileManager.default.removeItem(at: url) }
 }
 
+/// AVAudioPlayer can activate the audio session inside play(). Confine the whole
+/// player lifecycle to the same serial queue as session configuration and metering.
+private final class PreviewPlayback: @unchecked Sendable {
+  private static let queue = DispatchQueue(
+    label: "app.avelius.preview-playback", qos: .userInitiated)
+  private static weak var owner: PreviewPlayback?
+  private var player: AVAudioPlayer?
+  private var timer: DispatchSourceTimer?
+
+  func start(
+    _ data: Data, meter: @escaping @Sendable (Float, TimeInterval) -> Void,
+    completed: @escaping @Sendable (Bool) -> Void
+  ) {
+    Self.queue.async { [self] in
+      Self.owner?.clear()
+      do {
+        let session = AVAudioSession.sharedInstance()
+        try session.setCategory(.playback, mode: .spokenAudio)
+        try session.setActive(true)
+        Self.owner = self
+        let player = try AVAudioPlayer(data: data)
+        self.player = player
+        player.isMeteringEnabled = true
+        guard player.play() else {
+          self.clear()
+          completed(false)
+          return
+        }
+        let timer = DispatchSource.makeTimerSource(queue: Self.queue)
+        self.timer = timer
+        timer.setEventHandler { [weak self] in
+          guard let self, let player = self.player else { return }
+          guard player.isPlaying else {
+            self.clear()
+            completed(true)
+            return
+          }
+          player.updateMeters()
+          meter(player.averagePower(forChannel: 0), ProcessInfo.processInfo.systemUptime)
+        }
+        timer.schedule(deadline: .now(), repeating: .milliseconds(33))
+        timer.resume()
+      } catch {
+        self.clear()
+        completed(false)
+      }
+    }
+  }
+
+  func stop() { Self.queue.async { self.clear() } }
+
+  private func clear() {
+    timer?.cancel()
+    timer = nil
+    player?.stop()
+    player = nil
+    if Self.owner === self {
+      Self.owner = nil
+      try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
+  }
+}
+
 /// Optional on-device playback for fictional patient lines in the offline preview.
 @MainActor final class SampleSpeech: ObservableObject {
   let output = PatientOutput()
   @Published private(set) var active = false
   @Published private(set) var issue = ""
+  private let playback = PreviewPlayback()
   private var synth: AVSpeechSynthesizer?
-  private var player: AVAudioPlayer?
   private var generation = UUID()
-  private var meterTask: Task<Void, Never>?
-  private var ownsAudioSession = false
-  private static let audioSessionQueue = DispatchQueue(
-    label: "app.avelius.preview-audio-session", qos: .userInitiated)
 
   func play(_ text: String) {
     stop()
@@ -131,66 +202,32 @@ private final class RenderedLine: @unchecked Sendable {
         guard let data = try line.append(buffer) else { return }
         Task { @MainActor in
           guard let self, self.generation == request else { return }
-          do { try self.playAudio(data) } catch { self.failed() }
+          self.playback.start(data) { [weak self] level, time in
+            Task { @MainActor in
+              guard let self, self.generation == request else { return }
+              self.output.receive(level, at: time)
+            }
+          } completed: { [weak self] success in
+            Task { @MainActor in
+              guard let self, self.generation == request else { return }
+              self.finish(success)
+            }
+          }
         }
       } catch {
-        Task { @MainActor in if self?.generation == request { self?.failed() } }
+        Task { @MainActor in if self?.generation == request { self?.finish(false) } }
       }
     }
   }
-
-  private func playAudio(_ data: Data) throws {
-    player = try AVAudioPlayer(data: data)
-    let request = generation
-    ownsAudioSession = true
-    Self.audioSessionQueue.async { [weak self] in
-      do {
-        let session = AVAudioSession.sharedInstance()
-        try session.setCategory(.playback, mode: .spokenAudio)
-        try session.setActive(true)
-        Task { @MainActor in
-          guard let self, self.generation == request else { return }
-          self.startMetering()
-        }
-      } catch {
-        Task { @MainActor in if self?.generation == request { self?.failed() } }
-      }
-    }
-  }
-  private func startMetering() {
-    guard let player else { return }
-    player.isMeteringEnabled = true
-    guard player.play() else {
-      failed()
-      return
-    }
-    meterTask = Task { [weak self] in
-      while !Task.isCancelled && player.isPlaying {
-        player.updateMeters()
-        self?.output.receive(player.averagePower(forChannel: 0))
-        do { try await Task.sleep(for: .milliseconds(33)) } catch { return }
-      }
-      if !Task.isCancelled { self?.stop() }
-    }
-  }
-  private func failed() {
+  private func finish(_ success: Bool) {
     stop()
-    issue = "The sample voice is unavailable on this device."
+    if !success { issue = "The sample voice is unavailable on this device." }
   }
   func stop() {
     generation = UUID()
-    meterTask?.cancel()
-    meterTask = nil
+    playback.stop()
     synth?.stopSpeaking(at: .immediate)
     synth = nil
-    player?.stop()
-    player = nil
-    if ownsAudioSession {
-      Self.audioSessionQueue.async {
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-      }
-      ownsAudioSession = false
-    }
     active = false
     issue = ""
     output.reset()
