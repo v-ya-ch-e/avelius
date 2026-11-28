@@ -5,6 +5,12 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      live_smoke:
+        description: Run one paid GPT-Live call and Responses assessment on disposable data
+        type: boolean
+        required: false
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -12,6 +18,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   changes:
+    if: github.event_name != 'workflow_dispatch' || !inputs.live_smoke
     runs-on: ubuntu-latest
     outputs:
       test: ${{ steps.scope.outputs.test }}
@@ -215,3 +222,36 @@ jobs:
           OPENAI_REVIEW_API_KEY: ${{ secrets.OPENAI_REVIEW_API_KEY }}
           RELEASE_SMOKE_LEARNER_BEARER: ${{ secrets.RELEASE_SMOKE_LEARNER_BEARER }}
         run: deploy/publish-api.sh
+  live-smoke:
+    if: github.event_name == 'workflow_dispatch' && inputs.live_smoke && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    concurrency:
+      group: avelius-paid-smoke
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: '0.13.9'
+      - name: Prepare the isolated call client and candidate services
+        run: |
+          command -v espeak || { sudo apt-get update -qq && sudo apt-get install -y -qq espeak; }
+          (cd backend/encounters && uv sync --frozen)
+          docker compose -f backend/compose.yaml build cases encounters
+      - name: Call a fictional patient through Avelius and verify the reviewed transcript
+        id: call
+        working-directory: backend/encounters
+        env:
+          OPENAI_REALTIME_API_KEY: ${{ secrets.OPENAI_REALTIME_API_KEY }}
+          OPENAI_REVIEW_API_KEY: ${{ secrets.OPENAI_REVIEW_API_KEY }}
+          AVELIUS_CASES_IMAGE: avelius-cases:latest
+          AVELIUS_ENCOUNTERS_IMAGE: avelius-encounters:local
+        run: .venv/bin/python -m tests.integration.live_probe
+      - name: Check the reviewer independently after a failed call
+        if: failure() && steps.call.outcome == 'failure'
+        working-directory: backend/encounters
+        env:
+          OPENAI_REVIEW_API_KEY: ${{ secrets.OPENAI_REVIEW_API_KEY }}
+        run: .venv/bin/python -m tests.integration.live_probe --review-only
