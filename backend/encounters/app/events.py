@@ -43,8 +43,12 @@ def receipt(session, aid, source, key):
 def _playback(attempt, states, event):
     data = event.data
     key = data.source_turn_key
+    if not transcript.within_recording(attempt, data.played_through_ms):
+        raise SafeError(422, "outside_call", "The playback is outside the recorded interval.")
     for i, row in enumerate(states):
         if row.speaker == "patient" and key in row.source_keys.values():
+            if not transcript.within_recording(attempt, row.start_ms + data.played_through_ms):
+                raise SafeError(422, "outside_call", "The playback is outside the recorded interval.")
             prefix = voice.get_adapter().playback_prefix(attempt.provider_conversation_id, key, data.played_through_ms)
             states[i] = verify_playback(row, data.played_through_ms, data.interrupted, prefix)
             return
@@ -78,10 +82,9 @@ def client_events(a: UUID, body: EventBatch, claims: Claims = Depends(user_auth)
                 continue
             if not attempt.started_at:
                 raise SafeError(409, "call_not_connected", "Connect the call before sending transcript events.")
-            if attempt.ended_at:
-                duration = int((attempt.ended_at - attempt.started_at).total_seconds() * 1000)
-                if event.at_ms > duration or (event.type == "turn_update" and event.data.start_ms > duration):
-                    raise SafeError(422, "outside_call", "The event is outside the recorded interval.")
+            if (not transcript.within_recording(attempt, event.at_ms) or
+                    (event.type == "turn_update" and not transcript.within_recording(attempt, event.data.start_ms))):
+                raise SafeError(422, "outside_call", "The event is outside the recorded interval.")
             if event.type == "playback":
                 _playback(attempt, states, event)
             else:

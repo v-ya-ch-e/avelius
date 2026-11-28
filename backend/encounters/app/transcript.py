@@ -81,6 +81,14 @@ def settle_local(session, attempt, now):
     publish(session, attempt, project(rows), rows, now, settle=True)
 
 
+def within_recording(attempt, offset_ms):
+    if not attempt.ended_at:
+        return True
+    if not attempt.started_at:
+        return False
+    return offset_ms <= (attempt.ended_at - attempt.started_at).total_seconds() * 1000
+
+
 def apply_pending(attempt, states, adapter):
     pending = dict(attempt.pending_playback)
     for i, row in enumerate(states):
@@ -88,7 +96,7 @@ def apply_pending(attempt, states, adapter):
             continue
         for key in row.source_keys.values():
             event = pending.pop(key, None)
-            if event:
+            if event and within_recording(attempt, row.start_ms + event["offset"]):
                 prefix = adapter.playback_prefix(attempt.provider_conversation_id, key, event["offset"])
                 states[i] = verify_playback(row, event["offset"], event["interrupted"], prefix)
                 row = states[i]
@@ -121,11 +129,7 @@ def apply_final(session, attempt, final, now, *, authoritative=False):
     if authoritative:
         revision = max(revision, (attempt.final_source_revision or 0) + 1)
     entries = [replace(e, revision=revision) for e in final.entries]
-    if attempt.ended_at:
-        duration = (attempt.ended_at - attempt.started_at).total_seconds() * 1000 if attempt.started_at else -1
-        selected = [e for e in entries if e.start_ms <= duration]
-    else:
-        selected = entries if attempt.started_at else []
+    selected = [e for e in entries if attempt.started_at and within_recording(attempt, e.start_ms)]
     result = reconcile(rows, selected, snapshot=True)
     attempt.final_digest = final.digest
     attempt.final_source_revision = revision

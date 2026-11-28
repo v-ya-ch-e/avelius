@@ -256,3 +256,24 @@ def test_no_text_unavailable_then_late_final_and_visible_review_withdrawal(call)
     assert signed(packet(cid, [], 3)).status_code == 200
     detail = read_attempt(call)
     assert detail["review"] is None and detail["attempt"]["review_status"] == "unavailable"
+
+
+def test_late_turn_relative_playback_cannot_extend_past_end(call, monkeypatch):
+    aid, _, _ = call
+    assert post_batch(call, caption("late-reply", "A later sentence.", speaker="patient", start=4000)).status_code == 204
+    end(call)
+    provider = voice.FixtureAdapter()
+    monkeypatch.setattr(provider, "playback_prefix", lambda *args: pytest.fail("outside-call lookup"))
+    monkeypatch.setattr(voice, "get_adapter", lambda: provider)
+    for key, offset in [("late-reply", 2000), ("no-turn-yet", 9000)]:
+        bad = event("playback", {"source_turn_key": key, "played_through_ms": offset, "interrupted": False})
+        assert post_batch(call, bad).status_code == 422
+        with transaction() as session:
+            assert session.get(EventReceipt, (aid, "client", bad["event_id"])) is None
+    # A buffered lookup has an unknown turn start. The later observation supplies that
+    # start and makes it possible to reject the cutoff without discarding the caption.
+    pending = event("playback", {"source_turn_key": "buffered", "played_through_ms": 2000, "interrupted": False})
+    assert post_batch(call, pending).status_code == 204
+    assert post_batch(call, caption("buffered", "Another sentence.", speaker="patient", start=4000)).status_code == 204
+    with transaction() as session:
+        assert not session.get(Attempt, aid).pending_playback
