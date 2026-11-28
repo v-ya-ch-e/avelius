@@ -37,6 +37,8 @@ class LivePeer:
         self.confirmed = False
         self.closing = False
         self.failed = False
+        self.cutoff_events = set()
+        self.cutoff_writer = None
 
     async def configure(self, card, history, replay):
         messages = []
@@ -84,6 +86,8 @@ class LivePeer:
         while True:
             event = await self.primary.receive()
             if event["type"] == "error":
+                if self.cutoff_rejection(event):
+                    continue
                 if not self.failed:
                     log.warning("Live provider check: session command rejected (%s)", rejected(event))
                 self.failed = True
@@ -101,18 +105,42 @@ class LivePeer:
         return True
 
     async def receive(self):
-        if self.failed or self.reader.done():
-            raise MediaFault("Live session ended")
-        event = await self.reflected.receive()
-        self.terminal(event)
-        return event
+        while not self.failed and not self.reader.done():
+            event = await self.reflected.receive()
+            if not self.cutoff_rejection(event):
+                self.terminal(event)
+                return event
+        raise MediaFault("Live session ended")
+
+    def cutoff_rejection(self, event):
+        if event["type"] != "error":
+            return False
+        error = event.get("error")
+        key = error.get("client_event_id") if isinstance(error, dict) else None
+        return isinstance(key, str) and key in self.cutoff_events
 
     async def send(self, event):
-        await self.primary.send(event)
+        if event["type"] != "session.thinking.append":
+            await self.primary.send(event)
+            return
+        # A burst of cutoff receipts needs at most one outstanding context update.
+        # Neither writing it nor waiting for an acknowledgment should delay the mic.
+        if not self.closing and (self.cutoff_writer is None or self.cutoff_writer.done()):
+            self.cutoff_events.add(event["event_id"])
+            self.cutoff_writer = asyncio.create_task(self.send_cutoff(event))
+
+    async def send_cutoff(self, event):
+        try:
+            await self.primary.send(event)
+        except (TimeoutError, OSError, WebSocketException, MediaFault):
+            log.warning("Live cutoff context could not be sent")
 
     async def request_close(self):
         if not self.closing and not self.confirmed and self.reader and not self.reader.done():
             self.closing = True
+            if self.cutoff_writer:
+                self.cutoff_writer.cancel()
+                await asyncio.gather(self.cutoff_writer, return_exceptions=True)
             await self.send({"type": "session.close"})
 
     async def finish(self):
@@ -122,9 +150,10 @@ class LivePeer:
                 async with asyncio.timeout(2):
                     await asyncio.shield(self.reader)
         finally:
-            if self.reader:
-                self.reader.cancel()
-                await asyncio.gather(self.reader, return_exceptions=True)
+            tasks = [task for task in (self.reader, self.cutoff_writer) if task]
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
 
 
 @asynccontextmanager

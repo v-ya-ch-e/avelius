@@ -160,7 +160,8 @@ class LiveStream(Stream):
         item.played_samples = samples
         await self.publish(item, "cut-" + item.key)
         if not self.detached:
-            await self.peer.send({"type": "session.thinking.append", "content":
+            await self.peer.send({"type": "session.thinking.append", "delegation_id": None,
+                                  "event_id": f"cutoff-{item.turn_id}", "content":
                                   "The caller heard only part of your previous speech. Continue the conversation naturally."})
 
     async def stop_pending(self, *, detach=False):
