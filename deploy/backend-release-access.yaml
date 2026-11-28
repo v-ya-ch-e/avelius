@@ -31,7 +31,7 @@ Resources:
           - action: aws:runShellScript
             name: activate
             inputs:
-              timeoutSeconds: '900'
+              timeoutSeconds: '1800'
               runCommand:
                 - !Sub |
                     set -eu
@@ -67,8 +67,9 @@ Resources:
                 Action: ecr:GetAuthorizationToken
                 Resource: '*'
               - Effect: Allow
-                Action: [ecr:BatchCheckLayerAvailability, ecr:InitiateLayerUpload, ecr:UploadLayerPart, ecr:CompleteLayerUpload, ecr:PutImage, ecr:DescribeImages, ecr:BatchGetImage]
+                Action: [ecr:BatchCheckLayerAvailability, ecr:InitiateLayerUpload, ecr:UploadLayerPart, ecr:CompleteLayerUpload, ecr:PutImage, ecr:DescribeImages, ecr:BatchGetImage, ecr:GetDownloadUrlForLayer]
                 Resource:
+                  - !Sub 'arn:${AWS::Partition}:ecr:${AWS::Region}:${AWS::AccountId}:repository/avelius/frontend'
                   - !Sub 'arn:${AWS::Partition}:ecr:${AWS::Region}:${AWS::AccountId}:repository/avelius/cases'
                   - !Sub 'arn:${AWS::Partition}:ecr:${AWS::Region}:${AWS::AccountId}:repository/avelius/encounters'
               - Effect: Allow
@@ -76,6 +77,11 @@ Resources:
                 Resource:
                   - !Sub 'arn:${AWS::Partition}:s3:::${ReleaseBucket}/releases/backend/*'
                   - !Sub 'arn:${AWS::Partition}:s3:::${ReleaseBucket}/transfers/backend/*'
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource:
+                  - !Sub 'arn:${AWS::Partition}:s3:::${ReleaseBucket}/releases/backend/verified/*'
+                  - !Sub 'arn:${AWS::Partition}:s3:::${ReleaseBucket}/releases/backend/*/verified-input-*/*'
               - Effect: Allow
                 Action: s3:DeleteObjectVersion
                 Resource: !Sub 'arn:${AWS::Partition}:s3:::${ReleaseBucket}/transfers/backend/*'

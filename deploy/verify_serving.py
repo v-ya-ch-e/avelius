@@ -1,5 +1,6 @@
 """Read-only release probes through the serving HTTPS origin. Receive the bearer on stdin."""
 import json
+import secrets
 import ssl
 import sys
 from urllib.parse import urlsplit
@@ -27,15 +28,18 @@ def verify(origin, bearer, *, media=True, context=None):
         from websockets.sync.client import connect
 
         address = "wss://" + urlsplit(origin).netloc + f"/v2/attempts/{uuid4()}/media"
-        with connect(address, ssl=context, subprotocols=["avelius.media.v2"], proxy=None,
-                     open_timeout=5, close_timeout=2) as ws:
-            ws.send(json.dumps({"type": "admit", "ticket": "invalid-release-probe-ticket"}))
-            try:
-                ws.recv(timeout=5)
-            except ConnectionClosed as error:
-                if error.rcvd and error.rcvd.code == 1008:
-                    return
-            raise RuntimeError("Invalid media admission was not rejected")
+        invalid = json.dumps({"type": "admit", "ticket": secrets.token_urlsafe(32)})
+        for frame in (None, invalid, invalid):
+            with connect(address, ssl=context, subprotocols=["avelius.media.v2"], proxy=None,
+                         open_timeout=5, close_timeout=2) as ws:
+                if frame is not None:
+                    ws.send(frame)
+                try:
+                    ws.recv(timeout=8)
+                except ConnectionClosed as error:
+                    if error.rcvd and error.rcvd.code == 1008:
+                        continue
+                raise RuntimeError("Missing or invalid media admission was not rejected")
 
 
 if __name__ == "__main__":

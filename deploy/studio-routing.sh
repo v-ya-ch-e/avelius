@@ -34,6 +34,12 @@ chunk=$(python3 -c 'import re,sys; print(re.search(r"""src="(/_next/static/[^"]+
 probe 200 "$chunk"
 grep -qi 'cache-control: .*immutable' "$tmp/headers"
 probe 200 /builder/__next._tree.txt
+probe 404 /unknown-studio-page -H "Accept: text/html"
+grep -qi "^content-type: text/html" "$tmp/headers"
+for route in /v2/unknown /api/unknown /provider/unknown /missing.js; do
+  probe 404 "$route" -H "Accept: text/html"
+  if grep -qi "^content-type: text/html" "$tmp/headers"; then exit 1; fi
+done
 for route in /agt /agt/; do
   probe 200 "$route"
   grep -qi '^clear-site-data: "cache"' "$tmp/headers"
@@ -69,5 +75,7 @@ with httpx.Client(trust_env=False) as client:
     # The seeded assignment may already have been edited since the smoke began.
     assert response.status_code in (200, 409), response.status_code
 PY
+learner=$("${compose[@]}" exec -T cases python - --subject release-read --role learner --fixture --case 00000000-0000-0000-0000-000000000001 < backend/tools/demo_token.py)
+printf '%s' "$learner" | "${compose[@]}" exec -T -e SSL_CERT_FILE=/srv/backend/encounters/.venv/lib/python3.12/site-packages/certifi/cacert.pem encounters python -c "$(< deploy/verify_serving.py)" https://studio.localhost v2
 "${compose[@]}" exec -T worker python -m app.worker --check
 echo "Studio routing, scoped read, private TLS and worker probes passed."

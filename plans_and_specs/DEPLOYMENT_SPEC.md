@@ -1,6 +1,6 @@
 # Avelius deployment specification
 
-Deploy Case Studio, the Cases and Encounters APIs, and the Encounters worker as one Docker Compose release on one AWS EC2 instance. Store application data in one private Amazon RDS for PostgreSQL database. Automatic releases start on pushes that change production inputs on `main`. A manual release can also run from `main`. Every check required for the candidate must pass before activation on EC2. The native iOS app consumes the deployed API.
+Deploy Case Studio, the Cases and Encounters APIs, and the Encounters worker as one Docker Compose release on one AWS EC2 instance. Store application data in one private Amazon RDS for PostgreSQL database. Automatic releases start on pushes that change production inputs on `main`. Manual runs qualify a candidate and produce verification evidence. Every check required for the candidate must pass before activation on EC2. The native iOS app consumes the deployed API.
 
 ## Independent backend availability
 

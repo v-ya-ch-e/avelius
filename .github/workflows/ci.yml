@@ -18,13 +18,14 @@ jobs:
       infrastructure: ${{ steps.scope.outputs.infrastructure }}
       studio: ${{ steps.scope.outputs.studio }}
       iphone: ${{ steps.scope.outputs.iphone }}
+      candidate: ${{ steps.scope.outputs.candidate }}
       release: ${{ steps.scope.outputs.release }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
       - name: Verify component selection
-        run: python3 -m unittest discover -s .github -p test_ci_scope.py
+        run: python3 -m unittest discover -s .github -p 'test_*.py'
       - name: Select components
         id: scope
         env:
@@ -103,18 +104,19 @@ jobs:
           AVELIUS_ROLLBACK_SOURCE: ${{ github.workspace }}/.rollback-baseline
         run: uv run --frozen pytest -q -s tests/integration/test_path_upgrade.py
       - name: Rehearse isolated release proof with candidate images
+        if: needs.changes.outputs.candidate != 'true'
         run: |
           echo "CASES_IMAGE=$AVELIUS_CASES_IMAGE" > "$RUNNER_TEMP/proof-images.env"
           echo "ENCOUNTERS_IMAGE=$AVELIUS_ENCOUNTERS_IMAGE" >> "$RUNNER_TEMP/proof-images.env"
           bash deploy/prove-api.sh "$RUNNER_TEMP/proof-images.env"
       - name: Package the tested API images
-        if: needs.changes.outputs.release == 'true' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        if: needs.changes.outputs.candidate == 'true'
         run: |
           docker tag avelius-cases:latest "tested-cases:$GITHUB_SHA"
           docker tag avelius-encounters:local "tested-encounters:$GITHUB_SHA"
           docker save -o "$RUNNER_TEMP/images.tar" "tested-cases:$GITHUB_SHA" "tested-encounters:$GITHUB_SHA"
       - uses: actions/upload-artifact@v4
-        if: needs.changes.outputs.release == 'true' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        if: needs.changes.outputs.candidate == 'true'
         with:
           name: tested-api-images
           path: ${{ runner.temp }}/images.tar
@@ -174,16 +176,19 @@ jobs:
           trap 'docker rm "$id" >/dev/null' EXIT
           docker cp "$id:/srv/studio" out
       - run: npm run test:e2e
-      - name: Verify the candidate with HTTPS and disposable services
-        working-directory: .
-        env:
-          FRONTEND_IMAGE: tested-frontend:${{ github.sha }}
-        run: |
-          docker compose --env-file deploy/studio.fixture.env -f deploy/compose.yaml config --quiet
-          docker compose --env-file deploy/studio.fixture.env -f deploy/compose.yaml run --rm --no-deps frontend caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
-          trap 'deploy/studio-stack.sh studio-ci down' EXIT
-          deploy/studio-stack.sh studio-ci
-          deploy/studio-routing.sh studio-ci
+      - name: Save the tested Studio image
+        if: needs.changes.outputs.candidate == 'true'
+        run: docker save -o "$RUNNER_TEMP/frontend.tar" "tested-frontend:$GITHUB_SHA"
+      - uses: actions/upload-artifact@v4
+        if: needs.changes.outputs.candidate == 'true'
+        with:
+          name: tested-frontend-image
+          path: ${{ runner.temp }}/frontend.tar
+          retention-days: 1
+      - uses: actions/setup-node@v4
+        if: hashFiles('frontend/package-lock.json') != ''
+        with:
+          node-version: '22'
       - name: Verify the legacy Studio when present
         if: hashFiles('frontend/package-lock.json') != ''
         working-directory: frontend
@@ -205,17 +210,57 @@ jobs:
         run: |
           device_id=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for runtime, devices in json.load(sys.stdin)["devices"].items() if ".iOS-" in runtime for d in devices if d["name"].startswith("iPhone")))')
           xcodebuild -project ios/Avelius.xcodeproj -scheme Avelius -destination "id=$device_id" -disableAutomaticPackageResolution -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO test
+  candidate:
+    needs: [changes, test, infrastructure, studio]
+    if: needs.changes.outputs.candidate == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: tested-api-images
+          path: ${{ runner.temp }}/api-images
+      - uses: actions/download-artifact@v4
+        with:
+          name: tested-frontend-image
+          path: ${{ runner.temp }}/frontend-image
+      - name: Verify the exact service images and the browser-to-learner journey
+        env:
+          CASES_IMAGE: tested-cases:${{ github.sha }}
+          ENCOUNTERS_IMAGE: tested-encounters:${{ github.sha }}
+          FRONTEND_IMAGE: tested-frontend:${{ github.sha }}
+          STUDIO_SMOKE_IMAGE: studio-smoke:${{ github.sha }}
+          STUDIO_POSTGRES_IMAGE: studio-postgres:${{ github.sha }}
+        run: |
+          docker load -i "$RUNNER_TEMP/api-images/images.tar"
+          docker load -i "$RUNNER_TEMP/frontend-image/frontend.tar"
+          docker compose --env-file deploy/studio.fixture.env -f deploy/compose.yaml config --quiet
+          docker compose --env-file deploy/studio.fixture.env -f deploy/compose.yaml run --rm --no-deps frontend caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+          docker build -f deploy/studio-smoke.Dockerfile -t "$STUDIO_SMOKE_IMAGE" frontend-case-studio
+          docker build -t "$STUDIO_POSTGRES_IMAGE" backend/postgres
+          deploy/studio-candidate-smoke.sh studio-ci
+          deploy/test-studio-rollback.sh
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/main ]]; then
+            docker save "$STUDIO_SMOKE_IMAGE" "$STUDIO_POSTGRES_IMAGE" | gzip -1 > "$RUNNER_TEMP/smoke-images.tar.gz"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.outputs.release == 'true'
+        with:
+          name: tested-smoke-images
+          path: ${{ runner.temp }}/smoke-images.tar.gz
+          retention-days: 1
   deploy-api:
-    needs: [changes, test, infrastructure, studio, iphone]
+    needs: [changes, test, infrastructure, studio, iphone, candidate]
     if: >-
       !cancelled() && needs.changes.outputs.release == 'true' &&
-      github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
+      github.ref == 'refs/heads/main' && github.event_name == 'push' &&
       needs.test.result == 'success' && needs.infrastructure.result == 'success' &&
-      (needs.changes.outputs.studio == 'false' || needs.studio.result == 'success') &&
+      needs.studio.result == 'success' && needs.candidate.result == 'success' &&
       (needs.changes.outputs.iphone == 'false' || needs.iphone.result == 'success')
     environment: production
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 40
     concurrency:
       group: avelius-production
       cancel-in-progress: false
@@ -229,11 +274,19 @@ jobs:
         with:
           name: tested-api-images
           path: ${{ runner.temp }}/api-images
+      - uses: actions/download-artifact@v4
+        with:
+          name: tested-frontend-image
+          path: ${{ runner.temp }}/frontend-image
+      - uses: actions/download-artifact@v4
+        with:
+          name: tested-smoke-images
+          path: ${{ runner.temp }}/smoke-images
       - uses: aws-actions/configure-aws-credentials@v5
         with:
           role-to-assume: ${{ vars.AWS_BACKEND_RELEASE_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
-      - name: Publish and activate main backend
+      - name: Publish and verify the integrated main release
         env:
           RELEASE_BUCKET: ${{ vars.RELEASE_BUCKET }}
           EC2_INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID }}
