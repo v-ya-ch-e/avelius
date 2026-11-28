@@ -23,6 +23,7 @@ enum Theme {
   static let bg = color("background"), panel = color("panel"), surface = color("surface"),
     border = color("border"), text = color("text"), secondary = color("secondary"),
     muted = color("muted"), mint = color("accent"), danger = color("danger")
+  static let disabledOpacity = 0.38
   static let sheetTitle = Font.headline.weight(.semibold)
   static let radius = tokens.radius["panel"]!, inset = tokens.space["large"]!
 }
@@ -160,6 +161,7 @@ struct FittedSheet<Header: View, Content: View, Footer: View>: View {
 }
 
 struct IconControl: View {
+  @Environment(\.isEnabled) private var enabled
   let symbol: String
   let label: String
   let action: () -> Void
@@ -168,7 +170,7 @@ struct IconControl: View {
       Image(systemName: symbol).font(.system(size: 17, weight: .semibold))
         .frame(width: 44, height: 44).contentShape(Circle())
         .learnerGlass(in: Circle(), interactive: true)
-    }.buttonStyle(.plain).accessibilityLabel(label)
+    }.buttonStyle(.plain).opacity(enabled ? 1 : Theme.disabledOpacity).accessibilityLabel(label)
   }
 }
 struct SheetClose: View {
@@ -208,7 +210,7 @@ struct ActionButton: View {
         .learnerGlass(
           in: Capsule(), tint: primary ? Theme.color("primary").opacity(0.82) : nil,
           interactive: true)
-    }.buttonStyle(.plain).foregroundStyle(Theme.text).opacity(enabled ? 1 : 0.48)
+    }.buttonStyle(.plain).foregroundStyle(Theme.text).opacity(enabled ? 1 : Theme.disabledOpacity)
   }
 }
 struct Problem: View {

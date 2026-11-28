@@ -36,6 +36,7 @@ def test_publication_and_private_assignment(authored_path, service):
     learner = TestClient(app, headers=grants(key, role="learner"))
     path = learner.get(f"/v2/paths/{key}").json()
     assert path["publication_id"] == pub and len(path["steps"]) == 3
+    assert [s["clinical_area"] for s in path["steps"]] == ["Chronic disease care", "Follow-up care", "Follow-up care"]
     for row in path["steps"]:
         url = f"/v2/paths/{key}/steps/{row['step_id']}/brief"
         result = learner.get(url, params={"publication_id": pub})
@@ -57,9 +58,11 @@ def test_publication_and_private_assignment(authored_path, service):
     newer = draft["draft"]
     newer["steps"][0]["character_id"] = newer["steps"][1]["character_id"]
     newer["steps"][0]["difficulty_override"] = "challenging"
+    newer["steps"][0]["clinical_area"] = "Primary care"
     assert client.put(draft_url, json={"base_revision": 1, "draft": newer}).status_code == 200
     pub2 = client.post(base + "/publications", json={"draft_revision": 2}).json()["publication_id"]
     assert pub2 != pub
+    assert learner.get(f"/v2/paths/{key}").json()["steps"][0]["clinical_area"] == "Primary care"
     assert client.post(internal, headers=service, json=dict(expected_publication_id=pub)).status_code == 409
     assert learner.get(f"/v2/paths/{key}/steps/{mara}/brief", params={"publication_id": pub}).status_code == 409
     new_pin = v2.Bundle.model_validate(client.post(internal, headers=service, json=dict(expected_publication_id=pub2)).json())

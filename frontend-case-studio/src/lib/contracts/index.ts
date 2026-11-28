@@ -29,7 +29,7 @@ export const objectiveSchema = z.object({
   fact_ids: z.array(id).max(48), reaction_ids: z.array(id).max(24),
 });
 export const stepSchema = z.object({
-  id, mode: z.enum(["practice", "exam"]), title: label, topic: label, task: line,
+  id, mode: z.enum(["practice", "exam"]), title: label, topic: label, clinical_area: label.optional(), review_model: z.string().max(140).nullish(), task: line,
   estimated_minutes: z.int().min(1).max(120), case_id: id.nullable(),
   character_id: id.nullable(), character_revision: revision.nullable(),
   difficulty_override: difficultySchema.nullable(), objectives: z.array(objectiveSchema).max(16),
@@ -48,7 +48,7 @@ export const publicationSchema = z.object({
 });
 const briefIdentity = {
   path_id: id, step_id: id, publication_id: id.nullable(), title: label, patient_name: label,
-  portrait_key: label, estimated_minutes: revision, topic: label.nullish(),
+  portrait_key: label, estimated_minutes: revision, topic: label.nullish(), clinical_area: label.nullish(),
 };
 export const briefSchema = z.discriminatedUnion("mode", [
   z.strictObject({...briefIdentity, mode: z.literal("practice"), situation: line, task: line, objectives: z.array(label).max(16)}),

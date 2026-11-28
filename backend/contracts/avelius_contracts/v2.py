@@ -69,6 +69,11 @@ class Objective(Wire):
     reaction_ids: Annotated[list[UUID], Field(max_length=24)]
 
 
+# Medical areas for the two cases shipped before clinical sections were authored.
+def default_clinical_area(fields):
+    return {UUID(int=1): "Chronic disease care", UUID(int=2): "Follow-up care"}.get(fields.get("case_id"), "General practice")
+
+
 class Step(Wire):
     id: UUID
     mode: Literal["practice", "exam"]
@@ -77,6 +82,7 @@ class Step(Wire):
     task: Line
     estimated_minutes: Annotated[int, Field(ge=1, le=120, strict=True)]
     case_id: UUID | None
+    clinical_area: Label = Field(default_factory=default_clinical_area)
     character_id: UUID | None
     character_revision: Positive | None
     difficulty_override: Difficulty | None
@@ -146,6 +152,7 @@ class Resolve(Wire):
 
 class BriefIdentity(Wire):
     topic: Label | None = None
+    clinical_area: Label | None = None
     path_id: UUID
     step_id: UUID
     publication_id: UUID | None

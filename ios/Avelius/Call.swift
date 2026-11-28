@@ -100,6 +100,15 @@ struct CallView: View {
                 Theme.secondary)
             } else {
 
+              if let moment = encounter.moment, voice.started != nil, voice.captions.isEmpty {
+                VStack(spacing: 8) {
+                  if captions, let line = encounter.replayCue {
+                    caption("Last patient line", line)
+                  }
+                  Text("Your turn · Resume from " + clockText(moment.atMs))
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.mint)
+                }
+              }
               if captions, let turn = voice.captions.last, !turn.text.isEmpty {
                 caption(turn.speaker == "patient" ? encounter.step.patientName : "You", turn.text)
               }
@@ -113,7 +122,7 @@ struct CallView: View {
           ActionButton(title: "Reconnect") { session.retryConnection(encounter) }.disabled(
             session.busy)
           ActionButton(
-            title: "Finish " + (encounter.step.isExam ? "exam" : "practice"), primary: false
+            title: "Finish " + (encounter.isReplay ? "replay" : encounter.step.isExam ? "exam" : "practice"), primary: false
           ) {
             session.finish(encounter, interrupted: true)
           }

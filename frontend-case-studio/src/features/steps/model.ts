@@ -5,7 +5,7 @@ export type PendingStepEdit = { opened: DraftView; pending: PathDraft; stepId: s
 export function startEdit(opened: DraftView, stepId: string | null): PendingStepEdit {
   if (stepId) return { opened, pending: opened.draft, stepId }
   const step: Step = {
-    id: crypto.randomUUID(), title: "", mode: "practice", topic: "Opening a call",
+    id: crypto.randomUUID(), title: "", mode: "practice", topic: "Opening a call", clinical_area: "General practice",
     task: "Begin a conversation with the assigned patient.", estimated_minutes: 5,
     case_id: null, character_id: null, character_revision: null, difficulty_override: null, objectives: [],
   }
@@ -30,7 +30,7 @@ export function locateIssue(issue: FieldIssue, draft: PathDraft, fallbackId: str
   const ordinal = Number(nestedIndex)
   const objective = field === "objectives" && step ? step.objectives[ordinal] : null
   const mainFields: Record<string,string> = {
-    title:"step-title", topic:"step-topic", character_id:"step-character", character_revision:"step-character",
+    title:"step-title", topic:"step-topic", clinical_area:"step-clinical-area", character_id:"step-character", character_revision:"step-character",
     difficulty_override:"step-difficulty",
   }
   const assignmentFields = new Set(["public_situation","opening","situation","missing_detail_reply","required_patient_name","case_id","estimated_minutes","task"])

@@ -156,7 +156,8 @@
             ],
             "reaction_ids": []
           }
-        ]
+        ],
+        "clinical_area": "Chronic disease care"
       },
       {
         "id": "00000000-0000-0000-0000-0000000003ea",
@@ -192,7 +193,8 @@
               "00000000-0000-0000-0000-0000000007e5"
             ]
           }
-        ]
+        ],
+        "clinical_area": "Follow-up care"
       },
       {
         "id": "00000000-0000-0000-0000-0000000003eb",
@@ -233,7 +235,8 @@
             "fact_ids": [],
             "reaction_ids": []
           }
-        ]
+        ],
+        "clinical_area": "Follow-up care"
       }
     ]
   },
@@ -296,7 +299,8 @@
           "Summarize the account and invite correction."
         ],
         "situation": "A follow-up about a daily blood-pressure tablet.",
-        "topic": "Understanding the patient's routine"
+        "topic": "Understanding the patient's routine",
+        "clinical_area": "Chronic disease care"
       },
       {
         "path_id": "00000000-0000-0000-0000-0000000003e8",
@@ -313,7 +317,8 @@
           "Check the patient's understanding."
         ],
         "situation": "The appointment is ending. Discuss the follow-up.",
-        "topic": "Explaining next steps"
+        "topic": "Explaining next steps",
+        "clinical_area": "Follow-up care"
       },
       {
         "path_id": "00000000-0000-0000-0000-0000000003e8",
@@ -325,7 +330,8 @@
         "portrait_key": "leyla-v1",
         "estimated_minutes": 4,
         "task": "Begin a conversation with the assigned patient.",
-        "topic": "Final patient call"
+        "topic": "Final patient call",
+        "clinical_area": "Follow-up care"
       }
     ]
   },
@@ -345,7 +351,8 @@
       "Summarize the account and invite correction."
     ],
     "situation": "A follow-up about a daily blood-pressure tablet.",
-    "topic": "Understanding the patient's routine"
+    "topic": "Understanding the patient's routine",
+    "clinical_area": "Chronic disease care"
   },
   "exam_brief": {
     "path_id": "00000000-0000-0000-0000-0000000003e8",
@@ -357,7 +364,8 @@
     "portrait_key": "leyla-v1",
     "estimated_minutes": 4,
     "task": "Begin a conversation with the assigned patient.",
-    "topic": "Final patient call"
+    "topic": "Final patient call",
+    "clinical_area": "Follow-up care"
   },
   "bundle": {
     "schema_version": 2,
@@ -385,7 +393,8 @@
         "Summarize the account and invite correction."
       ],
       "situation": "A follow-up about a daily blood-pressure tablet.",
-      "topic": "Understanding the patient's routine"
+      "topic": "Understanding the patient's routine",
+      "clinical_area": "Chronic disease care"
     },
     "actor": {
       "language": "en",

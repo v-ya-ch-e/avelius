@@ -48,6 +48,11 @@ export function StepFields({step, characters, assets, onChange}: Props) {
     <div><Label htmlFor="step-title">Case title</Label>
       <Input id="step-title" className="mt-2 min-h-[43px] rounded-full bg-secondary px-4" maxLength={160} value={step.title} onChange={e=>onChange({...step,title:e.target.value})}/>
     </div>
+    <div><Label htmlFor="step-clinical-area">Clinical section</Label>
+      <Input id="step-clinical-area" className="mt-2" value={step.clinical_area ?? "General practice"} maxLength={160}
+        onChange={e=>onChange({...step,clinical_area:e.target.value})}/>
+      <p className="mt-1 text-sm text-muted-foreground">Consecutive cases with the same section appear together on the learning path.</p>
+    </div>
     <fieldset id="step-topic"><legend className="mb-2 font-medium">Topic</legend>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">{options.map(o=><label key={o.topic}
         className="flex min-h-16 cursor-pointer flex-col items-center justify-center gap-2 rounded-[17px] border bg-secondary p-2 text-center text-sm has-checked:bg-primary has-focus-visible:ring-2 has-focus-visible:ring-ring">

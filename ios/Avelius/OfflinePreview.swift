@@ -14,7 +14,7 @@ struct PreviewRun: Codable {
 /// Fictional examples for exploring the learner screens before a path is published.
 struct PreviewCase {
   let key, name, title, brief: String
-  let topic: String
+  let topic, clinicalArea: String
   let age, minutes: Int
   let objectives: [String]
   let dialogue: [String]  // Alternating patient and learner lines.
@@ -26,7 +26,8 @@ struct PreviewCase {
       title: title, topic: topic, patientName: name, portraitKey: key,
       brief: brief, status: "upcoming", ageYears: age,
       estimatedMinutes: minutes, objectives: isExam ? [] : objectives, canStart: true,
-      latestAttemptId: nil, briefPresentation: key == "mara" || isExam ? "page" : "sheet")
+      latestAttemptId: nil, briefPresentation: key == "mara" || isExam ? "page" : "sheet",
+      clinicalArea: clinicalArea)
   }
 
   var turns: [SpokenTurn] {
@@ -157,7 +158,7 @@ enum OfflinePreview {
       key: "daniel", name: "Daniel Brooks", title: "Putting a patient at ease",
       brief:
         "Daniel feels uneasy about his first appointment. Ask what is on his mind.",
-      topic: "Building rapport", age: 32, minutes: 4,
+      topic: "Building rapport", clinicalArea: "General practice", age: 32, minutes: 4,
       objectives: ["Invite him to say what’s on his mind.", "Acknowledge Daniel’s concern."],
       dialogue: [
         "I haven’t done this before.", "What worries you most about the appointment?",
@@ -167,7 +168,7 @@ enum OfflinePreview {
       key: "leyla", name: "Leyla Demir", title: "Explaining next steps",
       brief:
         "Leyla wants to know what happens after her appointment.",
-      topic: "Explaining care", age: 55, minutes: 5,
+      topic: "Explaining care", clinicalArea: "General practice", age: 55, minutes: 5,
       objectives: ["Ask what Leyla would like clarified.", "Check her understanding."],
       dialogue: [
         "I’m not sure what happens after today.", "Which part would you like to go over together?",
@@ -176,7 +177,7 @@ enum OfflinePreview {
     PreviewCase(
       key: "mara", name: "Mara Weber", title: "Understanding the patient’s routine",
       brief: "Her mornings vary. Ask about a typical day and what changes when she’s busy.",
-      topic: "Exploring routines", age: 46, minutes: 4,
+      topic: "Exploring routines", clinicalArea: "Chronic disease care", age: 46, minutes: 4,
       objectives: [
         "Ask about a typical morning.", "Clarify what changes on busy days.",
         "Summarize what you heard.",
@@ -190,7 +191,7 @@ enum OfflinePreview {
       key: "jonas", name: "Jonas Fischer", title: "Calling after discharge",
       brief:
         "Jonas has questions about getting settled at home.",
-      topic: "Explaining care", age: 67, minutes: 6,
+      topic: "Explaining care", clinicalArea: "Follow-up care", age: 67, minutes: 6,
       objectives: [
         "Ask what has been difficult since coming home.", "Check his understanding of follow-up.",
       ],
@@ -201,7 +202,7 @@ enum OfflinePreview {
     PreviewCase(
       key: "eva", name: "Eva Park", title: "Final patient call",
       brief: "Begin a conversation with Eva and respond to the concern she brings to the call.",
-      topic: "Final exam", age: 40, minutes: 5, objectives: [],
+      topic: "Final exam", clinicalArea: "Follow-up care", age: 40, minutes: 5, objectives: [],
       dialogue: [
         "There was something I wanted to ask before we finish.", "Of course. What’s on your mind?",
         "I’m unsure what the next step is.", "That uncertainty sounds frustrating.",

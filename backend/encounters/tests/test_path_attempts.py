@@ -162,6 +162,24 @@ def test_preview_expiry_and_upstream_failure(path_call):
     assert client.get(f"/v2/attempts/{a2}", headers=owner_headers).json()["attempt"]["outcome"] == "failed_to_start"
 
 
+def test_finished_call_releases_learner_slot_but_retains_unconfirmed_global_slot(path_call, monkeypatch):
+    client, _, _ = path_call
+    monkeypatch.setenv("MAX_SIMULTANEOUS_CALLS", "1")
+    headers, _, aid = make_call(path_call)
+    ticket = client.post(f"/v2/attempts/{aid}/join", headers=headers).json()["ticket"]
+    bound = api.redeem(aid, ticket)
+    api.mark_open(aid, bound.epoch, "fixture-parent")
+    _, _, child = make_call(path_call)
+    join = f"/v2/attempts/{child}/join"
+    assert client.post(join, headers=headers).status_code == 429
+    client.post(f"/v2/attempts/{aid}/end", headers=headers, json={"reason": "ended_by_student"})
+    api.mark_closed(aid, bound.epoch, False)
+    monkeypatch.setenv("MAX_GLOBAL_CALLS", "1")
+    assert client.post(join, headers=headers).status_code == 429
+    monkeypatch.setenv("MAX_GLOBAL_CALLS", "2")
+    assert client.post(join, headers=headers).status_code == 200
+
+
 def test_unconfirmed_binding_ages_out_of_concurrency_cap(path_call, monkeypatch):
     client, _, _ = path_call
     monkeypatch.setenv("MAX_SIMULTANEOUS_CALLS", "1")

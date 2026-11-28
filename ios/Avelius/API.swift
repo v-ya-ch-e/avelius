@@ -87,7 +87,7 @@ struct LearnerAccess: Codable {
 struct PublishedPath: Decodable {
   struct Step: Decodable {
     let stepId, mode, title, patientName, portraitKey, task: String
-    let situation, topic: String?
+    let situation, topic, clinicalArea: String?
     let objectives: [String]?
     let estimatedMinutes: Int
   }
@@ -149,7 +149,8 @@ struct API {
         status: complete ? "completed" : unlocked ? "current" : "locked", ageYears: nil,
         estimatedMinutes: step.estimatedMinutes,
         objectives: step.mode == "exam" ? [] : step.objectives ?? [],
-        canStart: unlocked, latestAttemptId: activity.latestFinishedAttemptId, briefPresentation: nil)
+        canStart: unlocked, latestAttemptId: activity.latestFinishedAttemptId, briefPresentation: nil,
+        clinicalArea: step.clinicalArea)
     }
     return LearningPath(versionId: publication, title: path.title, steps: steps)
   }

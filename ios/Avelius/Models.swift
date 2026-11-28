@@ -5,6 +5,28 @@ struct LearningPath: Codable, Equatable {
   let title: String
   let steps: [LearningStep]
 }
+struct ClinicalSection: Identifiable {
+  let id, title: String
+  var steps: [LearningStep]
+  var completed: Int { steps.filter { $0.status == "completed" }.count }
+  var available: Bool { steps.first?.canStart == true }
+}
+
+extension LearningPath {
+  var sections: [ClinicalSection] {
+    var result: [ClinicalSection] = []
+    for step in steps {
+      let area = step.clinicalArea ?? "General practice"
+      if result.last?.title == area {
+        result[result.count - 1].steps.append(step)
+      } else {
+        result.append(ClinicalSection(id: step.id, title: area, steps: [step]))
+      }
+    }
+    return result
+  }
+}
+
 struct LearningStep: Codable, Identifiable, Equatable {
   let id, kind, title, topic, patientName, portraitKey, brief: String
   var status: String
@@ -17,6 +39,7 @@ struct LearningStep: Codable, Identifiable, Equatable {
   var canStart: Bool
   var latestAttemptId: String?
   let briefPresentation: String?
+  var clinicalArea: String? = nil
   var isExam: Bool { kind == "exam" }
 }
 struct PathResponse: Decodable { let path: LearningPath? }
@@ -96,6 +119,7 @@ struct Encounter: Codable {
   var parent: String?
   var moment: Moment?
   var parentRevision: Int?
+  var replayCue: String?
   var isPreview = false
   var previewRun: PreviewRun?
   var isReplay: Bool { parent != nil }

@@ -72,6 +72,9 @@ struct ReviewView: View {
     }
     let statusChanged = attempt?.transcriptStatus != detail.attempt.transcriptStatus
     current.apply(detail)
+    if encounter.isReplay && detail.attempt.outcome == "ended_by_student" {
+      session.recordReplay(encounter)
+    }
     if transcript == nil || statusChanged || detail.attempt.transcriptStatus != "complete" {
       do {
         let result = try await api.fetch(
@@ -160,13 +163,10 @@ struct ReviewView: View {
         .padding(.bottom, 12)
       }
       VStack(spacing: 8) {
-        if encounter.isReplay, let parent = encounter.parent, let moment = encounter.moment {
+        if encounter.isReplay, let original = session.originalEncounter(for: encounter), let moment = encounter.moment {
           ActionButton(title: "Retry this moment") {
-            let original = Encounter(
-              id: parent, version: encounter.version, step: encounter.step,
-              isPreview: encounter.isPreview)
             session.start(
-              encounter.step, parent: original, moment: moment, revision: encounter.parentRevision)
+              encounter.step, parent: original, moment: moment, revision: encounter.parentRevision, replayCue: encounter.replayCue)
           }.disabled(session.busy)
         } else if !preparing && (!encounter.step.isExam || review?.rating?.percent ?? 0 < 50)
           && (!encounter.isPreview || session.showingPreview),
@@ -208,9 +208,14 @@ struct ReviewView: View {
           transcript?.turns.contains(where: { $0.id == m.excerpt.turnId }) == true
         {
           ActionButton(title: "Retry selected moment") {
+            select(m)
+            let boundary = m.turnIds.last
+            let cue = transcript?.turns.prefix { $0.id != boundary }.last {
+              $0.speaker == "patient" && $0.finality == "final" && $0.delivery == "played" && !$0.text.isEmpty
+            }?.text
             sheet = nil
-            session.start(
-              encounter.step, parent: encounter, moment: m, revision: review.transcriptRevision)
+            session.start(encounter.step, parent: encounter, moment: m,
+                          revision: review.transcriptRevision, replayCue: cue)
           }.disabled(session.busy).padding(.horizontal, Theme.inset).padding(.bottom, 10)
         }
       }
@@ -319,7 +324,7 @@ struct ReviewView: View {
       let unit = encounter.step.isExam ? "criteria" : "objectives"
       Text("\(count) of \(total) \(unit) fully demonstrated").font(.subheadline).foregroundStyle(
         Theme.secondary)
-      if !encounter.step.isExam && !result.objectives.isEmpty {
+      if !result.objectives.isEmpty {
         HStack(spacing: 3) {
           ForEach(result.objectives) { o in Capsule().fill(resultColor(o.status)).frame(height: 9) }
         }
@@ -360,8 +365,9 @@ struct ReviewView: View {
   private func resultColor(_ s: String) -> Color {
     switch s {
     case "demonstrated": Theme.mint
-    case "partly_demonstrated": Theme.secondary
+    case "partly_demonstrated": Theme.color("assessmentBlue")
     case "not_observed": Theme.color("amber")
+    case "cannot_assess": Theme.color("assessmentLavender")
     default: Theme.muted
     }
   }
