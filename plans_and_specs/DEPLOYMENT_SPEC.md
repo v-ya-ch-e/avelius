@@ -2,6 +2,12 @@
 
 Deploy Case Studio, the Cases and Encounters APIs, and the Encounters worker as one Docker Compose release on one AWS EC2 instance. Store application data in one private Amazon RDS for PostgreSQL database. A release starts only on a push to `main` and can reach EC2 only after every automated test passes. The native iOS app consumes the deployed API.
 
+## Independent backend availability
+
+Cases, Encounters and the worker may go live from a verified main revision before the web client ships. During this phase the public HTTPS origin serves the authenticated product API, published catalogue assets and an API landing page. The /internal namespace stays private. Development browser clients may use approved loopback origins with scoped bearer tokens. The former /agt entry point must recover to the apex even when a browser remembers its old redirect. Provider callbacks require separate signed-webhook integration before live voice is enabled.
+
+The backend-only release gates cover the two API images, both migrations, the worker, authorization, private routing and the fixture encounter. Web and native client gates apply when those clients join the release. Production release jobs use short-lived AWS credentials obtained from GitHub OIDC and the protected production environment.
+
 ## Release contents
 
 | Compose service | Image and entry point | Deployment responsibility |
@@ -25,11 +31,11 @@ Before the first release, provision the EC2 host with Docker Engine, the Compose
 
 ## Release credentials and configuration
 
-Use GitHub Actions Secrets as the source for AWS credentials and the complete multiline production `.env` file. Scope production secrets to the release jobs. [GitHub Actions secrets](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-secrets)
+Use GitHub OIDC for short-lived release credentials and GitHub Actions Secrets for the complete multiline production `.env` file. Scope production secrets to the release jobs. [GitHub Actions secrets](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-secrets)
 
 | Actions input | Consumer and scope |
 |---|---|
-| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, and `AWS_SESSION_TOKEN` when using temporary credentials | Release steps only. Scope AWS permissions to publishing the Avelius images and release files and deploying to the designated instance. EC2 uses its own instance role to fetch them. |
+| `AWS_BACKEND_RELEASE_ROLE_ARN` (environment variable) and GitHub OIDC | Release steps only. Scope AWS permissions to publishing the Avelius images and release files and deploying to the designated instance. EC2 uses its own instance role to fetch them. |
 | `PRODUCTION_ENV_FILE` (secret) | Runtime values for both schema connections and migrations, private Cases URL and service authentication, token issuer/audience and verification settings, encryption of temporary join secrets, voice/agent configuration, provider and webhook secrets, review credentials, call limits and retention settings. Pass each service only the entries it needs. |
 | Actions variables | Nonsecret deployment coordinates such as AWS region, ECR repositories, S3 release bucket, EC2 instance ID and public hostname. |
 

@@ -88,6 +88,11 @@ class Stack:
             self.config["secrets"] = {"build_ca": {"file": ca}}
             for svc in ["cases", "encounters"]:
                 self.config["services"][svc]["build"] = {"secrets": ["build_ca"]}
+        self.use_candidates = bool(os.getenv("AVELIUS_CASES_IMAGE") and os.getenv("AVELIUS_ENCOUNTERS_IMAGE"))
+        if self.use_candidates:
+            for service in ("cases", "encounters", "worker"):
+                key = "AVELIUS_CASES_IMAGE" if service == "cases" else "AVELIUS_ENCOUNTERS_IMAGE"
+                self.config["services"][service]["image"] = os.environ[key]
         self.override.write_text(json.dumps(self.config))
         self.http = httpx.Client(trust_env=False, timeout=12)
         self.connected_at = {}
@@ -119,7 +124,8 @@ class Stack:
             time.sleep(0.5)
 
     def start(self):
-        self.compose("build", "postgres", "cases", "encounters", timeout=420)
+        build_services = ("postgres",) if self.use_candidates else ("postgres", "cases", "encounters")
+        self.compose("build", *build_services, timeout=420)
         self.up_ready("postgres")
         for service in ["cases", "encounters"]:
             self.compose("run", "--rm", "--no-deps", service, "alembic", "upgrade", "head")

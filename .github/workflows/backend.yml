@@ -1,9 +1,12 @@
 name: Backend fixture suites
-on: [push, pull_request]
+on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
 jobs:
   test:
+    env:
+      AVELIUS_CASES_IMAGE: avelius-cases:latest
+      AVELIUS_ENCOUNTERS_IMAGE: avelius-encounters:local
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -46,6 +49,18 @@ jobs:
       - name: Q2 encounter loop
         working-directory: backend/encounters
         run: uv run --frozen pytest -q -s tests/integration/test_encounter_loop.py
+      - name: Package the tested API images
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        run: |
+          docker tag avelius-cases:latest "tested-cases:$GITHUB_SHA"
+          docker tag avelius-encounters:local "tested-encounters:$GITHUB_SHA"
+          docker save -o "$RUNNER_TEMP/images.tar" "tested-cases:$GITHUB_SHA" "tested-encounters:$GITHUB_SHA"
+      - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with:
+          name: tested-api-images
+          path: ${{ runner.temp }}/images.tar
+          retention-days: 1
   infrastructure:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -55,10 +70,44 @@ jobs:
         with:
           version: '0.13.9'
       - name: Validate Frankfurt CloudFormation templates
-        run: uvx --from cfn-lint==1.43.3 cfn-lint -r eu-central-1 -t deploy/bootstrap-role.yaml deploy/production-access.yaml deploy/production.yaml deploy/budget.yaml
+        run: uvx --from cfn-lint==1.43.3 cfn-lint -r eu-central-1 -t deploy/bootstrap-role.yaml deploy/production-access.yaml deploy/production.yaml deploy/budget.yaml deploy/backend-release-access.yaml
       - name: Validate first-install maintenance configuration
         env:
           PUBLIC_HOST: avelius.example
         run: |
           docker compose -f deploy/maintenance.compose.yaml config --quiet
           docker compose -f deploy/maintenance.compose.yaml run --rm --no-deps frontend caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+      - name: Validate API proxy and release scripts
+        run: |
+          docker run --rm -e PUBLIC_HOST=avelius.example -v "$PWD/deploy/api.Caddyfile:/etc/caddy/Caddyfile:ro" caddy@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0 caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+          bash -n deploy/publish-api.sh
+          bash -n deploy/activate-api.sh
+  deploy-api:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: [test, infrastructure]
+    environment: production
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    concurrency:
+      group: avelius-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: tested-api-images
+          path: ${{ runner.temp }}/api-images
+      - uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ vars.AWS_BACKEND_RELEASE_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: Publish and activate main backend
+        env:
+          RELEASE_BUCKET: ${{ vars.RELEASE_BUCKET }}
+          EC2_INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID }}
+          PRODUCTION_ENV_FILE: ${{ secrets.PRODUCTION_ENV_FILE }}
+        run: deploy/publish-api.sh

@@ -1,0 +1,77 @@
+name: avelius-production
+x-api: &api
+  restart: unless-stopped
+  volumes:
+    - /opt/avelius/trust/rds.pem:/opt/avelius/trust/rds.pem:ro
+x-ready: &ready
+  test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+  interval: 5s
+  timeout: 5s
+  retries: 12
+x-auth: &auth
+  DEMO_PUBLIC_KEY: ${DEMO_PUBLIC_KEY:?}
+  DEMO_ISSUER: ${DEMO_ISSUER:-avelius-team}
+  DEMO_AUDIENCE: ${DEMO_AUDIENCE:-avelius-api}
+  SERVICE_TOKEN: ${SERVICE_TOKEN:?}
+  FORWARDED_ALLOW_IPS: '*'
+x-encounters: &encounters
+  <<: *auth
+  DATABASE_URL: ${ENCOUNTERS_DATABASE_URL:?}
+  CASES_URL: https://${PUBLIC_HOST:?}:8443
+  ADAPTER_MODE: elevenlabs
+  ADAPTER_TOKEN: ${ADAPTER_TOKEN:?}
+  JOIN_ENCRYPTION_KEY: ${JOIN_ENCRYPTION_KEY:?}
+  ELEVENLABS_API_KEY: ${ELEVENLABS_API_KEY:-}
+  ELEVENLABS_BINDINGS: ${ELEVENLABS_BINDINGS:-}
+  WEBHOOK_SECRET: ${WEBHOOK_SECRET:-}
+  AVELIUS_RETENTION_DAYS: ${AVELIUS_RETENTION_DAYS:-7}
+services:
+  cases:
+    <<: *api
+    image: ${CASES_IMAGE:?}
+    environment:
+      <<: *auth
+      DATABASE_URL: ${CASES_DATABASE_URL:?}
+    healthcheck: *ready
+  encounters:
+    <<: *api
+    image: ${ENCOUNTERS_IMAGE:?}
+    environment: *encounters
+    healthcheck: *ready
+  worker:
+    <<: *api
+    image: ${ENCOUNTERS_IMAGE:?}
+    command: [python, -m, app.worker]
+    environment: *encounters
+    healthcheck:
+      test: [CMD, python, -m, app.worker, --check]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+  migrate-cases:
+    profiles: [migration]
+    image: ${CASES_IMAGE:?}
+    environment: {DATABASE_URL: "${CASES_MIGRATION_DATABASE_URL:?}"}
+    command: [alembic, upgrade, head]
+    volumes: [/opt/avelius/trust/rds.pem:/opt/avelius/trust/rds.pem:ro]
+  migrate-encounters:
+    profiles: [migration]
+    image: ${ENCOUNTERS_IMAGE:?}
+    environment: {DATABASE_URL: "${ENCOUNTERS_MIGRATION_DATABASE_URL:?}"}
+    command: [alembic, upgrade, head]
+    volumes: [/opt/avelius/trust/rds.pem:/opt/avelius/trust/rds.pem:ro]
+  frontend:
+    image: caddy@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    restart: unless-stopped
+    environment: {PUBLIC_HOST: "${PUBLIC_HOST:?}"}
+    ports: ['80:80', '443:443']
+    networks:
+      default:
+        aliases: ["${PUBLIC_HOST:?}"]
+    volumes:
+      - ./api.Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+volumes:
+  caddy_data:
+  caddy_config:

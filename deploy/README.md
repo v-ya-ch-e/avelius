@@ -9,3 +9,5 @@ Follow the [first provisioning runbook](../docs/first-provisioning.md) for chang
 [maintenance.compose.yaml](maintenance.compose.yaml) starts the first-install HTTPS responder from a pinned Caddy image. [maintenance.Caddyfile](maintenance.Caddyfile) serves a 503 with a retry interval on the apex and www names. Set `PUBLIC_HOST` at startup. The certificate volumes persist across releases.
 
 [initialize_database.py](initialize_database.py) sets up and checks the separate runtime and migration logins over a TLS-verified tunnel. The first provisioning runbook includes the invocation.
+
+[Backend-only release](../docs/backend-release.md) covers the API proxy, Compose runtime, GitHub OIDC role and SSM activation.
