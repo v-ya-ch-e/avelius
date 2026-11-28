@@ -55,6 +55,7 @@ Build the published learning path around one repeatable live loop. An educator a
 
 ## Specifications, documentation, and plans
 
+- Write all Markdown (`.md`) files in English, including plans, specifications, documentation, and READMEs.
 - Keep a brief `README.md` in every project subfolder. Create it when you add a subfolder or find it missing in a folder you change. Update it when the folder's purpose, entry points, or local commands change. Git metadata, installed dependencies, and generated build output are outside this rule.
 - Put durable project constraints in `AGENTS.md`, global requirements and scope in the application specification, and operational details in `docs/`. Update the relevant documentation in the same change as behavior or configuration. Keep common setup and verification commands in the root `README.md` as they become available.
 - When product scope, user flows, assessment rules or approved Figma designs change, update the affected application requirements, Figma references and acceptance checks in the same change.
