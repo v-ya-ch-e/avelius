@@ -146,3 +146,61 @@ def test_real_tls_transport(tmp_path, monkeypatch, signed):
         finally:
             server.should_exit = True
             thread.join(timeout=5)
+
+
+def test_v2_wire_examples_and_public_boundaries():
+    import json
+    from pydantic import TypeAdapter, ValidationError
+    from avelius_contracts import v2
+    from avelius_contracts.examples import example_v2
+    from avelius_contracts.models import ErrorEnvelope
+
+    parsers = {
+        "characters": list[v2.Character], "draft": v2.PathDraft, "publish": v2.Publish,
+        "publication": v2.Publication, "path": v2.PublicPath, "practice_brief": v2.Brief,
+        "exam_brief": v2.Brief, "bundle": v2.Bundle, "start": v2.Start, "attempt": v2.Attempt,
+        "join": v2.Join, "resolve": v2.Resolve, "resolve_preview": v2.Resolve, "end": v2.End,
+        "replay": v2.Replay, "progress": v2.Progress, "transcript": v2.Transcript,
+        "review": v2.Review, "error": ErrorEnvelope,
+    }
+    for name, kind in parsers.items():
+        adapter = TypeAdapter(kind)
+        raw = example_v2(name)
+        decoded = adapter.validate_json(json.dumps(raw))
+        assert adapter.dump_python(decoded, mode="json", exclude_unset=True) == raw
+    client_app = FastAPI()
+
+    @client_app.get("/published", response_model=v2.PublicPath)
+    def published():
+        return example_v2("path")
+
+    @client_app.post("/start", response_model=v2.Attempt)
+    def start(payload: v2.Start):
+        assert payload.model_dump(mode="json") == example_v2("start")
+        return example_v2("attempt")
+
+    mock_client = TestClient(client_app)
+    path = v2.PublicPath.model_validate(mock_client.get("/published").json())
+    request = v2.Start(path_id=path.path_id, step_id=path.steps[0].step_id,
+                       expected_publication_id=path.publication_id)
+    attempt = v2.Attempt.model_validate(mock_client.post("/start", json=request.model_dump(mode="json")).json())
+    assert attempt.publication_id == path.publication_id and attempt.step_id == path.steps[0].step_id
+    public = json.dumps([example_v2(key) for key in ("path", "practice_brief", "exam_brief",
+                                                       "start", "attempt", "join", "progress", "transcript")])
+    for private in ("ACTOR_PRIVATE_V2_9K", "EXAM_PRIVATE_V2_4Q", "clinician_truth", "case_context"):
+        assert private not in public
+    with pytest.raises(ValidationError):
+        TypeAdapter(v2.Brief).validate_python({**example_v2("exam_brief"), "objectives": []})
+    with pytest.raises(ValidationError):
+        v2.Resolve(expected_publication_id=UUID(int=1), draft_revision=1)
+    assert "clinician_truth" not in json.dumps(example_v2("bundle")["actor"])
+
+
+def test_v1_grant_confers_no_v2_scope():
+    from avelius_contracts.access import require_path, require_character
+
+    claims = Claims(sub="learner", role="learner", case_ids=(CASE,))
+    for check in (require_path, require_character):
+        with pytest.raises(SafeError) as exc:
+            check(claims, CASE)
+        assert exc.value.status == 404
