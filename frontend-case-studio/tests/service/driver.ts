@@ -103,7 +103,20 @@ export async function openCall(page:Page,learner:string,attemptId:string) {
       if (fault || frames<count) throw new Error("fixture_media_receipt");
     }
     await received(1);
-    return {async turn() {
+    async function admissionSpent(): Promise<boolean> {
+      const duplicate=new WebSocket("wss://"+location.host+media_path,transport);
+      return new Promise(resolve=>{
+        let receivedData=false;
+        const timer=setTimeout(()=>{duplicate.close();resolve(false)},6000);
+        duplicate.onopen=()=>duplicate.send(JSON.stringify({type:"admit",ticket}));
+        duplicate.onmessage=()=>{receivedData=true;duplicate.close()};
+        duplicate.onclose=event=>{
+          clearTimeout(timer);
+          resolve(!receivedData && event.code===1008 && ws.readyState===WebSocket.OPEN);
+        };
+      });
+    }
+    return {admissionSpent, async turn() {
       const expected=frames+1;
       ws.send(JSON.stringify({type:"audio",seq:seq++,pcm:"AAA="}));
       await received(expected);

@@ -103,6 +103,8 @@ test("Mara · publish, connect, republish and inspect original evidence",async({
     const call=await openCall(learner,s.learner,initial.attempt.id);
     let latest;
     try {
+      gate("consumed_media_admission");
+      check(await call.evaluate(c=>c.admissionSpent()),"media_ticket_reuse");
       gate("republish_during_call");
       const active=learnerDetailSchema.parse(await request(learner,s.learner,"/v2/attempts/"+initial.attempt.id));
       check(active.attempt.phase==="active","call_active");
