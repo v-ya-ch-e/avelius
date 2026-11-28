@@ -97,3 +97,18 @@ def test_create_empty_path_then_save_incomplete_draft():
     saved = client.put(url, json={"base_revision": 0, "draft": source})
     assert saved.status_code == 200 and saved.json()["draft_revision"] == 1
     assert client.put(url, json={"base_revision": 0, "draft": source}).status_code == 409
+
+
+
+def test_live_seed_omits_fixture_probes_and_retains_saved_source(monkeypatch):
+    path = uuid4()
+    monkeypatch.setenv("LOCAL_HTTP", "0")
+    with transaction() as session:
+        assert seed_path(session, path)
+        document = session.get_one(PathRevision, (path, 1)).document
+        assert not any("PRIVATE_V2" in str(x) for x in (document["cases"], document["steps"]))
+        assert document["steps"][-1]["objectives"][0]["demonstrated"] == "Use an open question to invite a concern."
+    monkeypatch.setenv("LOCAL_HTTP", "1")
+    with transaction() as session:
+        assert not seed_path(session, path)
+        assert session.get_one(PathRevision, (path, 1)).document == document

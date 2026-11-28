@@ -106,3 +106,24 @@ def test_concurrent_character_edit_and_publication(authored_path, service):
     source["steps"][0]["character_revision"] = 2
     assert client.put(url, json=dict(base_revision=2, draft=source)).status_code == 200
     assert client.post(publication_url, json={"draft_revision": 3}).status_code == 201
+
+
+
+def test_catalogue_marks_changed_character_and_repaired_assignment(authored_path):
+    client, key, url = authored_path
+    source = client.get(url).json()["draft"]
+    char = dict(client.get("/v2/studio/characters").json()[0], id=str(uuid4()))
+    assert client.post("/v2/studio/characters", json=char).status_code == 201
+    source["steps"][0]["character_id"] = char["id"]
+    client.put(url, json=dict(base_revision=1, draft=source)).raise_for_status()
+    publish = url.replace("/draft", "/publications")
+    client.post(publish, json={"draft_revision": 2}).raise_for_status()
+    assert client.get("/v2/studio/paths").json()["paths"][0]["status"] == "published"
+    char["default_difficulty"] = "challenging"
+    client.put("/v2/studio/characters/" + char["id"], json=char).raise_for_status()
+    assert client.get("/v2/studio/paths").json()["paths"][0]["status"] == "draft"
+    assert client.get(url).json()["checks"][0]["path"] == "/draft/steps/0/character_revision"
+    source["steps"][0]["character_revision"] = 2
+    client.put(url, json=dict(base_revision=2, draft=source)).raise_for_status()
+    client.post(publish, json={"draft_revision": 3}).raise_for_status()
+    assert client.get("/v2/studio/paths").json()["paths"][0]["status"] == "published"

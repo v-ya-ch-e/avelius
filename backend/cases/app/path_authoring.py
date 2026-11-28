@@ -194,6 +194,8 @@ def save_draft(path_id: UUID, payload: v2.SaveDraft, claims: Claims = Depends(ed
 
 @router.get("/v2/studio/paths")
 def catalogue(claims: Claims = Depends(educator)) -> v2.Catalogue:
+    from .path_publications import readiness
+
     with transaction() as session:
         query = select(PathHead).where(PathHead.id.in_(claims.path_ids)).order_by(PathHead.id)
         rows = []
@@ -201,10 +203,10 @@ def catalogue(claims: Claims = Depends(educator)) -> v2.Catalogue:
             draft = path_document(session, head)
             published = session.get(PathPublication, head.current_publication_id) if head.current_publication_id else None
             practice = sum(step.mode == "practice" for step in draft.steps)
+            current = published and published.draft_revision == head.revision and not readiness(session, draft)
             rows.append(v2.PathRow(path_id=head.id, title=draft.title, description=draft.description,
                                    practice_count=practice, exam_count=len(draft.steps) - practice,
-                                   status="published" if published and head.revision == published.draft_revision
-                                   else "draft"))
+                                   status="published" if current else "draft"))
         return v2.Catalogue(educator_id=claims.sub, display_name=claims.sub,
                             current_path_id=rows[0].path_id if len(rows) == 1 else None, paths=rows)
 

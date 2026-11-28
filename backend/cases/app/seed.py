@@ -1,4 +1,5 @@
 """Idempotently seed the fictional Mara case. Run with python -m app.seed."""
+import os
 from pathlib import Path
 from uuid import UUID
 
@@ -37,6 +38,13 @@ def seed(session: Session, case_id: UUID = CASE_ID) -> bool:
 def seed_path(session: Session, path_id: UUID = UUID(int=1000)) -> bool:
     """Install the independent teaching path once, leaving authored v1 and v2 history intact."""
     draft = v2.PathDraft.model_validate(example_v2("draft"))
+    if os.getenv("ADAPTER_MODE") != "fixture" or os.getenv("LOCAL_HTTP") != "1":
+        # Only the isolated fixture stack exercises the synthetic privacy probes.
+        for case in draft.cases:
+            case.reactions = [reaction for reaction in case.reactions if reaction.id != UUID(int=2010)]
+        for step in draft.steps:
+            for objective in step.objectives:
+                objective.demonstrated = objective.demonstrated.removesuffix(" EXAM_PRIVATE_V2_4Q")
     validate_draft(draft)
     for data in example_v2("characters"):
         create_character(session, v2.Character.model_validate(data))
