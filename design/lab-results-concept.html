@@ -1,0 +1,190 @@
+<div id="doubleu-lab-results" class="viz-dotted-background">
+  <section class="encounter" aria-label="Fictional doubleU practice call with Jonas Fischer">
+    <header class="call-header">
+      <div>
+        <p>Practice call</p>
+        <h2>Jonas Fischer</h2>
+      </div>
+      <time datetime="PT1M42S">01:42</time>
+    </header>
+    <div class="patient-voice" aria-hidden="true"><div></div></div>
+    <div class="call-actions" hidden>
+      <button type="button" class="open" aria-controls="doubleu-lab-sheet">
+        <i data-lucide="clipboard-list" aria-hidden="true"></i> Lab results
+      </button>
+    </div>
+    <section class="lab-sheet" id="doubleu-lab-sheet" aria-labelledby="doubleu-lab-title">
+      <header class="sheet-header">
+        <h3 id="doubleu-lab-title">Lab results</h3>
+        <button class="close" type="button" aria-label="Close lab results">×</button>
+      </header>
+      <div class="reports">
+        <details>
+          <summary><span>Discharge blood count<small>Collected 5 days ago</small></span></summary>
+          <dl><dt>Hemoglobin</dt><dd>11.2 g/dL</dd></dl>
+        </details>
+        <details class="follow-up" hidden>
+          <summary><span>Follow-up blood count<small>Collected yesterday</small></span></summary>
+          <dl><dt>Hemoglobin</dt><dd>11.6 g/dL</dd></dl>
+        </details>
+      </div>
+      <form class="request-form">
+        <label for="doubleu-lab-request">Request a result</label>
+        <div class="request-row">
+          <input id="doubleu-lab-request" type="text" placeholder="Enter test name" required maxlength="100" autocomplete="off">
+          <button class="request" type="submit">Request</button>
+        </div>
+        <p class="response" role="status"></p>
+      </form>
+    </section>
+  </section>
+</div>
+
+<style>
+  #doubleu-lab-results {
+    padding: 14px 8px;
+    font: 15px/1.4 -apple-system, BlinkMacSystemFont, sans-serif;
+    color-scheme: light dark;
+    --call: light-dark(#e5eef2, #121824);
+    --sheet: light-dark(#f8fafc, #1b2534);
+    --ink: light-dark(#1a2836, #f2f6fc);
+    --subtle: light-dark(#4c6276, #afc0d3);
+    --line: light-dark(#d0dce6, #374659);
+    --control: light-dark(#e6eef4, #2a394b);
+    --action: light-dark(#20595e, #a4ded8);
+    --on-action: light-dark(#fff, #102626);
+  }
+  #doubleu-lab-results [hidden]:where(*) { display: none; }
+  #doubleu-lab-results .encounter {
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    width: min(100%, 398px);
+    min-height: 416px;
+    margin: auto;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: 28px;
+    background: var(--call);
+    color: var(--ink);
+  }
+  #doubleu-lab-results h2, #doubleu-lab-results h3, #doubleu-lab-results p { margin: 0; }
+  #doubleu-lab-results .call-header, #doubleu-lab-results .sheet-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  #doubleu-lab-results .call-header { padding: 18px 22px 0; }
+  #doubleu-lab-results .call-header p, #doubleu-lab-results time,
+  #doubleu-lab-results small, #doubleu-lab-results .response { color: var(--subtle); }
+  #doubleu-lab-results .call-header h2 { font-size: 22px; }
+  #doubleu-lab-results time, #doubleu-lab-results dd { font-variant-numeric: tabular-nums; }
+  #doubleu-lab-results .patient-voice { display: grid; place-items: center; padding: 14px 0; }
+  #doubleu-lab-results .patient-voice div {
+    width: 52px;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background: radial-gradient(circle at 35% 20%, #c2e1a2, transparent 55%),
+      radial-gradient(circle at 80% 34%, #b7e9f1, transparent 55%),
+      linear-gradient(152deg, #77c4b6, #326f9e);
+  }
+  #doubleu-lab-results .encounter:has(.lab-sheet[hidden]) .patient-voice { flex: 1; }
+  #doubleu-lab-results .encounter:has(.lab-sheet[hidden]) .patient-voice div { width: 124px; }
+  #doubleu-lab-results .call-actions { display: grid; justify-items: center; padding: 20px; }
+  #doubleu-lab-results .call-actions[hidden] { display: none; }
+  #doubleu-lab-results .lab-sheet {
+    flex: 1;
+    padding: 14px 20px 20px;
+    border: 1px solid var(--line);
+    border-width: 1px 0 0;
+    border-radius: 24px 24px 0 0;
+    background: var(--sheet);
+  }
+  #doubleu-lab-results .sheet-header h3 { font-size: 20px; }
+  #doubleu-lab-results button, #doubleu-lab-results input { font: inherit; }
+  #doubleu-lab-results button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-height: 44px;
+    padding: 0 13px;
+    border: 0;
+    border-radius: 12px;
+    background: var(--control);
+    color: var(--ink);
+  }
+  #doubleu-lab-results button.close { width: 44px; padding: 0; border-radius: 50%; font-size: 23px; }
+  #doubleu-lab-results .reports { margin: 4px 0 16px; }
+  #doubleu-lab-results details { border-bottom: 1px solid var(--line); }
+  #doubleu-lab-results summary { min-height: 44px; padding: 8px 0; }
+  #doubleu-lab-results summary span { display: inline-block; vertical-align: top; }
+  #doubleu-lab-results small { display: block; font-size: 13px; }
+  #doubleu-lab-results dl { display: flex; justify-content: space-between; gap: 8px; margin: 0 0 12px; }
+  #doubleu-lab-results dd { margin: 0; }
+  #doubleu-lab-results label { display: block; margin-bottom: 6px; font-weight: 600; }
+  #doubleu-lab-results .request-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+  #doubleu-lab-results input {
+    min-width: 0;
+    padding: 8px 10px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--call);
+    color: var(--ink);
+    font-size: 16px;
+  }
+  #doubleu-lab-results input::placeholder { color: var(--subtle); }
+  #doubleu-lab-results button.request { background: var(--action); color: var(--on-action); }
+  #doubleu-lab-results .response:not(:empty) { margin-top: 10px; }
+</style>
+
+<script>
+  (() => {
+    const root = document.getElementById('doubleu-lab-results');
+    const sheet = root.querySelector('.lab-sheet');
+    const actions = root.querySelector('.call-actions');
+    const open = root.querySelector('.open');
+    const close = root.querySelector('.close');
+    const form = root.querySelector('.request-form');
+    const input = form.querySelector('input');
+    const response = form.querySelector('.response');
+    const followUp = root.querySelector('.follow-up');
+    const bloodCountNames = '(?:cbc|fbc|full blood count|complete blood count|blood count|hemoglobin|haemoglobin)';
+    const followUpNames = new RegExp(`^(?:(?:follow-up|latest|recent) )?${bloodCountNames}$`, 'i');
+    const dischargeNames = new RegExp(`^discharge ${bloodCountNames}$`, 'i');
+
+    function showSheet(visible) {
+      sheet.hidden = !visible;
+      actions.hidden = visible;
+      (visible ? close : open).focus();
+    }
+
+    open.addEventListener('click', () => showSheet(true));
+    close.addEventListener('click', () => showSheet(false));
+    sheet.addEventListener('keydown', event => {
+      if (event.key === 'Escape') showSheet(false);
+    });
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      const request = input.value.trim();
+      if (!request || /^(all (labs|results)|blood tests?|labs|results)$/i.test(request)) {
+        response.textContent = 'Which test are you looking for?';
+        return;
+      }
+      if (dischargeNames.test(request)) {
+        const discharge = root.querySelector('.reports details');
+        discharge.open = true;
+        response.textContent = 'Discharge blood count is already in your results.';
+        return;
+      }
+      if (!followUpNames.test(request)) {
+        response.textContent = 'No report available for this request.';
+        return;
+      }
+      response.textContent = followUp.hidden ? 'Follow-up blood count added.' : 'Follow-up blood count is already in your results.';
+      followUp.hidden = false;
+      followUp.open = true;
+    });
+  })();
+</script>
