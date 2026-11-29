@@ -11,7 +11,7 @@ import {
   createStudioAuthentication, openLegacyStudio, openStudio, StudioError,
   type StudioAccount, type StudioApi,
 } from "@/lib/api"
-import type { Character, DraftView, PathDraft, Workspace } from "@/lib/contracts"
+import { summarizeCourseDraft, type Character, type DraftView, type PathDraft, type Workspace } from "@/lib/contracts"
 import { StudioStartup } from "./workspace-loading"
 import { coursesLocationFor, readCoursesLocation, writeCoursesLocation, type CoursesLocation } from "./course-location"
 import { serializeStudioAuth, synchronizeStudioSession, type SessionChange } from "./studio-session-sync"
@@ -365,17 +365,17 @@ function StudioWorkspaceSession({ pathname, children }: { pathname: string | nul
   }, [authClient, beginWorkspace, session?.mode])
 
   function recordPath(saved: DraftView) {
-    const { path_id, draft } = saved
+    const summary = summarizeCourseDraft(saved)
     setSession((active) => {
-      if (!active || active.api !== session?.api || active.workspace.paths.some((row) => row.path_id === path_id)) return active
+      if (!active || active.api !== session?.api) return active
+      const { paths } = active.workspace
+      const exists = paths.some(row => row.path_id === summary.path_id)
       return {
         ...active,
         workspace: {
           ...active.workspace,
-          available_path_ids: active.workspace.available_path_ids.filter((id) => id !== path_id),
-          paths: [...active.workspace.paths, { path_id, title: draft.title, description: draft.description,
-            practice_count: draft.steps.filter((step) => step.mode === "practice").length,
-            exam_count: draft.steps.filter((step) => step.mode === "exam").length, status: "draft" }],
+          available_path_ids: active.workspace.available_path_ids.filter(id => id !== summary.path_id),
+          paths: exists ? paths.map(row => row.path_id === summary.path_id ? summary : row) : [...paths, summary],
         },
       }
     })

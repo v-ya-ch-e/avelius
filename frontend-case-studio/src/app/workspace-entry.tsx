@@ -10,7 +10,8 @@ import { useStudioRead } from "@/lib/api"
 import { CharacterGrid, CharacterSettings, newCharacter } from "@/features/characters"
 import { PathsCatalogue, builderHref } from "@/features/workspace"
 import { CourseBreadcrumb } from "@/features/workspace/course-breadcrumb"
-import type { Assets, Character } from "@/lib/contracts"
+import { EditCourseDetails } from "@/features/workspace/course-details"
+import { summarizeCourseDraft, type Assets, type Character, type PathSummary } from "@/lib/contracts"
 import { useStudio } from "./studio-session"
 import { WorkspaceLoading, WorkspaceLoadingPage, WorkspaceLoadingToolbar } from "./workspace-loading"
 
@@ -49,18 +50,32 @@ export function Feedback({
   )
 }
 export function PathsRoute() {
-  const { api, workspace, rememberCoursesLocation } = useStudio()
+  const { api, workspace, recordPath, rememberCoursesLocation } = useStudio()
+  const [editor, setEditor] = useState<{ course: PathSummary; trigger: HTMLButtonElement } | null>(null)
+  const [updated, setUpdated] = useState<Record<string, PathSummary>>({})
+  const [saveCount, setSaveCount] = useState(0)
   useEffect(() => { rememberCoursesLocation("catalogue") }, [rememberCoursesLocation])
   const paths = useStudioRead(workspace.educator_id, (s) => api.workspace(s))
   const loading = paths.state === "loading"
   const ready = paths.state === "ready"
   const empty = ready && paths.data.paths.length === 0
+  const rows = (paths.data?.paths ?? []).map(course => updated[course.path_id] ?? course)
   return (
     <StudioWorkspace location="paths" loading={loading} toolbar={ready && !empty ? <CreateCourseAction /> : undefined}>
       {loading ? <WorkspaceLoading message="Loading courses…" /> : <PathsCatalogue
-        paths={paths.data?.paths ?? []} error={paths.error?.message} onRetry={paths.reload}
+        paths={rows} error={paths.error?.message} onRetry={paths.reload}
+        onEdit={(course, trigger) => setEditor({ course, trigger })}
         emptyAction={empty ? <CreateCourseAction firstCourse /> : undefined}
       />}
+      {saveCount > 0 && <StudioNotification key={saveCount} message="Course details saved." />}
+      {editor && <EditCourseDetails key={editor.course.path_id} api={api} course={editor.course} returnFocus={editor.trigger}
+        onCancel={() => setEditor(null)} onSaved={saved => {
+          const summary = summarizeCourseDraft(saved)
+          setUpdated(current => ({ ...current, [summary.path_id]: summary }))
+          recordPath(saved)
+          setSaveCount(count => count + 1)
+          setEditor(null)
+        }} />}
     </StudioWorkspace>
   )
 }

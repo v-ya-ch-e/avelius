@@ -21,17 +21,25 @@
 .mainColumn { min-width: 0; }
 .content { padding: 20px var(--workspace-gutter) 4rem; }
 .pageTitle { margin: 0 0 24px; font-size: clamp(1.65rem, 2.2vw, 1.94rem); font-weight: 500; line-height: 1.3; overflow-wrap: anywhere; }
-.catalogue { border: 1px solid var(--border); background: var(--surface); border-radius: 24px; padding: 14px 17px 24px; transition: background-color 180ms var(--studio-ease), border-color 180ms var(--studio-ease); }
-.tableHeader, .pathRow { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) minmax(105px, .4fr) 17px; align-items: center; gap: 12px; }
-.tableHeader { color: var(--muted-foreground); font-size: .875rem; font-weight: 600; padding: 0 14px 9px; border-bottom: 1px solid var(--border); }
-.pathRow { position: relative; min-height: 87px; padding: 12px 14px; margin-top: 12px; border-radius: 12px; border: 1px solid var(--border); background: var(--card); transition: background-color 180ms var(--studio-ease), border-color 180ms var(--studio-ease); }
-.pathRow:hover, .pathRow:focus-within { border-color: var(--ring); background: var(--accent); }
+.catalogueTitle { margin-bottom: 6px; }
+.catalogueSummary { margin-bottom: 20px; color: var(--muted-foreground); font-size: .875rem; }
+.catalogue { background: var(--surface); border-radius: var(--radius-xl); padding: 6px clamp(10px, 1.4vw, 20px); transition: background-color 180ms var(--studio-ease); }
+.tableHeader, .pathRow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 11rem) minmax(5.5rem, 7rem) 3.75rem; align-items: center; gap: 12px; padding-inline: 8px; }
+.tableHeader { color: var(--muted-foreground); font-size: .875rem; font-weight: 600; padding-block: 12px 8px; }
+.pathRow { position: relative; min-height: 82px; padding-block: 12px; border-block-start: 1px solid var(--border); transition: background-color 180ms var(--studio-ease); }
+.pathRow:hover, .pathRow:focus-within { background: color-mix(in srgb, var(--surface), var(--accent) 55%); }
 .pathIntro { display: flex; align-items: center; gap: 16px; min-width: 0; }
 .pathIcon { display: grid; place-items: center; width: 49px; height: 49px; border-radius: 11px; background: var(--accent); flex: none; }
 .pathLink { font-weight: 500; font-size: 1.19rem; overflow-wrap: anywhere; }
-.pathLink::after { content: ""; position: absolute; inset: 0; border-radius: 12px; }
+.pathLink::after { content: ""; position: absolute; inset: 1px 0; border-radius: var(--radius-md); }
+.pathLink:focus-visible { outline: none; }
+.pathLink:focus-visible::after { outline: 2px solid var(--ring); outline-offset: -2px; }
 .pathIntro p, .objectives p, .objectives li { overflow-wrap: anywhere; color: var(--muted-foreground); }
 .pathIntro p { margin-top: 4px; font-size: .875rem; }
+.structure { gap: 4px 10px; color: var(--muted-foreground); font-size: .81rem; font-weight: 500; }
+.structure > span { display: inline-flex; align-items: center; gap: 5px; }
+.pathActions { display: flex; align-items: center; gap: 3px; }
+.rowChevron { pointer-events: none; }
 .chip, .mintChip { display: inline-flex; gap: 6px; align-items: center; border: 0; max-width: 100%; min-height: 27px; padding: 4px 10px; border-radius: 99px; background: var(--accent); color: var(--muted-foreground); font-size: .81rem; font-weight: 500; white-space: normal; overflow-wrap: anywhere; }
 .mintChip, .ordinal[data-exam=true] { background: var(--mint-surface); color: var(--mint); }
 .notice { display: flex; align-items: center; gap: 12px; padding: 16px; border-radius: 12px; background: var(--surface); flex-wrap: wrap; }
@@ -64,7 +72,14 @@
 @media (max-width: 1050px) {
   .shell { grid-template-columns: 176px minmax(0, 1fr); }
   .builder { grid-template-columns: 1fr; }
-  .catalogue .tableHeader, .pathRow { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) minmax(80px, .5fr) 15px; }
+}
+@media (max-width: 900px) {
+  .catalogue .tableHeader { display: none; }
+  .pathRow { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+  .tableHeader + .pathRow { border-block-start: 0; }
+  .pathIntro { grid-column: 1; }
+  .pathActions { grid-column: 2; grid-row: 1; justify-self: end; }
+  .pathStatus { grid-column: 2; grid-row: 2; justify-self: end; }
 }
 @media (max-width: 710px) {
   .shell { display: block; }
@@ -74,11 +89,6 @@
   .account { display: flex; flex-wrap: wrap; padding: 0; margin: 0; }
   .themeToggle { margin: 0; }
   .accountToggle { width: auto; min-height: 34px; }
-  .catalogue { border-radius: 18px; padding: 12px; }
-  .catalogue .tableHeader { display: none; }
-  .catalogue .pathRow { grid-template-columns: minmax(0, 1fr) auto; align-items: start; }
-  .pathIntro { grid-column: 1/-1; padding-right: 17px; }
-  .rowChevron { position: absolute; top: 16px; right: 8px; }
   .pathIcon { width: 32px; height: 38px; }
   .stepRow { gap: 5px; }
   .ordinal { width: 27px; margin: 0; }

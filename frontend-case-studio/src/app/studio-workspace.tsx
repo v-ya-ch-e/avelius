@@ -5,10 +5,8 @@ import { BookPlus, UserPlus } from "lucide-react"
 import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
-import { Textarea } from "@/components/ui/textarea"
 import { WorkspacePage, builderHref } from "@/features/workspace"
+import { CourseDetailsFields } from "@/features/workspace/course-details"
 import { StudioError, type CreateCourse } from "@/lib/api"
 import { useStudio } from "./studio-session"
 
@@ -85,20 +83,8 @@ export function CreateCourseAction({ firstCourse = false }: { firstCourse?: bool
           <DialogDescription>Start with one lesson and a final exam. Add lessons and practice steps in the builder.</DialogDescription>
         </DialogHeader>
         <form className="grid gap-4" onSubmit={(event) => void create(event)}>
-          <div className="grid gap-2">
-            <Label htmlFor="new-path-title">Course title</Label>
-            <Input id="new-path-title" required maxLength={160} value={title} disabled={busy || !!submission}
-              aria-invalid={!!titleError} aria-describedby={titleError ? "new-path-title-error" : undefined}
-              onChange={(event) => setTitle(event.target.value)} />
-            {titleError && <p id="new-path-title-error" role="alert" className="text-sm text-destructive">{titleError}</p>}
-          </div>
-          <div className="grid gap-2">
-            <Label htmlFor="new-path-description">Description (optional)</Label>
-            <Textarea id="new-path-description" maxLength={1000} value={description} disabled={busy || !!submission}
-              aria-invalid={!!descriptionError} aria-describedby={descriptionError ? "new-path-description-error" : undefined}
-              onChange={(event) => setDescription(event.target.value)} />
-            {descriptionError && <p id="new-path-description-error" role="alert" className="text-sm text-destructive">{descriptionError}</p>}
-          </div>
+          <CourseDetailsFields title={title} description={description} disabled={busy || !!submission}
+            titleError={titleError} descriptionError={descriptionError} onTitle={setTitle} onDescription={setDescription} />
           {error && !titleError && !descriptionError && <p role="alert" className="text-sm text-destructive">{error.message}</p>}
           <DialogFooter>
             <Button variant="outline" type="button" disabled={busy} onClick={() => setOpen(false)}>Cancel</Button>

@@ -154,4 +154,12 @@ export type Transcript = z.infer<typeof transcriptSchema>;
 export type Stats = z.infer<typeof statsSchema>;
 export type Workspace = z.infer<typeof workspaceSchema>;
 export type PathSummary = z.infer<typeof pathSummarySchema>;
+
+export function summarizeCourseDraft(saved: DraftView): PathSummary {
+  const practiceCount = saved.draft.steps.filter(step => step.mode === "practice").length;
+  return {
+    path_id: saved.path_id, title: saved.draft.title, description: saved.draft.description,
+    practice_count: practiceCount, exam_count: saved.draft.steps.length - practiceCount, status: "draft",
+  };
+}
 export type FieldIssue = { path: string; code: string; message: string };

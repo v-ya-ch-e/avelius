@@ -28,6 +28,7 @@ type EditorProps = {
   saveLabel: string
   dirty: boolean
   busy: boolean
+  saveDisabled?: boolean
   context?: ReactNode
   children: ReactNode
   onCancel: () => void
@@ -39,6 +40,7 @@ export function EditorSheet({
   saveLabel,
   dirty,
   busy,
+  saveDisabled,
   context,
   children,
   onCancel,
@@ -93,7 +95,7 @@ export function EditorSheet({
           className="flex min-h-0 flex-1 flex-col"
           onSubmit={(e) => {
             e.preventDefault()
-            if (!busy) onSave()
+            if (!busy && !saveDisabled) onSave()
           }}
         >
           <SheetBody>{context}{children}</SheetBody>
@@ -101,7 +103,7 @@ export function EditorSheet({
             <Button type="button" variant="outline" onClick={close} disabled={busy}>
               Cancel
             </Button>
-            <Button type="submit" disabled={busy}>
+            <Button type="submit" disabled={busy || saveDisabled}>
               {busy ? "Saving…" : saveLabel}
             </Button>
           </SheetFooter>
