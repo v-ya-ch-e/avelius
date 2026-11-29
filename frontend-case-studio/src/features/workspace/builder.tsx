@@ -1,7 +1,8 @@
 "use client"
 
 import { useRef, useState, type FormEvent } from "react"
-import { Ellipsis } from "lucide-react"
+import { createPortal } from "react-dom"
+import { Ellipsis, GripVertical } from "lucide-react"
 import { DropdownMenu } from "radix-ui"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader } from "@/components/ui/card"
@@ -10,6 +11,8 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { orderStepsByLesson, type Character, type DraftView, type Lesson, type PathDraft, type Step } from "@/lib/contracts"
 import { Chip, WorkspaceIcon } from "./shared"
+import { originalPosition, reorderDraft, samePosition, type SortItem, type SortPosition } from "./reorder"
+import { useCourseSort } from "./use-course-sort"
 import styles from "./workspace.module.css"
 import lessonStyles from "./lessons.module.css"
 
@@ -34,42 +37,45 @@ function assignment(step: Step, characters: Character[]) {
 }
 
 export function CourseBuilder({ saved, characters, selectedStepId, onSelect, onAdd, onEdit, onSave, busy }: Props) {
-  const [moving, setMoving] = useState(false)
-  const [failed, setFailed] = useState<{ stepId: string; revision: number; by: -1 | 1 } | null>(null)
+  const [pendingMove, setPendingMove] = useState<PathDraft | null>(null)
   const [lessonEditor, setLessonEditor] = useState<{ id: string | null; title: string } | null>(null)
   const [lessonOpen, setLessonOpen] = useState(false)
   const [lessonError, setLessonError] = useState("")
   const inFlight = useRef(false)
-  const rowRefs = useRef(new Map<string, HTMLButtonElement>())
-  const { steps, lessons } = saved.draft
+  const listRef = useRef<HTMLDivElement>(null)
+  const { steps, lessons } = pendingMove ?? saved.draft
   const index = Math.max(0, steps.findIndex(s => s.id === selectedStepId))
   const selected = steps[index]
   const activeLesson = lessons.find(lesson => lesson.id === selected?.lesson_id)
   const activeAssignment = selected && assignment(selected, characters)
-  const locked = busy || moving || Boolean(lessonEditor)
-  const canMove = (by: -1 | 1) => selected?.mode === "practice" && steps[index + by]?.mode === "practice"
-    && steps[index + by].lesson_id === selected.lesson_id
-
-  async function move(by: -1 | 1) {
-    if (locked || inFlight.current || !canMove(by)) return
-    if (selectedStepId !== selected.id) onSelect(selected.id)
-    const order = [...steps]
-    const next = index + by
-    order[index] = steps[next]
-    order[next] = selected
+  const busyEditing = Boolean(busy || pendingMove || lessonEditor)
+  async function move(item: SortItem, destination: SortPosition) {
+    if (busyEditing || inFlight.current) return "Order unchanged."
+    const draft = reorderDraft(saved.draft, item, destination)
+    if (!draft) return "Order unchanged."
     inFlight.current = true
-    setMoving(true)
-    setFailed(null)
+    setPendingMove(draft)
+    const notice = item.kind === "lesson" ? "Lesson moved." : "Step moved."
     try {
-      await onSave({ ...saved.draft, steps: order }, saved.draft_revision, "Step moved.")
+      await onSave(draft, saved.draft_revision, notice)
+      return ""
     } catch {
-      setFailed({ stepId: selected.id, revision: saved.draft_revision, by })
+      return "Showing the last confirmed order."
     } finally {
       inFlight.current = false
-      setMoving(false)
-      requestAnimationFrame(() => rowRefs.current.get(selected.id)?.focus())
+      setPendingMove(null)
+      requestAnimationFrame(() => document.getElementById(`reorder-${item.kind}-${item.id}`)?.focus({ preventScroll: true }))
     }
   }
+
+  const { active, handle, hint } = useCourseSort(listRef, saved.draft, busyEditing, move)
+  const locked = busyEditing || Boolean(active)
+  const position = active?.position && !samePosition(active.position, originalPosition(saved.draft, active.item))
+    ? active.position : null
+  const nextLesson = active?.item.kind === "lesson" && position
+    ? lessons.filter(lesson => lesson.id !== active.item.id)[position.index] : undefined
+  const movingTitle = active?.item.kind === "lesson" ? lessons.find(lesson => lesson.id === active.item.id)?.title
+    : steps.find(step => step.id === active?.item.id)?.title
 
   function saveLessons(updated: Lesson[], notice: string) {
     return onSave(orderStepsByLesson({ ...saved.draft, lessons: updated }), saved.draft_revision, notice)
@@ -106,13 +112,6 @@ export function CourseBuilder({ saved, characters, selectedStepId, onSelect, onA
     }
   }
 
-  function moveLesson(index: number, by: -1 | 1) {
-    const updated = [...lessons]
-    const [lesson] = updated.splice(index, 1)
-    updated.splice(index + by, 0, lesson)
-    void saveLessons(updated, "Lesson moved.").catch(() => {})
-  }
-
   return <section aria-labelledby="builder-title">
     <h1 id="builder-title" className={styles.pageTitle}>{saved.draft.title}</h1>
     <div className={styles.builder}>
@@ -123,15 +122,33 @@ export function CourseBuilder({ saved, characters, selectedStepId, onSelect, onA
             <WorkspaceIcon name="plus" />Add lesson
           </Button>
         </CardHeader>
-        <CardContent id="course-lessons" className={lessonStyles.list}>
+        <CardContent id="course-lessons" className={lessonStyles.list} ref={listRef}
+          data-drop-end={active?.item.kind === "lesson" && position && !nextLesson ? true : undefined}>
+          <span id="course-sort-instructions" className="sr-only">
+            Drag to reorder. With the keyboard, press Space or Enter to pick up, use the arrow keys to choose a position,
+            and press Space or Enter to drop. Escape cancels.
+          </span>
+          <span role="status" className="sr-only">{hint}</span>
           {!lessons.length && <p className={styles.examNote}>Add a lesson to start organizing steps.</p>}
           {lessons.map((lesson, lessonIndex) => {
             const members = steps.filter(step => step.lesson_id === lesson.id)
-            return <section key={lesson.id} className={lessonStyles.lesson} aria-labelledby={`lesson-${lesson.id}`}>
-              <div className={lessonStyles.header}>
-                <div>
-                  <h3 id={`lesson-${lesson.id}`}>{lessonIndex + 1}. {lesson.title}</h3>
-                  <p>{members.length} {members.length === 1 ? "step" : "steps"}</p>
+            const canReorderStep = lessons.length > 1 || members.filter(row => row.mode === "practice").length > 1
+            const isDestination = active?.item.kind === "step" && position?.lessonId === lesson.id
+            const practice = isDestination ? members.filter(step => step.mode === "practice" && step.id !== active.item.id) : []
+            const nextStep = isDestination ? practice[position.index] ?? members.find(step => step.mode === "exam") : undefined
+            return <section key={lesson.id} className={lessonStyles.lesson} aria-labelledby={`lesson-${lesson.id}`}
+              data-sort-lesson={lesson.id} data-drop-before={nextLesson?.id === lesson.id || undefined}
+              data-drag-source={active?.item.kind === "lesson" && active.item.id === lesson.id || undefined}>
+              <div className={lessonStyles.header} data-sort-anchor>
+                <div className={lessonStyles.lessonTitle}>
+                  {lessons.length > 1 && <Button type="button" variant="ghost" size="icon" className={lessonStyles.handle}
+                    aria-label={`Reorder lesson: ${lesson.title}`} {...handle({ kind: "lesson", id: lesson.id })}>
+                    <GripVertical aria-hidden="true" />
+                  </Button>}
+                  <div className="min-w-0">
+                    <h3 id={`lesson-${lesson.id}`}>{lessonIndex + 1}. {lesson.title}</h3>
+                    <p>{members.length} {members.length === 1 ? "step" : "steps"}</p>
+                  </div>
                 </div>
                 <div className={lessonStyles.actions}>
                   <Button id={`add-step-${lesson.id}`} size="sm" variant="outline" onClick={() => onAdd(lesson.id)}
@@ -148,8 +165,6 @@ export function CourseBuilder({ saved, characters, selectedStepId, onSelect, onA
                     <DropdownMenu.Portal>
                       <DropdownMenu.Content align="end" sideOffset={4} className={lessonStyles.menu}>
                         <DropdownMenu.Item onSelect={() => openLesson(lesson)}>Edit lesson</DropdownMenu.Item>
-                        <DropdownMenu.Item disabled={lessonIndex === 0} onSelect={() => moveLesson(lessonIndex, -1)}>Move lesson earlier</DropdownMenu.Item>
-                        <DropdownMenu.Item disabled={lessonIndex === lessons.length - 1} onSelect={() => moveLesson(lessonIndex, 1)}>Move lesson later</DropdownMenu.Item>
                         <DropdownMenu.Item disabled={members.length !== 0} onSelect={() =>
                           void saveLessons(lessons.filter(item => item.id !== lesson.id), "Lesson removed.").catch(() => {})
                         }>Remove empty lesson</DropdownMenu.Item>
@@ -158,12 +173,19 @@ export function CourseBuilder({ saved, characters, selectedStepId, onSelect, onA
                   </DropdownMenu.Root>
                 </div>
               </div>
-              {members.length > 0 && <ol className={styles.steps}>
-                {members.map((step, order) => <li key={step.id}>
-                  <Button type="button" variant="outline" className={styles.stepRow} ref={node => {
-                    if (node) rowRefs.current.set(step.id, node)
-                    else rowRefs.current.delete(step.id)
-                  }} aria-disabled={locked || undefined} aria-pressed={step.id === selected?.id}
+              {(members.length > 0 || isDestination) && <ol className={`${styles.steps} ${lessonStyles.stepList}`}
+                data-drop-end={isDestination && !nextStep || undefined}>
+                {members.map((step, order) => <li key={step.id} className={lessonStyles.step}
+                  data-sort-step={step.mode === "practice" ? step.id : undefined}
+                  data-drop-before={nextStep?.id === step.id || undefined}
+                  data-drag-source={active?.item.kind === "step" && active.item.id === step.id || undefined}>
+                  {step.mode === "practice" && canReorderStep &&
+                    <Button type="button" variant="ghost" size="icon" className={lessonStyles.handle}
+                      aria-label={`Reorder step: ${step.title}`} {...handle({ kind: "step", id: step.id })}>
+                      <GripVertical aria-hidden="true" />
+                    </Button>}
+                  <Button type="button" variant="outline" className={styles.stepRow}
+                    aria-disabled={locked || undefined} aria-pressed={step.id === selected?.id}
                     onClick={() => { if (!locked) onSelect(step.id) }}>
                     <span aria-hidden="true" className={styles.ordinal} data-exam={step.mode === "exam"}>{step.mode === "practice" ? order + 1 : "E"}</span>
                     <span className={styles.stepText}>
@@ -203,17 +225,8 @@ export function CourseBuilder({ saved, characters, selectedStepId, onSelect, onA
             </div>
             <div className={styles.stepActions}>
               <Button size="sm" onClick={() => onEdit(selected)} disabled={locked}><WorkspaceIcon name="edit" />{selected.mode === "practice" ? "Edit step" : "Edit exam"}</Button>
-              {selected.mode === "practice" && <>
-                <Button size="sm" variant="outline" disabled={locked || !canMove(-1)} onClick={() => void move(-1)}><WorkspaceIcon name="up" />Move earlier</Button>
-                <Button size="sm" variant="outline" disabled={locked || !canMove(1)} onClick={() => void move(1)}><WorkspaceIcon name="down" />Move later</Button>
-              </>}
             </div>
             <p className={styles.examNote}>The published course ends with the final exam.</p>
-            {failed?.stepId === selected.id && failed.revision === saved.draft_revision &&
-              <div role="alert" className={styles.notice}>
-                The move could not be confirmed. Showing the saved order.
-                <Button size="sm" variant="outline" disabled={locked} onClick={() => void move(failed.by)}>Retry move</Button>
-              </div>}
           </> : <p>Select or add a step to inspect its assignment.</p>}
         </CardContent>
       </Card>
@@ -243,5 +256,9 @@ export function CourseBuilder({ saved, characters, selectedStepId, onSelect, onA
         </form>
       </DialogContent>
     </Dialog>}
+    {active?.point && movingTitle && createPortal(<div className={lessonStyles.dragGhost} aria-hidden="true"
+      style={{ transform: `translate3d(${Math.max(12, Math.min(active.point.x + 14, window.innerWidth - 292))}px, ${Math.min(active.point.y + 14, window.innerHeight - 58)}px, 0)` }}>
+      <GripVertical size={16} />{movingTitle}
+    </div>, document.body)}
   </section>
 }

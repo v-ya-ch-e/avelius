@@ -125,6 +125,7 @@ function BuilderScreen({
     setSavingStructure(true)
     setProblem("")
     setNotice("")
+    if (selected && params.get("step") !== selected.id) select(selected.id, true)
     try {
       setSaved(await api.saveDraft(saved, draft))
       setNotice(message)

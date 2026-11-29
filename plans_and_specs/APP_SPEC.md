@@ -10,9 +10,9 @@ Case Studio opens on **Course builder** for the current course. **Courses** in t
 
 | Educator action | Required result |
 |---|---|
-| Manage lessons | Add and rename lessons, change their order and remove empty lessons. Every step belongs to one lesson. |
+| Manage lessons | Add and rename lessons, drag them into order and remove empty lessons. Each step belongs to a lesson. The exam follows the final lesson. |
 | Select or add a practice step | Start in the selected lesson and allow reassignment to another lesson. Show its title, topic, assigned character, difficulty and observable practice objectives. Save commits the edits to the draft. Cancel discards the pending edit. |
-| Move a step earlier or later | Update the order within the lesson and keep the same step selected. A published course ends with a single final exam. |
+| Reorder practice steps | Drag a practice step to a new position in its lesson or into another lesson. Preserve its assignment and the selected step. The exam stays last. |
 | Edit the exam | Set its title, topic, character, difficulty and grading criteria. The editor explains when the learner will see the criteria. |
 | Add or edit a character | Set the name, voice, attitude and default difficulty. The prototype offers Maya · Warm, Lina · Measured and Alex · Steady, with Open, Curious, Reserved, Concerned and Distracted attitudes. A step or exam can override the character’s default difficulty (Introductory, Intermediate or Challenging). |
 | Publish | Confirm the lesson and step order, character assignments and timing of exam disclosure. Cancel keeps the draft. A successful publication makes one consistent version available to learners. Incomplete assignments, invalid objective references and conflicting edits must be recoverable without replacing a valid publication. |
@@ -86,7 +86,7 @@ The last step opens an **Exam call** using its published character and rubric. T
 |---|---|
 | iPhone appearance | On a fresh install, open the Learn profile in Dark. Choose Light and verify that the open sheet updates immediately, then open a brief, a call and its summary. Relaunch and verify Light is still selected. Switch back to Dark in the profile. |
 | Select a course | Return from the builder to Courses, open a different authorized course and verify its title, lesson structure and publication status. **Add course** is available from the catalogue. The open course shows its status and **Publish course**. |
-| Manage lessons | Add, rename and reorder lessons, move a step to another lesson, and reload. Check that Learn shows the saved lesson grouping after publishing. Verify an empty lesson blocks publication and the next lesson unlocks after preceding steps pass. |
+| Manage lessons | Add and rename lessons, drag a lesson to a new position, move a step between lessons and reload. Check that Learn shows the saved order after publishing. Verify an empty lesson blocks publication and the next lesson unlocks after preceding steps pass. |
 | Offline sample and learner access | Open Learn without a grant and explore the scripted sample offline. Sign in to an unpublished course, verify the waiting state and publish it in Studio. Learn displays that version and the server’s progression and eligibility. |
 | Author and publish | Add a character and practice step, change an assignment, override difficulty and reorder practice. The exam stays last. The published learner course reflects the saved order, brief and effective character. Cancelling an edit or publication preserves the previous state. |
 | Published step → live call | Start from the learner brief, republish during the call, and verify that both the original review and the authorized educator view resolve the same attempt, case, character and rubric. A later start uses the new publication. |
