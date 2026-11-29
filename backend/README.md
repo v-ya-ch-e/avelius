@@ -12,7 +12,7 @@ docker compose -f backend/compose.yaml run --rm --no-deps cases python -m app.se
 docker compose -f backend/compose.yaml up -d --wait cases encounters worker
 ```
 
-The seed installs the historical Mara case, two fictional characters and an unpublished practice path. Repeating it preserves saved edits. A team-issued educator token can now read and publish Mara from Studio. Practice first returns a null brief until that publication exists. The fixture voice and review adapters need no provider credentials. See [authentication](../docs/access.md), [token issuance](tools/README.md) and [provider configuration](../docs/voice.md).
+The seed installs two fictional characters and an unpublished teaching path. Repeating it preserves saved edits. Use a scoped educator token to prepare and publish the path in Studio. The learner path read returns 404 until publication. The fixture voice and assessment modes run without external provider credentials. See the [token issuer](tools/README.md) and [path API](../docs/v2-contract.md).
 
 | Service | Host address | Address inside Compose |
 |---|---|---|

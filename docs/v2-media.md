@@ -1,7 +1,5 @@
 # Private patient media
 
-For historical Realtime pins, Encounters opens one private Realtime WebSocket per admitted call. Its first session update contains the patient-known card, assigned voice, English input transcription and server voice activity detection. The test peer accepts this configuration over a local socket, accepts audio, then drops the connection. The transport reports an interruption without exposing the upstream message. The redacted event sequence is `session.created → session.update → session.updated → input_audio_buffer.append → close`. [OpenAI WebSocket guide](https://developers.openai.com/api/docs/guides/voice-websockets?voice-api=realtime)
-
 ## GPT-Live 1.1
 
 The `live-en-v1/gpt-live-1.1` publication uses one server-owned Live session. Encounters sends the role card and checkpoint history once in `session.start`, requests `store=false` and uses client delegation with no tool handler. A fresh session has no synthetic opening message. The patient waits for the learner on originals and replays. The relay streams microphone samples continuously and suppresses opening output until it detects learner voice activity or receives a learner transcript. A private attachment to the same session receives reflected PCM with session-relative timestamps. Only those timestamped audio bytes are forwarded. A client never receives a provider URL or session configuration.
@@ -10,7 +8,7 @@ A contiguous PCM block has an Avelius turn ID. A gap, silence between deliveries
 
 ## Client contract
 
-Join issues a one-use ticket. Connect to the returned relative media path on the API origin with the `avelius.media.v2` subprotocol and an empty query string. Send `{"type":"admit","ticket":"<one-use ticket>"}` within five seconds. Wait for `{"type":"ready","epoch":1}` before sending audio. The HTTP bearer and provider credentials stay off the socket URL. An invalid admission or frame closes the socket. A new epoch resets microphone sequencing.
+Join issues a one-use ticket. Connect to the returned relative media path on the API origin with the `avelius.media.v2` subprotocol and an empty query string. Send `{"type":"admit","ticket":"<one-use ticket>"}` within five seconds. Wait for `{"type":"ready","epoch":1}` before sending audio. The HTTP bearer and provider credentials stay off the socket URL. An invalid, spent or expired admission closes the socket. Invalid frames close the socket with code 1008. A new epoch resets microphone sequencing.
 
 | Direction | Message | Meaning |
 |---|---|---|
@@ -26,21 +24,11 @@ Join issues a one-use ticket. Connect to the returned relative media path on the
 
 The relay limits client messages to 8 KiB, upstream messages to 1 MiB and upstream buffering to eight WebSocket frames. A blocked socket write has a two-second deadline. Client inactivity expires after 30 seconds. Device clients resample capture and output themselves. Count source samples actually rendered, independently of the device sample rate or queued output. Report cutoff when muting output, changing audio routes, or interrupting. On End, stop capture and playback locally and use the idempotent HTTP End endpoint.
 
-Use the provider's item, response and content index privately to cancel and truncate. Convert source samples to integer milliseconds, rounding down. A generated transcript or provider audio completion alone cannot substantiate patient words. An exact final playout receipt must corroborate successful generation and the transmitted sample count. An interrupted item has no assessable patient words without verified word alignment. [OpenAI interruption and truncation](https://developers.openai.com/api/docs/guides/realtime-conversations)
+The in-process media tests use fictional data and verify the relay contract. Verify model entitlement, assigned voices, device playback, route changes, recovery, latency and remote closure separately on a physical iPhone. Record those observations with the [manual checks](smoke.md).
 
-## Feasibility record
-
-The loopback probe in `tests/test_media_protocol.py` uses fictional data. The OpenAI documentation describes the GA Realtime endpoint, PCM format and interruption controls. Model entitlement, assigned voices, route changes, device playback, recovery, latency and remote closure require a bounded device run with an approved project and spend limit. The loopback probe produces no timing or clinical fidelity evidence.
-
-## Reconnection, observations and revision reads
+## Reconnection and transcript reads
 
 A lost device socket has a ten-second reconnect window while the API process retains the same live upstream. Join again to obtain a new one-use admission. The new socket receives the next epoch and microphone sequence starts from zero. A lost upstream, expired window or restarted relay settles as interrupted. Use End to finish with the available evidence. A fixture call can confirm disposal of the synthetic peer. A live socket close without independent remote confirmation leaves remote closure unconfirmed.
-
-`POST /v2/attempts/{id}/events` accepts the owning user's bearer and a single playout observation. Use the active epoch and a fresh UUID for each deliberate observation. A matching accepted retry returns 200 with `{"accepted":true}`. Reusing the ID for another payload, a stale epoch or loss of ownership of the original live relay yields 409. An unknown item or offset past transmitted audio yields 422. The HTTP and WebSocket inputs feed the same playout check.
-
-```json
-{"event_id":"7b580951-0b10-43e7-a4e4-3c694f906208","epoch":1,"type":"cutoff","turn_id":"b50b0fe5-aac2-4b48-a8ad-51855ad9b276","samples":240}
-```
 
 `GET /v2/attempts/{id}/transcript?revision=3` returns the attempt UUID, selected revision and ordered turns. Omit the revision to select the current snapshot. Revision zero has an empty turn list. Inaccessible attempts return 404, and an unavailable revision returns 409 with the current revision. Learners can read their own attempts. Scoped educators can inspect the same snapshot. The transcript contains only assessable words. An example interrupted turn follows.
 

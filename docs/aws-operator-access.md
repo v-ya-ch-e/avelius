@@ -1,27 +1,14 @@
-# What I need from you to set up AWS
+# AWS operator access
 
-You can set up temporary CLI access now. The [first provisioning runbook](first-provisioning.md) deploys the production infrastructure and its execution role after the region and spending range are agreed.
+Use separate owner and operator profiles for initial provisioning. Sign in from the workstation that runs the provisioning commands. AWS CLI v2.32.0 and later supports browser sign-in. Verify the account before applying an infrastructure template. [AWS CLI browser login](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sign-in.html)
 
-1. **Choose the destination.** Share the AWS account ID, region, public hostname, monthly spending range and alert contact. Mention any existing VPC or DNS zone to reuse and any required retention period. I can propose sizes and show you estimated charges before provisioning.
-2. **Sign in from the terminal that will run the commands.** For a personal account, use your existing AWS Console sign-in with AWS CLI v2.32.0 or later. If the SSO wizard is asking for a start URL, press Ctrl+C. Check the CLI version, then start a browser login. Choose the profile's default AWS region if prompted. [AWS CLI browser login](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sign-in.html)
+```sh
+aws --version
+aws login --profile avelius-bootstrap
+aws sts get-caller-identity --profile avelius-bootstrap --query '{Account:Account,Arn:Arn}'
+```
 
-   ```sh
-   aws --version
-   aws login --profile avelius-bootstrap
-   aws sts get-caller-identity --profile avelius-bootstrap --query '{Account:Account,Arn:Arn}'
-   ```
-
-   Confirm the account. If the ARN ends in `:root`, follow the [personal account steps below](#set-up-the-operator-in-a-personal-account) to set up the operator. Use the resulting `avelius-deploy` profile for project work. A separate cloud runner needs its own authorized session. Keep credentials and login cache files private.
-
-3. **Arrange GitHub, DNS and provider access.** Delegate the GitHub `production` environment or have a maintainer set `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, and `AWS_SESSION_TOKEN` when temporary, using the separate release identity. Renew temporary credentials before expiry. Enter the ElevenLabs, webhook and review-provider settings through a protected file or secret-entry UI. From the repository, a maintainer can upload the completed multiline configuration, with `runtime_file` pointing to a private file outside the checkout.
-
-   ```sh
-   gh secret set PRODUCTION_ENV_FILE --env production < "$runtime_file"
-   ```
-
-   If DNS is outside the delegated account, add the record I supply after provisioning. If you administer ElevenLabs, register `https://<your-host>/webhooks/elevenlabs` for `post_call_transcription`, disable audio callbacks and raw audio retention, and set the agreed transcript retention window.
-
-I can then create and verify the network, EC2 host, RDS database, IAM roles, ECR repositories, S3 release bucket, SSM access and delegated DNS. Once the application and workflow exist, GitHub Actions handles releases. The team supplies a target iOS device for the final live-audio check.
+The protected GitHub production environment uses OIDC for automated releases. Configure the release role, public DNS and separate OpenAI project credentials through the provisioning and release runbooks. [First production provisioning](first-provisioning.md) · [GitHub release setup](backend-release.md)
 
 ## Set up the operator in a personal account
 

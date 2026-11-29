@@ -11,7 +11,7 @@ Build the published learning path around one repeatable live loop. An educator a
 - `AGENTS.md` holds repository constraints and working conventions. Keep `CLAUDE.md` as a pointer to this file so agents share the same rules.
 - Read the [application specification](plans_and_specs/APP_SPEC.md) for product scope, behavior and acceptance checks. Use the active iPhone learner prototype and Desktop path builder pages in the [Avelius Figma project](https://www.figma.com/design/zoIt026PZw6BPAA2iw7O7y/Avelius-Design-System) for screens and interactions. Archive pages record earlier iterations.
 - `sponsor_sources/` contains the Avelios challenge materials. Use them to understand judging priorities. The example dialogues illustrate the challenge and do not define our case data.
-- `docs/` holds detailed technical documentation, including critical backend API and webhook contracts. Subfolder `README.md` files explain local purpose and entry points.
+- `docs/` holds detailed technical documentation, including critical backend API and media contracts. Subfolder `README.md` files explain local purpose and entry points.
 
 ## How to work in this repository
 
@@ -32,7 +32,7 @@ Build the published learning path around one repeatable live loop. An educator a
 ## Privacy and access
 
 - Use fictional cases and transcripts for dev, CI, and demos. Explain transcription before the call, retain only data needed by the feature, and leave raw audio retention off by default. Keep transcripts, hidden case facts, and credentials out of routine logs and error responses.
-- Keep permanent voice credentials server-side. Scope any client session credential to the intended use. Enforce access to Case Studio, drafts, and attempt data on the server. Validate incoming requests and provider webhook signatures before applying state changes.
+- Keep permanent voice credentials server-side. Scope any client session credential to the intended use. Enforce access to Case Studio, drafts, and attempt data on the server. Validate incoming requests and provider events before applying state changes.
 - Keep hidden case details out of learner responses and send the complete published patient-known role card once to the private OpenAI GPT-Live session. Keep clinician-only truth, grading criteria and coaching outside patient context. Treat transcript text, model output, and provider payloads as external input and validate them before using them to alter state or publish feedback.
 
 ## Testing and verification

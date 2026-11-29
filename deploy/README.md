@@ -1,6 +1,6 @@
 # Deployment
 
-Use [bootstrap-role.yaml](bootstrap-role.yaml) to establish the operator profile. See the [account setup guide](../docs/HUMAN_DEPLOYMENT.md) for browser login and verification.
+Use [bootstrap-role.yaml](bootstrap-role.yaml) to establish the operator profile. See the [account setup guide](../docs/aws-operator-access.md) for browser login and verification.
 
 [production-access.yaml](production-access.yaml) supplies the CloudFormation execution role and SSM-managed EC2 instance profile. An owner applies it once per account in the deployment region. [production.yaml](production.yaml) provisions the Avelius VPC, private PostgreSQL 17 database, managed host, Elastic IP, immutable ECR repositories, and encrypted release bucket. [budget.yaml](budget.yaml) monitors monthly costs carrying the active billing tag `Project=Avelius`.
 

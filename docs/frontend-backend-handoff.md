@@ -1,6 +1,6 @@
 # Frontend and backend handoff
 
-Case Studio and the native learner use the HTTPS origin `https://doubleu.team`. Studio needs an educator grant on the selected path and referenced characters. The iPhone accepts a learner grant for that path from **Learn → profile → Learner account**. Its bundled five-patient path is available immediately. Live Learn displays the steps and order the educator actually published.
+Case Studio and the native learner use the HTTPS origin `https://doubleu.team`. Studio needs an educator grant on the selected path and referenced characters. The iPhone accepts a learner grant for that path from **Learn → profile → Learner account**. Without a learner grant, Learn opens the bundled five-patient offline sample. After sign-in, Learn displays the saved publication and server progress.
 
 If a signed-in learner sees **Waiting for publication**, open the same path in Case Studio and publish its saved draft. Seeding creates a draft. The learner path endpoint returns 404 until the first publication is available, and the foreground iPhone picks it up automatically.
 
@@ -15,7 +15,7 @@ If a signed-in learner sees **Waiting for publication**, open the same path in C
 | Replay | POST `/v2/attempts/{a}/replays` with the selected `moment_id`, `expected_revision` and a fresh Idempotency-Key. The child has its own summary and links back to its parent. A superseded checkpoint returns 409. |
 | Educator inspection | Read attempts and stats under `/v2/studio/paths/{path}/steps/{step}` with the publication ID. The inspected attempt and evaluated revision must match the learner result. |
 
-The backend owns admission, path and character grants, the publication, voice binding and grading policy. The frontend owns visible-screen polling, the audio route, playout receipts, local End, and the offline preview. The path and review poll once per second while visible and back off during outages. Preview attempts stay local. Learner credentials default to 30 minutes. For a full day of mobile testing, the issuer can select 1,440 minutes. Run this on the team's configured issuer machine and enter the result in Learner account.
+The backend owns admission, path and character grants, the publication, voice binding and grading policy. The frontend owns visible-screen polling, the audio route, playout receipts, local End, and the offline preview. The path and review poll once per second while visible and back off during outages. The iPhone sample stores its attempts locally. Studio preview reads the saved draft without creating an attempt. Learner credentials default to 30 minutes. For a full day of mobile testing, the issuer can select 1,440 minutes. Run this on the team's configured issuer machine and enter the result in Learner account.
 
 ```sh
 uv run --frozen --project backend/encounters python backend/tools/demo_token.py \
@@ -25,6 +25,6 @@ uv run --frozen --project backend/encounters python backend/tools/demo_token.py 
 
 The issuer requires its own `DEMO_PRIVATE_KEY`. The device keeps the short-lived bearer in its Keychain.
 
-[Versioned request and response examples](../backend/contracts/avelius_contracts/fixtures/v2/path.json) · [HTTP contract and errors](v2-contract.md) · [PCM and receipts](v2-media.md) · [Production release](backend-release.md) · [Presenter walkthrough](../plans_and_specs/FRONTEND_DEMO_SCOPE.md)
+[Versioned request and response examples](../backend/contracts/avelius_contracts/fixtures/v2/path.json) · [HTTP contract and errors](v2-contract.md) · [PCM and receipts](v2-media.md) · [Production release](backend-release.md) · [Manual verification](smoke.md)
 
 Studio authors `clinical_area` per step. The learner groups adjacent steps by that value and uses authoritative step progress to lock the next section. A replay joins with the child attempt ID and restores only verified history preceding the selected learner action.

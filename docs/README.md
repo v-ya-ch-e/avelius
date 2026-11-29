@@ -1,24 +1,19 @@
 # Backend contracts and operations
 
-## Backend contracts
+## Product contracts
 
-- [V2 path, authoring, call and review wire contract](v2-contract.md)
-- [Private Realtime transport and device verification record](v2-media.md)
-- [Historical records and rollback](v2-upgrade.md)
+- [Path API, publication, learner progress and calls](v2-contract.md)
 - [Authentication and response conventions](access.md)
-- [Local PostgreSQL, services and worker](../backend/README.md)
-- [Studio browser contracts and service dependencies](studio-contracts.md)
-- [Case Studio, publication, Practice and version resolution](cases.md)
-- [Start, access, join, End and job retention](attempts.md)
-- [Voice configuration, disclosure and provider limits](voice.md)
-- [Turn reconciliation and provider callback](transcript.md)
-- [Grounded review and Studio analytics](review.md)
-- [Verification](smoke.md)
+- [Case authoring and publication](cases.md) and [Studio browser integration](studio-contracts.md)
+- [Attempts, progress, replay and historical reads](attempts.md)
+- [Private media, playback receipts and transcript revisions](v2-media.md)
+- [Grounded review and assessment model selection](review.md)
 
 ## Operations
 
-Start with the [AWS setup handoff](HUMAN_DEPLOYMENT.md) for account access and the inputs needed for provisioning. The [release runbook](backend-release.md) covers application deployment and recovery.
-
-[Deployed frontend API handoff](frontend-backend-handoff.md)
-
-[First production provisioning and DNS cutover](first-provisioning.md)
+- [Local PostgreSQL, services and worker](../backend/README.md)
+- [Frontend and backend handoff](frontend-backend-handoff.md)
+- [Release and recovery](backend-release.md)
+- [AWS operator access](aws-operator-access.md)
+- [First production provisioning and DNS cutover](first-provisioning.md)
+- [Manual verification](smoke.md)

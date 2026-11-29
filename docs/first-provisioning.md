@@ -1,6 +1,6 @@
 # First production provisioning
 
-Run these commands from the repository root. The operator and owner use the separate local profiles in the [access guide](HUMAN_DEPLOYMENT.md). For Frankfurt use `region=eu-central-1`. The first release uses an x86 t3.medium in Unlimited credit mode with 32 GiB of encrypted gp3, Single-AZ db.t4g.micro with 20 GiB of encrypted gp3, seven days of RDS backups, and one public IPv4. The two private database subnets have no internet route.
+Run these commands from the repository root. The operator and owner use the separate local profiles in the [access guide](aws-operator-access.md). For Frankfurt use `region=eu-central-1`. The first release uses an x86 t3.medium in Unlimited credit mode with 32 GiB of encrypted gp3, Single-AZ db.t4g.micro with 20 GiB of encrypted gp3, seven days of RDS backups, and one public IPv4. The two private database subnets have no internet route.
 
 ## Access and budget
 
