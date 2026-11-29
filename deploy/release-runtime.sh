@@ -27,7 +27,7 @@ runtime_value() {
 }
 
 check_account_release() {
-  local accounts signup enrollment ios_app install_url name value
+  local accounts signup enrollment ios_app install_url name value pattern
   local https_url='^https://[A-Za-z0-9][A-Za-z0-9._~:/?&=%+#@,-]*$'
   accounts=$(runtime_value runtime.env AVELIUS_ACCOUNTS_ENABLED)
   signup=$(runtime_value runtime.env AVELIUS_SIGNUP_ENABLED)
@@ -43,7 +43,9 @@ check_account_release() {
   fi
   for name in AVELIUS_ACCOUNT_SIGNING_KEY AVELIUS_ACCOUNT_PROTECTION_KEY AVELIUS_INVITE_ENCRYPTION_KEY; do
     value=$(runtime_value runtime.env "$name")
-    [[ $value =~ ^[A-Za-z0-9_-]{43}=$ ]] || return 1
+    pattern='^[A-Za-z0-9_-]{43}=$'
+    if [[ $name == AVELIUS_ACCOUNT_SIGNING_KEY ]]; then pattern='^[A-Za-z0-9+/]{43}=$'; fi
+    [[ $value =~ $pattern ]] || return 1
     if [[ -f $previous/runtime.env && $(runtime_value "$previous/runtime.env" AVELIUS_ACCOUNTS_ENABLED) == 1 ]]; then
       [[ $value == "$(runtime_value "$previous/runtime.env" "$name")" ]] || return 1
     fi

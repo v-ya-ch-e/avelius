@@ -83,9 +83,11 @@ class ReleaseRoutes(unittest.TestCase):
             root = Path(work)
             previous = root / "previous"
             previous.mkdir()
-            options = "AVELIUS_ACCOUNTS_ENABLED=1\n" + "".join(
-                f"AVELIUS_{name}={'A' * 43}=\n" for name in
-                ("ACCOUNT_SIGNING_KEY", "ACCOUNT_PROTECTION_KEY", "INVITE_ENCRYPTION_KEY")
+            options = (
+                "AVELIUS_ACCOUNTS_ENABLED=1\n"
+                f"AVELIUS_ACCOUNT_SIGNING_KEY=+{'A' * 42}=\n"
+                f"AVELIUS_ACCOUNT_PROTECTION_KEY=-{'A' * 42}=\n"
+                f"AVELIUS_INVITE_ENCRYPTION_KEY=_{'A' * 42}=\n"
             )
             configured = options + "AVELIUS_ENROLLMENT_OPEN=1\n"
 

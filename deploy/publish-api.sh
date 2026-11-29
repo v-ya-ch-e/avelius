@@ -13,15 +13,19 @@ cleanup() {
   exit "$result"
 }
 trap cleanup EXIT
-# Optional environment secrets override only the named entries in the protected transfer.
+set_runtime_value() {
+  sed -i "/^$1=/d" "$work/runtime.env"
+  printf '%s=%s\n' "$1" "$2" >> "$work/runtime.env"
+}
+
+# Optional environment settings override only the named entries in the protected transfer.
 printf '%s\n' "$PRODUCTION_ENV_FILE" > "$work/runtime.env"
 if [[ ${AVELIUS_PRODUCTION_LIVE:-0} == 1 ]]; then
   : "${OPENAI_REALTIME_API_KEY:?Production live requires the voice environment secret}"
   : "${OPENAI_REVIEW_API_KEY:?Production live requires the review environment secret}"
   while IFS='=' read -r name value; do
     [[ $name =~ ^[A-Z][A-Z0-9_]+$ && -n $value ]]
-    sed -i "/^${name}=/d" "$work/runtime.env"
-    printf '%s=%s\n' "$name" "$value" >> "$work/runtime.env"
+    set_runtime_value "$name" "$value"
   done < deploy/production-live.env
 fi
 for name in OPENAI_REALTIME_API_KEY OPENAI_REVIEW_API_KEY; do
@@ -31,11 +35,32 @@ for name in OPENAI_REALTIME_API_KEY OPENAI_REVIEW_API_KEY; do
       echo "Invalid credential format for $name." >&2
       exit 1
     fi
-    sed -i "/^${name}=/d" "$work/runtime.env"
-    printf '%s=%s\n' "$name" "$value" >> "$work/runtime.env"
+    set_runtime_value "$name" "$value"
   fi
 done
+case ${AVELIUS_ACCOUNTS_ROLLOUT:-} in
+  '') ;;
+  prepare|open)
+    for name in AVELIUS_ACCOUNT_SIGNING_KEY AVELIUS_ACCOUNT_PROTECTION_KEY AVELIUS_INVITE_ENCRYPTION_KEY; do
+      value=${!name:-}
+      pattern='^[A-Za-z0-9_-]{43}=$'
+      if [[ $name == AVELIUS_ACCOUNT_SIGNING_KEY ]]; then pattern='^[A-Za-z0-9+/]{43}=$'; fi
+      if [[ ! $value =~ $pattern ]]; then
+        echo "Missing or invalid account release secret $name." >&2
+        exit 1
+      fi
+      set_runtime_value "$name" "$value"
+    done
+    open=0
+    if [[ $AVELIUS_ACCOUNTS_ROLLOUT == open ]]; then open=1; fi
+    set_runtime_value AVELIUS_ACCOUNTS_ENABLED 1
+    set_runtime_value AVELIUS_SIGNUP_ENABLED "$open"
+    set_runtime_value AVELIUS_ENROLLMENT_OPEN "$open"
+    ;;
+  *) echo 'Invalid AVELIUS_ACCOUNTS_ROLLOUT. Use prepare or open.' >&2; exit 1 ;;
+esac
 unset PRODUCTION_ENV_FILE OPENAI_REALTIME_API_KEY OPENAI_REVIEW_API_KEY value
+unset AVELIUS_ACCOUNT_SIGNING_KEY AVELIUS_ACCOUNT_PROTECTION_KEY AVELIUS_INVITE_ENCRYPTION_KEY
 registry="$(aws sts get-caller-identity --query Account --output text).dkr.ecr.$AWS_REGION.amazonaws.com"
 aws ecr get-login-password | docker login --username AWS --password-stdin "$registry" >/dev/null
 source deploy/verified-images.sh
