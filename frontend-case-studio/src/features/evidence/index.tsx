@@ -1,5 +1,5 @@
 "use client";
-import {useState} from "react";
+import {useState, type ReactNode} from "react";
 import {Button} from "@/components/ui/button";
 import {Label} from "@/components/ui/label";
 import {useStudioRead, type StudioError, type EvidenceScope} from "@/lib/api";
@@ -12,6 +12,7 @@ export interface EvidenceProps {
   stepId:string;
   publicationId:string|null;
   attemptId:string|null;
+  loading:ReactNode;
   onSelect:(publicationId:string,attemptId:string|null)=>void;
 }
 function ReadFailure({error,retry}:{error:StudioError;retry:()=>void}) {
@@ -27,10 +28,10 @@ export function Evidence(props:EvidenceProps) {
     <History key={JSON.stringify([props.pathId,props.stepId])} {...props}/>
   </div>;
 }
-function History({api,pathId,stepId,publicationId,attemptId,onSelect}:EvidenceProps) {
+function History({api,pathId,stepId,publicationId,attemptId,onSelect,loading}:EvidenceProps) {
   const history = useStudioRead("history:"+pathId,signal=>api.publications(pathId,signal));
   if (history.state==="error") return <ReadFailure error={history.error} retry={history.reload}/>;
-  if (!history.data) return <p role="status">Loading publications…</p>;
+  if (!history.data) return loading;
   if (!history.data.length) return <p>No published versions are available for this course.</p>;
   const publication = publicationId===null ? history.data[0] : history.data.find(p=>p.publication_id===publicationId);
   return <>

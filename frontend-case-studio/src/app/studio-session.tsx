@@ -203,6 +203,7 @@ export function StudioSession({ children }: { children: ReactNode }) {
     return children
   return (
     <>
+      <StudioStartup active={restoring} />
       {staleAssets && (
         <div
           role="alert"
@@ -222,9 +223,7 @@ export function StudioSession({ children }: { children: ReactNode }) {
             {children}
           </WorkspaceShell>
         </Context.Provider>
-      ) : restoring ? (
-        <StudioStartup />
-      ) : (
+      ) : !restoring && (
         <div className="min-h-dvh bg-background">
           <header className="flex min-h-16 flex-wrap items-center gap-3 border-b bg-sidebar px-4 py-2 sm:gap-6 sm:px-6">
             <Image src="/workspace/sponsor.svg" alt="Avelios" width={127} height={21} className="h-auto" data-studio-wordmark />

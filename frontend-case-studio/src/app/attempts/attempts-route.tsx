@@ -7,6 +7,7 @@ import { CourseBreadcrumb } from "@/features/workspace/course-breadcrumb"
 import { StudioWorkspace } from "../studio-workspace"
 import { useStudio } from "../studio-session"
 import { Feedback } from "../workspace-entry"
+import { WorkspaceLoading } from "../workspace-loading"
 export function AttemptsRoute() {
   const { workspace, api } = useStudio(),
     params = useSearchParams(),
@@ -30,6 +31,7 @@ export function AttemptsRoute() {
           stepId={step}
           publicationId={params.get("publication")}
           attemptId={params.get("attempt")}
+          loading={<WorkspaceLoading message="Loading evidence…" layout="evidence" showHeading={false} />}
           onSelect={(publication, attempt) => {
             const query = new URLSearchParams({ path, step, publication })
             if (attempt) query.set("attempt", attempt)

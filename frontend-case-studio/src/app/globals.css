@@ -70,7 +70,8 @@
   --destructive: #a41d38;
   --danger-button: #a41d38;
   --overlay: rgb(4 11 24 / .49);
-  --wordmark-filter: brightness(0) saturate(100%) invert(13%) sepia(20%) saturate(1610%) hue-rotate(175deg);
+  --wordmark-ink: brightness(0) saturate(100%) invert(13%) sepia(20%) saturate(1610%) hue-rotate(175deg);
+  --wordmark-filter: var(--wordmark-ink);
   --studio-ease: cubic-bezier(.2, .75, .25, 1);
   --studio-enter: 240ms;
   --studio-exit: 170ms;
@@ -122,43 +123,6 @@
     animation: studio-enter var(--studio-enter) var(--studio-ease) both;
   }
 
-  .studio-workspace-loading {
-    animation: studio-fade-in 180ms var(--studio-ease) 120ms both;
-  }
-
-  .studio-loading-spinner {
-    display: inline-block;
-    flex: none;
-    border: 2px solid var(--border);
-    border-top-color: var(--ring);
-    border-radius: 50%;
-    animation: studio-spin 850ms linear infinite;
-  }
-
-  .studio-loading-skeleton { display: grid; gap: 12px; }
-  .studio-loading-skeleton[data-layout=cards] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .studio-loading-skeleton[data-layout=builder] { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
-  .studio-loading-card {
-    display: grid;
-    align-content: center;
-    gap: 10px;
-    min-height: 74px;
-    padding: 16px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-lg);
-    background: var(--surface);
-  }
-  .studio-loading-card span {
-    display: block;
-    width: min(70%, 13rem);
-    height: 10px;
-    border-radius: 999px;
-    background: var(--accent);
-  }
-  .studio-loading-card span:last-child { width: min(45%, 8rem); }
-  .studio-loading-skeleton[data-layout=cards] .studio-loading-card { min-height: 150px; }
-  .studio-loading-skeleton[data-layout=builder] .studio-loading-card { min-height: 220px; }
-
   :is([data-slot=dialog-overlay], [data-slot=alert-dialog-overlay], [data-slot=sheet-overlay]) {
     background: var(--overlay);
   }
@@ -198,15 +162,6 @@
   }
 }
 
-@media (max-width: 1050px) {
-  .studio-loading-skeleton[data-layout=builder] { grid-template-columns: 1fr; }
-  .studio-loading-skeleton[data-layout=cards] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-
-@media (max-width: 710px) {
-  .studio-loading-skeleton[data-layout=cards] { grid-template-columns: 1fr; }
-}
-
 @keyframes studio-enter {
   from { opacity: .62; transform: translateY(6px); }
   to { opacity: 1; transform: none; }
@@ -214,7 +169,6 @@
 
 @keyframes studio-fade-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes studio-fade-out { from { opacity: 1; } to { opacity: 0; } }
-@keyframes studio-spin { to { transform: rotate(360deg); } }
 @keyframes studio-route-in { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: none; } }
 @keyframes studio-dialog-in { from { opacity: 0; transform: translateY(8px) scale(.98); } to { opacity: 1; transform: none; } }
 @keyframes studio-dialog-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(4px) scale(.99); } }
@@ -227,7 +181,7 @@
 ::view-transition-new(.studio-route) { animation: studio-route-in 240ms var(--studio-ease) both; }
 
 @media (prefers-reduced-motion: reduce) {
-  [data-studio-enter], details[open] > :not(summary), .studio-workspace-loading, .studio-loading-spinner { animation: none; }
+  [data-studio-enter], details[open] > :not(summary) { animation: none; }
   ::view-transition-group(.studio-route), ::view-transition-old(.studio-route), ::view-transition-new(.studio-route) { animation: none; }
 }
 

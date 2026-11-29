@@ -13,7 +13,7 @@ import type { Assets, Character, DraftView, FieldIssue, PathDraft } from "@/lib/
 import { useStudio, type StepEdits } from "../studio-session"
 import { resolveCourseSelection } from "../course-location"
 import { Feedback } from "../workspace-entry"
-import { WorkspaceLoading } from "../workspace-loading"
+import { WorkspaceLoading, WorkspaceLoadingToolbar } from "../workspace-loading"
 
 export function BuilderRoute() {
   const pathId = useSearchParams().get("path")
@@ -28,7 +28,8 @@ export function BuilderRoute() {
   if (!pathId || read.state === "error") return <StudioWorkspace location="builder" breadcrumbs={breadcrumbs}>
     <Feedback message={read.error?.message ?? "Choose a course."} retry={read.error ? read.reload : undefined} back />
   </StudioWorkspace>
-  if (read.state !== "ready") return <StudioWorkspace location="builder" breadcrumbs={breadcrumbs} loading>
+  if (read.state !== "ready") return <StudioWorkspace location="builder" breadcrumbs={breadcrumbs} loading
+    toolbar={<WorkspaceLoadingToolbar layout="builder" />}>
     <WorkspaceLoading message="Loading course…" layout="builder" />
   </StudioWorkspace>
 

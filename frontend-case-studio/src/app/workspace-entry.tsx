@@ -10,7 +10,7 @@ import { CharacterGrid, CharacterSettings, newCharacter } from "@/features/chara
 import { PathsCatalogue, builderHref } from "@/features/workspace"
 import type { Assets, Character } from "@/lib/contracts"
 import { useStudio } from "./studio-session"
-import { WorkspaceLoading, WorkspaceLoadingPage } from "./workspace-loading"
+import { WorkspaceLoading, WorkspaceLoadingPage, WorkspaceLoadingToolbar } from "./workspace-loading"
 
 export function WorkspaceEntry() {
   const { workspace: { current_path_id: currentPathId }, lastCourse } = useStudio()
@@ -20,7 +20,7 @@ export function WorkspaceEntry() {
   useEffect(() => {
     router.replace(href)
   }, [router, href])
-  return <WorkspaceLoadingPage message="Opening workspace…" />
+  return <WorkspaceLoadingPage message="Opening workspace…" layout={href.startsWith("/builder/") ? "builder" : "list"} />
 }
 export function Feedback({
   message,
@@ -69,6 +69,7 @@ export function CharactersRoute() {
     <StudioWorkspace
       location="characters"
       loading={read.state === "loading"}
+      toolbar={read.state === "loading" ? <WorkspaceLoadingToolbar layout="cards" /> : undefined}
       onAddCharacter={read.state === "ready" ? () => {
         setAdd((n) => n + 1)
         setNotice("")

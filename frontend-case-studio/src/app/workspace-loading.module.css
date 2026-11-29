@@ -1,0 +1,61 @@
+.startup {
+  --wordmark-filter: var(--wordmark-ink);
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: grid;
+  place-items: center;
+  padding-inline: 20px;
+  background: white;
+  color: #455872;
+}
+
+.startup[data-dismissed] {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 320ms var(--studio-ease), visibility 0s linear 320ms;
+}
+
+.spinner {
+  width: 28px;
+  height: 28px;
+  border: 2px solid #dce2ea;
+  border-top-color: #52647a;
+  border-radius: 50%;
+  animation: spin 850ms linear infinite;
+}
+
+.startup[data-dismissed] .spinner { animation: none; }
+
+.skeleton {
+  --placeholder-fill: #dce1e8;
+  animation: breathe 1.8s ease-in-out 180ms infinite alternate;
+}
+
+:global(.dark) .skeleton { --placeholder-fill: #3a4553; }
+
+.block {
+  display: block;
+  background: var(--placeholder-fill);
+}
+
+/* The loaded course rows apply an accent to their icons. */
+.skeleton .thumbnail { background: var(--placeholder-fill); }
+
+.panel {
+  display: grid;
+  gap: 16px;
+  padding: 16px clamp(12px, 1.4vw, 20px);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  background: var(--surface);
+}
+
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes breathe { from { opacity: 1; } to { opacity: .7; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .startup[data-dismissed] { transition: none; }
+  .skeleton, .spinner { animation: none; }
+}
