@@ -13,6 +13,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { EditorSheet } from "@/components/editor-sheet"
 import { cn } from "@/lib/utils"
 import { characterSchema, type Assets, type Character, type Difficulty } from "@/lib/contracts"
+import styles from "./choices.module.css"
 
 export const titleCase = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 const portraits = new Set(["daniel-v1", "leyla-v1", "mara-v1", "jonas-v1", "eva-v1"])
@@ -118,7 +119,7 @@ export function DifficultyChoices({
         {options.map((d) => (
           <label
             key={d}
-            className="flex min-h-[72px] cursor-pointer items-center gap-3 rounded-[22px] border bg-secondary p-3 text-sm transition-colors hover:bg-accent/60 has-checked:bg-accent has-checked:border-ring has-focus-visible:ring-2 has-focus-visible:ring-ring"
+            className={cn(styles.option, "flex min-h-[72px] items-center gap-3 rounded-[22px] border bg-secondary p-3 text-sm")}
           >
             <input
               type="radio"
@@ -236,6 +237,7 @@ export function CharacterSettings({
   const [error, setError] = useState("")
   const [issues, setIssues] = useState<{ path: string; message: string }[]>([])
   const [current, setCurrent] = useState<Character | null>(null)
+  const voiceAvailable = assets.voices.some((voice) => voice.key === value.voice_key)
   const dirty = JSON.stringify(base) !== JSON.stringify(value)
   useEffect(() => {
     onPending?.(base, dirty ? value : null)
@@ -246,7 +248,7 @@ export function CharacterSettings({
   async function submit() {
     if (current) return
     setIssues([])
-    if (!assets.voices.some((v) => v.key === value.voice_key)) {
+    if (!voiceAvailable) {
       setError("Select an available voice.")
       return
     }
@@ -384,10 +386,10 @@ export function CharacterSettings({
           />
         </div>
         <fieldset id="character-voice">
-          <legend>Voice</legend>
-          <p className="my-2 rounded-xl border px-4 py-2">
-            {assets.voices.find((v) => v.key === value.voice_key)?.label ?? "Voice unavailable"}
-          </p>
+          <legend className="mb-2 font-medium">Voice</legend>
+          {!voiceAvailable && <p className="mb-2 text-sm text-muted-foreground">
+            {assets.voices.length ? "The selected voice is unavailable. Choose another voice." : "No voices are available."}
+          </p>}
           <div className="flex flex-wrap gap-2">
             {assets.voices.map((v) => (
               <Choice
@@ -401,8 +403,7 @@ export function CharacterSettings({
           </div>
         </fieldset>
         <fieldset id="character-attitude">
-          <legend>Attitude</legend>
-          <p className="my-2 rounded-xl border px-4 py-2">{titleCase(value.attitude)}</p>
+          <legend className="mb-2 font-medium">Attitude</legend>
           <div className="flex flex-wrap gap-2">
             {assets.attitudes.map((a) => (
               <Choice
@@ -490,7 +491,7 @@ function Choice({
   onChange: () => void
 }) {
   return (
-    <label className="flex min-h-[42px] flex-1 cursor-pointer items-center justify-center rounded-lg border px-3 py-1 text-sm has-checked:bg-accent has-checked:border-ring has-focus-visible:ring-2 has-focus-visible:ring-ring">
+    <label className={cn(styles.option, "flex min-h-[42px] min-w-24 flex-1 items-center justify-center rounded-lg border px-3 py-2 text-center text-sm")}>
       <input className="sr-only" type="radio" name={name} checked={checked} onChange={onChange} />
       {label}
     </label>
