@@ -48,7 +48,7 @@ import Foundation
   private var configurationObserver: NSObjectProtocol?
   private var interruptionObserver: NSObjectProtocol?
 
-  init(output: PatientOutput, origin: URL = URL(string: "wss://\(API.host)")!) {
+  init(output: PatientOutput, origin: URL = API.mediaOrigin) {
     self.origin = origin
     self.output = output
     meter.report = { [weak self] db, time in

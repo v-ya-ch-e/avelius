@@ -60,9 +60,10 @@ struct LearnerAccess: Codable {
 
   private static let query: [String: Any] = [
     kSecClass as String: kSecClassGenericPassword,
-    kSecAttrService as String: "app.avelius.learner.live",
+    kSecAttrService as String: keychainService,
     kSecAttrAccount as String: "learner",
   ]
+  static let keychainService = API.localStorageKey("app.avelius.learner.live")
   static func load() -> Self? {
     var request = query
     request[kSecReturnData as String] = true
@@ -131,9 +132,11 @@ struct LearnerRefreshStore: Sendable {
   let load: @Sendable () throws -> LearnerRefreshCredential?
   let save: @Sendable (LearnerRefreshCredential?) throws -> Void
 
+  static let keychainService = API.localStorageKey("app.avelius.learner.account")
+
   private static var query: [String: Any] {
     [kSecClass as String: kSecClassGenericPassword,
-     kSecAttrService as String: "app.avelius.learner.account",
+     kSecAttrService as String: keychainService,
      kSecAttrAccount as String: "learner"]
   }
 
@@ -289,8 +292,13 @@ struct PublishedProgress: Decodable {
   let steps: [Activity]
 }
 struct API {
-  static let host = "doubleu.team"
-  private static let baseURL = URL(string: "https://\(host)/v2/")!
+  private static let baseURL = URL(string: "https://\(AveliusService.host)/v2/")!
+  static let mediaOrigin = URL(string: "wss://\(AveliusService.host)")!
+
+  static func localStorageKey(_ productionKey: String) -> String {
+    let host = AveliusService.host
+    return host == AveliusService.productionHost ? productionKey : productionKey + "." + host
+  }
   let access: LearnerAccess?
   let credentials: LearnerCredentials?
   let subject: String?
@@ -298,9 +306,10 @@ struct API {
   var storageScope: String { storageScope(for: pathID) }
   var accountStorageScope: String { storageScope(for: nil) }
   func storageScope(for pathID: String?) -> String {
-    guard let subject else { return Self.host + ".v1.demo" } // Preserve existing offline timeline preferences.
+    let host = AveliusService.host
+    guard let subject else { return host + ".v1.demo" }
     let identity = Data((subject + "/" + (pathID ?? "")).utf8)
-    return Self.host + ".v2."
+    return host + ".v2."
       + SHA256.hash(data: identity).map { String(format: "%02x", $0) }.joined()
   }
   private static let transport: URLSession = {

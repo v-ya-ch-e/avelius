@@ -25,6 +25,7 @@ private final class CourseProtocol: URLProtocol {
 
   override func startLoading() {
     let url = request.url!
+    precondition(url.scheme == "https" && url.host == AveliusService.host)
     let status: Int
     let body: String
     if request.value(forHTTPHeaderField: "Authorization") != "Bearer " + Fixture.token {
@@ -79,6 +80,7 @@ private final class AccountFixture: @unchecked Sendable {
 
   func response(_ request: URLRequest, body: [String: String]) -> (Int, String) {
     lock.withLock {
+      precondition(request.url?.scheme == "https" && request.url?.host == AveliusService.host)
       let bearer = request.value(forHTTPHeaderField: "Authorization")
       switch request.url!.path {
       case "/v2/auth/learner/register":
@@ -174,9 +176,21 @@ private final class AccountProtocol: URLProtocol {
 
 @main private struct VerifyCourseAccess {
   static func main() async throws {
+    verifyHostStorage()
     try await verifyLegacyAccess()
     try await verifyAccountAccess()
     print("Learner course access and session recovery checks passed.")
+  }
+
+  private static func verifyHostStorage() {
+    let expectedHost = CommandLine.arguments.dropFirst().first ?? "doubleu.team"
+    precondition(AveliusService.host == expectedHost)
+    precondition(API.mediaOrigin.absoluteString == "wss://\(expectedHost)")
+    precondition(API().storageScope == "\(expectedHost).v1.demo")
+    let suffix = expectedHost == "doubleu.team" ? "" : "." + expectedHost
+    precondition(LearnerAccess.keychainService == "app.avelius.learner.live" + suffix)
+    precondition(LearnerRefreshStore.keychainService == "app.avelius.learner.account" + suffix)
+    precondition(API.localStorageKey("learner.account.used") == "learner.account.used" + suffix)
   }
 
   private static func verifyLegacyAccess() async throws {
@@ -198,6 +212,7 @@ private final class AccountProtocol: URLProtocol {
     precondition(reloaded.pathID == Fixture.second && reloaded.courseIDs == access.courseIDs)
     let secondCourse = api.withAccess(reloaded)
     precondition(secondCourse.storageScope != api.storageScope)
+    precondition(secondCourse.storageScope.hasPrefix(AveliusService.host + ".v2."))
     precondition(api.storageScope(for: Fixture.second) == secondCourse.storageScope)
     let course = try await secondCourse.publishedCourse()
     precondition(course?.versionId == Fixture.publication)

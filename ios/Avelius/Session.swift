@@ -41,8 +41,8 @@ enum LearnerAccountState: Equatable {
   private let refreshStore: LearnerRefreshStore
   private let defaults: UserDefaults
   private var previewCalls: [Encounter]
-  private static let previewKey = "preview.calls." + OfflinePreview.versionId
-  private static let nativeAccountKey = "learner.account.used"
+  private static let previewKey = API.localStorageKey("preview.calls." + OfflinePreview.versionId)
+  private static let nativeAccountKey = API.localStorageKey("learner.account.used")
 
   init(
     api: API = API(access: LearnerAccess.load()), defaults: UserDefaults = .standard,
