@@ -14,7 +14,10 @@ from sqlalchemy import select
 
 from .db import transaction
 from .models import CharacterHead, PathPublication, PathRevision
-from .path_authoring import allowed_character, character, default_review_policy, missing, path_document, path_head, stale
+from .path_authoring import (
+    allowed_character, character, default_review_policy, legacy_lesson_layout, lesson_layout_schema, missing,
+    path_document, path_head, published_lessons, read_draft, stale,
+)
 
 router = APIRouter()
 EXAM_TASK = "Begin a conversation with the assigned patient."
@@ -30,6 +33,9 @@ def publication_checks(draft, characters):
         invalid("/draft/steps", "Place exactly one final exam at the end.")
     if not any(step.mode == "practice" for step in draft.steps):
         invalid("/draft/steps", "Add at least one practice step.")
+    for idx, lesson in enumerate(published_lessons(draft)):
+        if not lesson.step_ids:
+            invalid(f"/draft/lessons/{idx}", f"Add a step to “{lesson.title}” or remove the empty lesson.")
     cases = {case.id: case for case in draft.cases}
     models = allowed_review_models()
     for idx, step in enumerate(draft.steps):
@@ -123,7 +129,7 @@ def compile_path(session, head, revision, publication_id=None, claims=None):
                             characters[step.character_id]) for step in draft.steps]
     path = v2.PublicPath(path_id=head.id, publication_id=publication_id, title=draft.title,
                          steps=[b.brief for b in bundles])
-    return Snapshot(public=path, assignments={b.step_id: b for b in bundles})
+    return Snapshot(public=path, assignments={b.step_id: b for b in bundles}), draft
 
 
 def metadata(row):
@@ -141,7 +147,7 @@ def published(session, path_id, publication_id):
 
 def current(session, head, expected):
     if expected is not None and expected != head.current_publication_id:
-        raise SafeError(409, "publication_changed", "Refresh the published path.")
+        raise SafeError(409, "publication_changed", "Refresh the published course.")
     if not head.current_publication_id:
         raise missing()
     return published(session, head.id, head.current_publication_id)
@@ -159,13 +165,17 @@ def learner_identity(path):
 def learner_path(session, row):
     path = v2.PublicPath.model_validate(row.snapshot["public"])
     if any(step.topic is None or step.clinical_area is None for step in path.steps):
-        revision = session.get_one(PathRevision, (row.path_id, row.draft_revision))
-        authored = {step.id: step for step in v2.PathDraft.model_validate(revision.document).steps}
+        draft = read_draft(session.get_one(PathRevision, (row.path_id, row.draft_revision)))
+        authored = {step.id: step for step in draft.steps}
         for step in path.steps:
             source = authored[step.step_id]
             step.topic = step.topic or source.topic
             step.clinical_area = step.clinical_area or source.clinical_area
     return learner_identity(path)
+
+
+def course_projection(path, lessons):
+    return v2.CourseProjection(**path.model_dump(), lessons=lessons)
 
 
 def bundle_from(snapshot, step_id):
@@ -186,7 +196,7 @@ def publish(path_id: UUID, payload: v2.Publish, response: Response, claims: Clai
             response.status_code = 200
             return metadata(existing)
         key = uuid4()
-        snapshot = compile_path(session, head, payload.draft_revision, key, claims)
+        snapshot, _ = compile_path(session, head, payload.draft_revision, key, claims)
         number = 1 + (published(session, head.id, head.current_publication_id).version_number
                       if head.current_publication_id else 0)
         row = PathPublication(id=key, path_id=path_id, draft_revision=payload.draft_revision, version_number=number,
@@ -236,11 +246,12 @@ def history(path_id: UUID, draft_revision: Annotated[int | None, Query(ge=1)] = 
 
 
 @router.get("/v2/studio/paths/{path_id}/preview")
-def preview(path_id: UUID, draft_revision: Annotated[int, Query(ge=1)], claims: Claims = Depends(educator)) -> v2.PublicPath:
+def preview(path_id: UUID, draft_revision: Annotated[int, Query(ge=1)], claims: Claims = Depends(educator)) -> v2.CourseProjection:
     require_path(claims, path_id)
     with transaction() as session:
         head = path_head(session, path_id, lock=True)
-        return learner_identity(compile_path(session, head, draft_revision, claims=claims).public)
+        snapshot, draft = compile_path(session, head, draft_revision, claims=claims)
+        return course_projection(learner_identity(snapshot.public), published_lessons(draft))
 
 
 class AssignmentReview(Wire):
@@ -255,16 +266,22 @@ def review_assignment(path_id: UUID, step_id: UUID, draft_revision: Annotated[in
     require_path(claims, path_id)
     with transaction() as session:
         head = path_head(session, path_id, lock=True)
-        pin = bundle_from(compile_path(session, head, draft_revision, claims=claims), step_id)
+        snapshot, _ = compile_path(session, head, draft_revision, claims=claims)
+        pin = bundle_from(snapshot, step_id)
         return AssignmentReview(draft_revision=draft_revision, brief=pin.brief, actor=pin.actor)
 
 
 @router.get("/v2/paths/{path_id}")
-def learn(path_id: UUID, publication_id: UUID | None = None, claims: Claims = Depends(learner)) -> v2.PublicPath:
+def learn(path_id: UUID, publication_id: UUID | None = None, claims: Claims = Depends(learner)) -> v2.CourseProjection:
     require_path(claims, path_id)
     with transaction() as session:
         row = current(session, path_head(session, path_id), publication_id)
-        return learner_path(session, row)
+        path = learner_path(session, row)
+        layout = session.scalar(select(PathRevision.lesson_layout).where(
+            PathRevision.path_id == row.path_id, PathRevision.revision == row.draft_revision))
+        lessons = (legacy_lesson_layout((step.step_id, step.clinical_area) for step in path.steps)
+                   if layout is None else lesson_layout_schema.validate_python(layout))
+        return course_projection(path, lessons)
 
 
 @router.post("/internal/v2/paths/{path_id}/steps/{step_id}/resolve", dependencies=[Depends(service_auth)])

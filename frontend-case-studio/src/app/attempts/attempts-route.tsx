@@ -21,7 +21,7 @@ export function AttemptsRoute() {
       location="attempts"
       displayName={workspace.display_name}
       toolbar={authorized && path && <Button asChild variant="outline">
-        <Link href={builderHref(path, step)}><ArrowLeft aria-hidden="true" />Back to path</Link>
+        <Link href={builderHref(path, step)}><ArrowLeft aria-hidden="true" />Back to course</Link>
       </Button>}
       onSignOut={signOut}
     >

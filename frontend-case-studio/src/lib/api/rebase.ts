@@ -1,4 +1,4 @@
-import {pathDraftSchema, type DraftView, type PathDraft} from "../contracts";
+import {orderStepsByLesson, pathDraftSchema, type DraftView, type PathDraft} from "../contracts";
 import {requireMatch} from "./http";
 
 const equal = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -57,7 +57,13 @@ export function rebaseDraft(opened: DraftView, pending: PathDraft, latest: Draft
     return edit;
   }
   const draft = pathDraftSchema.parse(merge(opened.draft, pending, latest.draft, "/draft"));
-  // Even a conflicting order cannot put remotely inserted practice after the exam.
-  draft.steps = [...draft.steps.filter(s => s.mode === "practice"), ...draft.steps.filter(s => s.mode === "exam")];
-  return {draft, conflicts};
+  for (const step of draft.steps) {
+    if (draft.lessons.some(lesson => lesson.id === step.lesson_id)) continue;
+    const restored = [...pending.lessons, ...latest.draft.lessons].find(lesson => lesson.id === step.lesson_id);
+    if (restored) {
+      draft.lessons.push(restored);
+      conflicts.push("/draft/lessons/" + restored.id);
+    }
+  }
+  return {draft: orderStepsByLesson(draft), conflicts};
 }

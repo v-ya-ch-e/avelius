@@ -74,7 +74,7 @@ services:
     profiles: [migration]
     image: ${CASES_IMAGE:?}
     environment: {DATABASE_URL: "${CASES_MIGRATION_DATABASE_URL:?}"}
-    command: [alembic, upgrade, head]
+    command: [sh, -ec, "alembic upgrade head && alembic current --check-heads"]
     volumes: [/opt/avelius/trust/rds.pem:/opt/avelius/trust/rds.pem:ro]
   migrate-encounters:
     profiles: [migration]

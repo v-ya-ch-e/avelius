@@ -35,17 +35,22 @@ export function LearnerProjection({ projection, stepId }: { projection: PublicPa
   const [pane, showPane] = useState<"path" | "brief">("path")
   const briefSwitch = useRef<HTMLButtonElement>(null)
   const brief = projection.steps.find((s) => s.step_id === id) ?? projection.steps[0]
-  if (!brief) return <p>This saved path contains no milestones.</p>
+  if (!brief) return <p>This saved course has no steps.</p>
+  const lessonIndex = projection.lessons.findIndex(lesson => lesson.step_ids.includes(brief.step_id))
+  const lesson = projection.lessons[lessonIndex]
+  if (!lesson) return <p>The course lessons are unavailable.</p>
+  const previousLesson = projection.lessons[lessonIndex - 1]
+  const nextLesson = projection.lessons[lessonIndex + 1]
   return (
     <div className={styles.phones} data-active-pane={pane}>
       <div className={styles.paneSwitcher} role="group" aria-label="Preview view">
         <Button size="sm" variant={pane === "path" ? "secondary" : "ghost"} aria-pressed={pane === "path"}
-          onClick={() => showPane("path")}>Learning path</Button>
+          onClick={() => showPane("path")}>Course</Button>
         <Button ref={briefSwitch} size="sm" variant={pane === "brief" ? "secondary" : "ghost"} aria-pressed={pane === "brief"}
           onClick={() => showPane("brief")}>Case brief</Button>
       </div>
       <section data-pane="path">
-        <h3>Learning path</h3>
+        <h3>Course</h3>
         <div className={styles.phone}>
           <PhoneStatus />
           <div className={styles.phoneBrand}>
@@ -53,11 +58,10 @@ export function LearnerProjection({ projection, stepId }: { projection: PublicPa
             <small>Example progress</small>
           </div>
           <p className={styles.pathName}>{projection.title}</p>
+          <p className={styles.sectionName}>{lessonIndex + 1}. {lesson.title}</p>
           <ol className={styles.milestones}>
-            {projection.steps.map((s, i) => (
+            {projection.steps.map((s, i) => lesson.step_ids.includes(s.step_id) && (
               <li key={s.step_id}>
-                {s.clinical_area && s.clinical_area !== projection.steps[i - 1]?.clinical_area &&
-                  <p className={styles.sectionName}>{s.clinical_area}</p>}
                 <button
                   type="button"
                   aria-pressed={s.step_id === brief.step_id}
@@ -85,6 +89,12 @@ export function LearnerProjection({ projection, stepId }: { projection: PublicPa
               </li>
             ))}
           </ol>
+          <div className="flex flex-wrap justify-between gap-2 px-3 pb-3" role="group" aria-label="Preview lessons">
+            <Button size="sm" variant="outline" disabled={!previousLesson}
+              onClick={() => select(previousLesson.step_ids[0])}>Previous lesson</Button>
+            <Button size="sm" variant="outline" disabled={!nextLesson}
+              onClick={() => select(nextLesson.step_ids[0])}>Next lesson</Button>
+          </div>
           <i className={styles.home} />
         </div>
       </section>
@@ -185,7 +195,7 @@ export function LearnerPreview({
               )}
               {needsReview ? (
                 <Button variant="outline" onClick={() => onRepair(issues)}>
-                  {error.status === 409 ? "Review current draft" : "Repair assignment"}
+                  {error.status === 409 ? "Review current draft" : "Review issues"}
                 </Button>
               ) : (
                 <Button variant="outline" onClick={read.reload}>
@@ -258,9 +268,9 @@ export function PublishDialog({
         }}
       >
         <AlertDialogHeader>
-          <AlertDialogTitle className="text-2xl">Publish this path?</AlertDialogTitle>
+          <AlertDialogTitle className="text-2xl">Publish this course?</AlertDialogTitle>
           <AlertDialogDescription>
-            Learners will see this step order and these character assignments. Exam criteria are revealed
+            Learners will see these lessons, their steps and the character assignments. Exam criteria are revealed
             after the call.
           </AlertDialogDescription>
         </AlertDialogHeader>
@@ -282,11 +292,11 @@ export function PublishDialog({
           </Button>
           {stale || blockers.length ? (
             <Button onClick={() => onRepair(blockers)}>
-              {stale ? "Review current draft" : "Repair assignment"}
+              {stale ? "Review current draft" : "Review issues"}
             </Button>
           ) : (
             <Button disabled={busy} onClick={publish}>
-              {busy ? "Publishing…" : "Publish path"}
+              {busy ? "Publishing…" : "Publish course"}
             </Button>
           )}
         </AlertDialogFooter>

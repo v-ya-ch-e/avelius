@@ -142,7 +142,10 @@ class EducatorClient {
   draft(pathId: string, signal?: AbortSignal) {
     return this.readObject("path",pathId,async()=>{
       const value = await this.transport.json(pathUrl(pathId) + "/draft", draftViewSchema, signal);
-      requireMatch(value.path_id === pathId && unique(value.draft.steps.map(s => s.id)) && unique(value.draft.cases.map(c => c.id)));
+      const lessonIds = new Set(value.draft.lessons.map(l => l.id));
+      requireMatch(value.path_id === pathId && unique(value.draft.steps.map(s => s.id)) &&
+        unique(value.draft.cases.map(c => c.id)) && lessonIds.size === value.draft.lessons.length &&
+        value.draft.steps.every(step => lessonIds.has(step.lesson_id)));
       return value;
     });
   }

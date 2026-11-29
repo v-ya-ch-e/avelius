@@ -1,30 +1,43 @@
 import Foundation
 
-struct LearningPath: Codable, Equatable {
+struct Course: Equatable {
+  struct LessonLayout: Decodable, Equatable, Identifiable {
+    let id, title: String
+    let stepIds: [String]
+  }
   let versionId: String
   let title: String
   let steps: [LearningStep]
+  let lessons: [Lesson]
+
+  init(versionId: String, title: String, steps: [LearningStep], layout: [LessonLayout]? = nil) {
+    self.versionId = versionId
+    self.title = title
+    self.steps = steps
+    if let layout {
+      let byID = Dictionary(uniqueKeysWithValues: steps.map { ($0.id, $0) })
+      lessons = layout.map { lesson in
+        Lesson(id: lesson.id, title: lesson.title, steps: lesson.stepIds.compactMap { byID[$0] })
+      }
+      return
+    }
+    var result: [Lesson] = []
+    for step in steps {
+      let title = step.lessonTitle ?? "General practice"
+      if result.last?.title == title {
+        result[result.count - 1].steps.append(step)
+      } else {
+        result.append(Lesson(id: step.id, title: title, steps: [step]))
+      }
+    }
+    lessons = result
+  }
 }
-struct ClinicalSection: Identifiable {
+struct Lesson: Equatable, Identifiable {
   let id, title: String
   var steps: [LearningStep]
   var completed: Int { steps.filter { $0.status == "completed" }.count }
   var available: Bool { steps.first?.canStart == true }
-}
-
-extension LearningPath {
-  var sections: [ClinicalSection] {
-    var result: [ClinicalSection] = []
-    for step in steps {
-      let area = step.clinicalArea ?? "General practice"
-      if result.last?.title == area {
-        result[result.count - 1].steps.append(step)
-      } else {
-        result.append(ClinicalSection(id: step.id, title: area, steps: [step]))
-      }
-    }
-    return result
-  }
 }
 
 struct LearningStep: Codable, Identifiable, Equatable {
@@ -45,7 +58,7 @@ struct LearningStep: Codable, Identifiable, Equatable {
   var canStart: Bool
   var latestAttemptId: String?
   let briefPresentation: String?
-  var clinicalArea: String? = nil
+  var lessonTitle: String? = nil
   var isExam: Bool { kind == "exam" }
 }
 struct Attempt: Decodable, Identifiable {

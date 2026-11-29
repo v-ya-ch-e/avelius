@@ -7,15 +7,15 @@ struct LearnView: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var accessMenu = false
   @State private var selectedBrief: LearningStep?
-  @State private var selectedSectionID: String?
-  private var sections: [ClinicalSection] { session.path?.sections ?? [] }
-  private var sectionIndex: Int? {
-    sections.firstIndex { $0.id == selectedSectionID && $0.available }
-      ?? sections.firstIndex { $0.available && $0.completed < $0.steps.count }
-      ?? sections.lastIndex { $0.available }
+  @State private var selectedLessonID: String?
+  private var lessons: [Lesson] { session.course?.lessons ?? [] }
+  private var lessonIndex: Int? {
+    lessons.firstIndex { $0.id == selectedLessonID && $0.available }
+      ?? lessons.firstIndex { $0.available && $0.completed < $0.steps.count }
+      ?? lessons.lastIndex { $0.available }
   }
   private var visibleSteps: [LearningStep] {
-    sectionIndex.map { sections[$0].steps } ?? []
+    lessonIndex.map { lessons[$0].steps } ?? []
   }
   @State private var previewVersion = ""
   @State private var credential = ""
@@ -50,9 +50,12 @@ struct LearnView: View {
         .zIndex(1)
       ScrollView {
         VStack(alignment: .leading, spacing: 0) {
-          Problem(text: session.pathError)
+          Problem(text: session.courseError)
           Problem(text: session.notice)
-          if let path = session.path, !path.steps.isEmpty {
+          if let course = session.course, !course.steps.isEmpty {
+            Text(course.title).font(.title3.weight(.semibold))
+              .accessibilityAddTraits(.isHeader)
+              .padding(.bottom, 8)
             ForEach(Array(visibleSteps.enumerated()), id: \.element.id) { index, step in
               PathRow(
                 step: step, left: index.isMultiple(of: 2), last: index == visibleSteps.count - 1,
@@ -61,52 +64,54 @@ struct LearnView: View {
                 if step.briefPresentation == "sheet"
                   || (step.briefPresentation == nil && step.status != "current" && !step.isExam)
                 {
-                  previewVersion = path.versionId
+                  previewVersion = course.versionId
                   selectedBrief = step
                 } else {
                   session.brief(step)
                 }
               }
             }
-          } else if session.pathError.isEmpty {
-            if session.loaded && session.api.access != nil && session.path == nil {
+          } else if session.courseError.isEmpty {
+            if session.loaded && session.api.access != nil && session.course == nil {
               ContentUnavailableView(
                 "Waiting for publication", systemImage: "books.vertical",
-                description: Text("Your educator can publish this path in Case Studio. It will appear here automatically."))
+                description: Text("Your educator can publish this course in Case Studio. It will appear here automatically."))
             } else if session.loaded {
               Text("Your practice will appear here when it is ready.").padding(.vertical, 50)
                 .foregroundStyle(Theme.secondary)
             } else if session.notice.isEmpty {
-              ProgressView("Loading learning path").padding(.vertical, 50)
+              ProgressView("Loading course").padding(.vertical, 50)
             }
           }
         }.padding(.horizontal, Theme.inset).padding(.top, 8).padding(.bottom, Theme.inset)
-      }.scrollClipDisabled().id(sectionIndex.map { sections[$0].id })
-      if let index = sectionIndex {
-        let section = sections[index]
-        let next = index + 1 < sections.count ? sections[index + 1] : nil
+      }.scrollClipDisabled().id(lessonIndex.map { lessons[$0].id })
+      if let index = lessonIndex {
+        let lesson = lessons[index]
+        let next = index + 1 < lessons.count ? lessons[index + 1] : nil
         HStack(spacing: 10) {
-          IconControl(symbol: "chevron.backward", label: "Previous section") {
-            selectedSectionID = sections[index - 1].id
+          IconControl(symbol: "chevron.backward", label: "Previous lesson") {
+            selectedLessonID = lessons[index - 1].id
           }.disabled(index == 0)
           VStack(alignment: .leading, spacing: 5) {
-            Text(section.title).font(.headline)
-            Text("\(section.completed) of \(section.steps.count) cases complete")
+            Text("Lesson \(index + 1) of \(lessons.count)")
+              .font(.caption).foregroundStyle(Theme.secondary)
+            Text(lesson.title).font(.headline)
+            Text("\(lesson.completed) of \(lesson.steps.count) steps complete")
               .font(.caption).foregroundStyle(Theme.secondary)
             HStack(spacing: 4) {
-              ForEach(section.steps) { step in
+              ForEach(lesson.steps) { step in
                 Capsule().fill(step.status == "completed" ? Theme.mint : Theme.border).frame(height: 4)
               }
             }.accessibilityHidden(true)
             if let next, !next.available {
               Label("Next: " + next.title + " · Locked", systemImage: "lock.fill")
                 .font(.caption2).foregroundStyle(Theme.muted)
-                .accessibilityHint("Complete this section to unlock the next one.")
+                .accessibilityHint("Complete this lesson to unlock the next one.")
             }
           }.frame(maxWidth: .infinity, alignment: .leading).accessibilityElement(children: .combine)
           IconControl(symbol: next?.available == false ? "lock.fill" : "chevron.forward",
-                      label: next.map { ($0.available ? "Next section, " : "Locked section, ") + $0.title } ?? "Last section") {
-            selectedSectionID = next?.id
+                      label: next.map { ($0.available ? "Next lesson, " : "Locked lesson, ") + $0.title } ?? "Last lesson") {
+            selectedLessonID = next?.id
           }.disabled(next?.available != true)
         }.padding(.horizontal, 16).padding(.vertical, 12)
           .learnerGlass(in: RoundedRectangle(cornerRadius: Theme.radius), tint: Theme.panel)
@@ -119,28 +124,28 @@ struct LearnView: View {
           .accessibilityElement(children: .contain).accessibilityIdentifier("path-progress")
       }
     }.clipped()
-      .animation(reduceMotion ? nil : .smooth(duration: 0.28), value: session.path)
-      .onChange(of: session.path?.versionId) { _, _ in selectedSectionID = nil }
+      .animation(reduceMotion ? nil : .smooth(duration: 0.28), value: session.course)
+      .onChange(of: session.course?.versionId) { _, _ in selectedLessonID = nil }
       .onChange(of: session.showingPreview) { wasPreview, nowPreview in
         if wasPreview, !nowPreview, let selectedBrief {
           self.selectedBrief = session.publishedMatch(for: selectedBrief)
         }
       }
       .sheet(item: $selectedBrief) { initial in
-        if let step = session.path?.steps.first(where: { $0.id == initial.id })
+        if let step = session.course?.steps.first(where: { $0.id == initial.id })
           ?? (!session.showingPreview && previewVersion == OfflinePreview.versionId
             ? session.publishedMatch(for: initial) : nil)
         {
           CaseBriefSheet(
             step: step, sample: session.showingPreview,
-            updated: previewVersion != session.path?.versionId, close: { selectedBrief = nil },
+            updated: previewVersion != session.course?.versionId, close: { selectedBrief = nil },
             lastAttempt: {
               selectedBrief = nil
               session.openLastAttempt(step)
             },
             start: {
-              if previewVersion != session.path?.versionId {
-                previewVersion = session.path?.versionId ?? ""
+              if previewVersion != session.course?.versionId {
+                previewVersion = session.course?.versionId ?? ""
                 return
               }
               selectedBrief = nil
@@ -176,18 +181,18 @@ struct LearnView: View {
                 } catch { accessIssue = error.localizedDescription }
               }.buttonStyle(CompactGlassButton())
             } else {
-              Text("Connect to the published learning path on doubleu.team.").font(.subheadline)
+              Text("Connect to the published course on doubleu.team.").font(.subheadline)
             }
             SecureField("Learner credential", text: $credential)
               .textInputAutocapitalization(.never).autocorrectionDisabled().textFieldStyle(
                 .roundedBorder)
-            TextField("Path ID (if granted multiple paths)", text: $pathID)
+            TextField("Course ID (if granted multiple courses)", text: $pathID)
               .textInputAutocapitalization(.never).autocorrectionDisabled().textFieldStyle(
                 .roundedBorder)
             Problem(text: accessIssue)
           }.padding(.horizontal, Theme.inset)
         } footer: {
-          ActionButton(title: signingIn ? "Connecting…" : "Connect to live path") {
+          ActionButton(title: signingIn ? "Connecting…" : "Connect to live course") {
             signingIn = true
             Task {
               defer { signingIn = false }
@@ -311,7 +316,7 @@ private struct PathRow: View {
       }
     }.disabled(!step.canStart && step.latestAttemptId == nil)
       .accessibilityElement(children: .combine)
-      .accessibilityHint(step.canStart ? "" : "Pass the preceding cases to unlock.")
+      .accessibilityHint(step.canStart ? "" : "Pass the preceding steps to unlock.")
   }
   var avatar: some View {
     Portrait(step: step, size: 80, concealIdentity: step.isExam).padding(4).background(Theme.bg, in: Circle()).overlay(
@@ -367,7 +372,7 @@ struct BriefView: View {
             ActionButton(title: "View last summary", icon: "doc.text", primary: false) { session.openLastAttempt(step) }
           }
           Problem(text: session.notice)
-          Problem(text: session.pathError)
+          Problem(text: session.courseError)
           if !session.showingPreview && AVAudioApplication.shared.recordPermission == .denied {
             Link(
               "Open microphone settings",

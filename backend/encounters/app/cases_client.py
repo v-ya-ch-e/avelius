@@ -21,7 +21,7 @@ def _exchange(method, path, schema, payload=None):
         if res.status_code == 404:
             raise SafeError(404, "not_found", "Resource not found.")
         if res.status_code == 409:
-            raise SafeError(409, "version_changed", "Refresh the published path.")
+            raise SafeError(409, "version_changed", "Refresh the published course.")
         res.raise_for_status()
         return schema.model_validate(res.json())
     except (httpx.HTTPError, ValidationError, ValueError, AttributeError):
@@ -32,7 +32,7 @@ def resolve_step(path_id: UUID, step_id: UUID, selector: v2.Resolve) -> v2.Bundl
     pin = _exchange("POST", f"/internal/v2/paths/{path_id}/steps/{step_id}/resolve", v2.Bundle,
                     selector.model_dump(mode="json", exclude_unset=True))
     if (pin.path_id, pin.step_id, pin.publication_id) != (path_id, step_id, selector.expected_publication_id):
-        raise SafeError(503, "invalid_pin", "Path information is temporarily unavailable.")
+        raise SafeError(503, "invalid_pin", "Course information is temporarily unavailable.")
     return pin
 
 
@@ -41,7 +41,7 @@ def published_path(path_id: UUID, publication_id: UUID):
     if (path.path_id != path_id or path.publication_id != publication_id
             or any((s.path_id, s.publication_id) != (path_id, publication_id) for s in path.steps)
             or len({s.step_id for s in path.steps}) != len(path.steps)):
-        raise SafeError(503, "invalid_publication", "Path information is temporarily unavailable.")
+        raise SafeError(503, "invalid_publication", "Course information is temporarily unavailable.")
     return path
 
 

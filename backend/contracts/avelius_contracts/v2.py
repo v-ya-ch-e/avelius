@@ -69,7 +69,7 @@ class Objective(Wire):
     reaction_ids: Annotated[list[UUID], Field(max_length=24)]
 
 
-# Medical areas for the two cases shipped before clinical sections were authored.
+# Compatibility for the two original cases saved before grouping was authored.
 def default_clinical_area(fields):
     return {UUID(int=1): "Chronic disease care", UUID(int=2): "Follow-up care"}.get(fields.get("case_id"), "General practice")
 
@@ -83,11 +83,21 @@ class Step(Wire):
     estimated_minutes: Annotated[int, Field(ge=1, le=120, strict=True)]
     case_id: UUID | None
     clinical_area: Label = Field(default_factory=default_clinical_area)
+    lesson_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
     character_id: UUID | None
     character_revision: Positive | None
     difficulty_override: Difficulty | None
     objectives: Annotated[list[Objective], Field(max_length=16)]
     review_model: ReviewModel | None = Field(default=None, exclude_if=lambda model: model is None)
+
+
+class Lesson(Wire):
+    id: UUID
+    title: Label
+
+
+class PublishedLesson(Lesson):
+    step_ids: Annotated[list[UUID], Field(max_length=32)]
 
 
 class PathDraft(Wire):
@@ -96,6 +106,8 @@ class PathDraft(Wire):
     description: Annotated[str, Field(max_length=1000)] = ""
     cases: Annotated[list[CaseSource], Field(max_length=24)]
     steps: Annotated[list[Step], Field(max_length=32)]
+    lessons: Annotated[list[Lesson], Field(max_length=32)] | None = Field(
+        default=None, exclude_if=lambda value: value is None)
 
 
 class SaveDraft(Wire):
@@ -179,6 +191,10 @@ class PublicPath(Wire):
     publication_id: UUID | None
     title: Label
     steps: list[Brief]
+
+
+class CourseProjection(PublicPath):
+    lessons: list[PublishedLesson]
 
 
 class ActorCard(Wire):

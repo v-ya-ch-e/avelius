@@ -10,13 +10,13 @@ export function PathsCatalogue({ paths, error, onRetry, allowNavigation }: {
 }) {
   const icons = ["path-chat", "path-document", "path-idea"] as const
   return <section aria-labelledby="paths-title">
-    <h1 id="paths-title" className={styles.pageTitle}>Learning paths</h1>
+    <h1 id="paths-title" className={styles.pageTitle}>Courses</h1>
     {error ? <div role="alert" className={styles.notice}>{error}<Button variant="outline" onClick={onRetry}>Retry</Button></div>
-    : !paths ? <p role="status" className={styles.notice}>Loading learning paths…</p>
-    : !paths.length ? <p className={styles.notice}>No learning paths are assigned to this workspace.</p>
-    : <div className={styles.catalogue} role="table" aria-label="Authorized learning paths">
+    : !paths ? <p role="status" className={styles.notice}>Loading courses…</p>
+    : !paths.length ? <p className={styles.notice}>No courses are assigned to this workspace.</p>
+    : <div className={styles.catalogue} role="table" aria-label="Authorized courses">
       <div className={styles.tableHeader} role="row">
-        {["Path", "Structure", "Status"].map(label => <span role="columnheader" key={label}>{label}</span>)}
+        {["Course", "Structure", "Status"].map(label => <span role="columnheader" key={label}>{label}</span>)}
       </div>
       {paths.map((path, index) => <div key={path.path_id} className={styles.pathRow} role="row">
         <div className={styles.pathIntro} role="cell">

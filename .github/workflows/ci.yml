@@ -71,11 +71,13 @@ jobs:
         run: |
           PGPASSWORD=admin_local psql -h 127.0.0.1 -p 55432 -U postgres -d avelius -v ON_ERROR_STOP=1 -f backend/postgres/init.sql
           backend/test-db.sh test_ci
-      - name: Cases package tests
+      - name: Verify Cases migrations and run tests
         working-directory: backend/cases
         env:
           DATABASE_URL: postgresql+psycopg://cases:cases_local@127.0.0.1:55432/test_ci
-        run: uv run --frozen pytest -q
+        run: |
+          uv run --frozen alembic current --check-heads
+          uv run --frozen pytest -q
       - name: Encounters package tests
         working-directory: backend/encounters
         env:

@@ -6,6 +6,7 @@ from avelius_contracts import v2
 from avelius_contracts.access import Claims, SafeError, educator, require_path
 from avelius_contracts.review_policy import REVIEW_POLICY_VERSION, allowed_review_models
 from fastapi import APIRouter, Depends, Response
+from pydantic import TypeAdapter
 from sqlalchemy import or_, select
 from sqlalchemy.dialects.postgresql import insert
 
@@ -13,6 +14,7 @@ from .db import transaction
 from .models import CharacterHead, CharacterRevision, PathHead, PathPublication, PathRevision
 
 router = APIRouter()
+lesson_layout_schema = TypeAdapter(list[v2.PublishedLesson])
 
 
 def default_review_policy():
@@ -42,6 +44,15 @@ def assert_unique(records, path):
 def validate_draft(document):
     assert_unique(document.steps, "/draft/steps")
     assert_unique(document.cases, "/draft/cases")
+    if document.lessons is None:
+        if any(step.lesson_id is not None for step in document.steps):
+            raise issue("/draft/lessons", "Include the course lessons when assigning steps.")
+    else:
+        assert_unique(document.lessons, "/draft/lessons")
+        lessons = {lesson.id for lesson in document.lessons}
+        for idx, step in enumerate(document.steps):
+            if step.lesson_id not in lessons:
+                raise issue(f"/draft/steps/{idx}/lesson_id", "Choose a lesson in this course.")
     cases = {case.id: case for case in document.cases}
     models = allowed_review_models()
     for idx, case in enumerate(document.cases):
@@ -55,7 +66,7 @@ def validate_draft(document):
         if (step.character_id is None) != (step.character_revision is None):
             raise issue(path + "/character_revision", "Select an exact character revision.")
         if step.case_id is not None and step.case_id not in cases:
-            raise issue(path + "/case_id", "Select a case in this path.")
+            raise issue(path + "/case_id", "Select a case in this course.")
         case = cases.get(step.case_id)
         facts = {f.id for f in case.facts} if case else set()
         reactions = {r.id for r in case.reactions} if case else set()
@@ -71,13 +82,43 @@ def path_head(session, path_id, lock=False):
     return row
 
 
-def path_document(session, head):
-    saved = session.get_one(PathRevision, (head.id, head.revision))
+def read_draft(saved):
     draft = v2.PathDraft.model_validate(saved.document)
+    layout = (legacy_lesson_layout((step.id, step.clinical_area) for step in draft.steps)
+              if saved.lesson_layout is None else lesson_layout_schema.validate_python(saved.lesson_layout))
+    apply_lesson_layout(draft, layout)
     if saved.review_model_overrides:
         for step in draft.steps:
             step.review_model = saved.review_model_overrides.get(str(step.id))
     return draft
+
+
+def apply_lesson_layout(draft, layout):
+    draft.lessons = [v2.Lesson(id=lesson.id, title=lesson.title) for lesson in layout]
+    memberships = {step_id: lesson.id for lesson in layout for step_id in lesson.step_ids}
+    for step in draft.steps:
+        step.lesson_id = memberships[step.id]
+
+
+def legacy_lesson_layout(steps):
+    lessons = []
+    for step_id, area in steps:
+        if not lessons or lessons[-1].title != area:
+            lessons.append(v2.PublishedLesson(id=step_id, title=area, step_ids=[]))
+        lessons[-1].step_ids.append(step_id)
+    return lessons
+
+
+def published_lessons(draft):
+    steps = {lesson.id: [] for lesson in draft.lessons}
+    for step in draft.steps:
+        steps[step.lesson_id].append(step.id)
+    return [v2.PublishedLesson(id=lesson.id, title=lesson.title, step_ids=steps[lesson.id])
+            for lesson in draft.lessons]
+
+
+def path_document(session, head):
+    return read_draft(session.get_one(PathRevision, (head.id, head.revision)))
 
 
 def draft_view(session, head, draft):
@@ -191,7 +232,10 @@ def save_draft(path_id: UUID, payload: v2.SaveDraft, claims: Claims = Depends(ed
             head = path_head(session, path_id, lock=True)
             if payload.base_revision != head.revision:
                 raise stale("/base_revision", head.revision)
-            previous = path_document(session, head)
+            prior = session.get_one(PathRevision, (head.id, head.revision))
+            if prior.lesson_layout is not None and payload.draft.lessons is None:
+                raise issue("/draft/lessons", "Reload Case Studio to edit this course's lessons.")
+            previous = read_draft(prior)
             head.revision += 1
         previous_steps = {step.id: step for step in previous.steps} if previous else {}
         for i, step in enumerate(payload.draft.steps):
@@ -204,11 +248,23 @@ def save_draft(path_id: UUID, payload: v2.SaveDraft, claims: Claims = Depends(ed
                 if h.revision != step.character_revision:
                     raise stale(f"/draft/steps/{i}/character_revision", h.revision)
         advance_case_revisions(payload.draft, previous)
-        # Preserve the draft document format for readers from the previous release.
-        document = payload.draft.model_dump(mode="json", exclude={"steps": {"__all__": {"review_model"}}})
+        # Preserve the revision format for the preceding release and older learner clients.
+        layout = None
+        if payload.draft.lessons is None:
+            apply_lesson_layout(payload.draft, legacy_lesson_layout(
+                (step.id, step.clinical_area) for step in payload.draft.steps))
+        else:
+            positions = {lesson.id: i for i, lesson in enumerate(payload.draft.lessons)}
+            payload.draft.steps.sort(key=lambda step: positions[step.lesson_id])
+            for step in payload.draft.steps:
+                step.clinical_area = payload.draft.lessons[positions[step.lesson_id]].title
+            layout = lesson_layout_schema.dump_python(published_lessons(payload.draft), mode="json")
+        document = payload.draft.model_dump(
+            mode="json", exclude={"lessons": True, "steps": {"__all__": {"review_model", "lesson_id"}}})
         overrides = {str(step.id): step.review_model for step in payload.draft.steps if step.review_model}
         session.add(PathRevision(path_id=path_id, revision=head.revision,
-                                 document=document, review_model_overrides=overrides or None, saved_by=claims.sub))
+                                 document=document, review_model_overrides=overrides or None,
+                                 lesson_layout=layout, saved_by=claims.sub))
         return draft_view(session, head, payload.draft)
 
 

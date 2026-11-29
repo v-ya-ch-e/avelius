@@ -3,7 +3,7 @@
 Pull requests and main pushes run fast checks for affected components. Markdown-only changes skip the workflow.
 
 - Python unittest checks the release tooling. CI also parses the shell scripts and validates Compose configuration.
-- Cases and Encounters run pytest in-process against one disposable PostgreSQL service.
+- Cases and Encounters run pytest in-process against one disposable PostgreSQL service. The Cases check confirms the migrated schema is at the packaged Alembic head before testing course authoring and publication.
 - Studio runs ESLint, TypeScript and Node-based Vitest tests.
 - iOS type-checks Swift against the iPhone SDK and validates the Xcode project file.
 

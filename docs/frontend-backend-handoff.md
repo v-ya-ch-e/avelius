@@ -27,4 +27,4 @@ The issuer requires its own `DEMO_PRIVATE_KEY`. The device keeps the short-lived
 
 [Versioned request and response examples](../backend/contracts/avelius_contracts/fixtures/v2/path.json) · [HTTP contract and errors](v2-contract.md) · [PCM and receipts](v2-media.md) · [Production release](backend-release.md) · [Manual verification](smoke.md)
 
-Studio authors `clinical_area` per step. The learner groups adjacent steps by that value and uses authoritative step progress to lock the next section. A replay joins with the child attempt ID and restores only verified history preceding the selected learner action.
+Studio authors ordered lessons and assigns each step to a lesson. The learner displays the published lesson layout and uses authoritative step progress to lock the next lesson. A replay joins with the child attempt ID and restores only verified history preceding the selected learner action.

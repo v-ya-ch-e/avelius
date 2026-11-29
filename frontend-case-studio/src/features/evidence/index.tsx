@@ -31,7 +31,7 @@ function History({api,pathId,stepId,publicationId,attemptId,onSelect}:EvidencePr
   const history = useStudioRead("history:"+pathId,signal=>api.publications(pathId,signal));
   if (history.state==="error") return <ReadFailure error={history.error} retry={history.reload}/>;
   if (!history.data) return <p role="status">Loading publications…</p>;
-  if (!history.data.length) return <p>No published versions are available for this path.</p>;
+  if (!history.data.length) return <p>No published versions are available for this course.</p>;
   const publication = publicationId===null ? history.data[0] : history.data.find(p=>p.publication_id===publicationId);
   return <>
     <div className="mb-5 flex flex-wrap items-center gap-3">

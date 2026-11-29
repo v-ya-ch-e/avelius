@@ -39,7 +39,7 @@ def test_unused_path_grant_can_create_one_draft():
     catalogue_url = "/v2/studio/paths"
     url = f"{catalogue_url}/{path_id}/draft"
     assert client.get(catalogue_url).json()["available_path_ids"] == [str(path_id)]
-    data = dict(base_revision=0, draft=dict(title="New learning path", cases=[], steps=[]))
+    data = dict(base_revision=0, draft=dict(title="New course", cases=[], steps=[]))
     assert client.put(url, headers=grants(uuid4()), json=data).status_code == 404
     assert client.put(url, json=data).status_code == 200
     assert client.put(url, json=data).status_code == 409
@@ -65,6 +65,7 @@ def test_scoped_creation_assignment_and_seed_preservation(authored_path):
     assert client.get(url, headers=grants(path_id, role="learner")).status_code == 403
     step = draft["steps"][0]
     step["character_id"] = draft["steps"][1]["character_id"]
+    draft["steps"][1]["lesson_id"] = step["lesson_id"]
     draft["steps"][:2] = reversed(draft["steps"][:2])
     draft["cases"][1]["opening"] = "What should I expect afterwards?"
     request = dict(base_revision=1, draft=draft)

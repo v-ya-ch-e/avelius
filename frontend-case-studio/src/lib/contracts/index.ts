@@ -29,14 +29,15 @@ export const objectiveSchema = z.object({
   fact_ids: z.array(id).max(48), reaction_ids: z.array(id).max(24),
 });
 export const stepSchema = z.object({
-  id, mode: z.enum(["practice", "exam"]), title: label, topic: label, clinical_area: label.optional(), review_model: z.string().max(140).nullish(), task: line,
+  id, lesson_id: id, mode: z.enum(["practice", "exam"]), title: label, topic: label, review_model: z.string().max(140).nullish(), task: line,
   estimated_minutes: z.int().min(1).max(120), case_id: id.nullable(),
   character_id: id.nullable(), character_revision: revision.nullable(),
   difficulty_override: difficultySchema.nullable(), objectives: z.array(objectiveSchema).max(16),
 });
+const lessonSchema = z.object({ id, title: label });
 export const pathDraftSchema = z.object({
   schema_version: z.literal(2), title: label, description: z.string().max(1000).default(""),
-  cases: z.array(caseSchema).max(24), steps: z.array(stepSchema).max(32),
+  cases: z.array(caseSchema).max(24), lessons: z.array(lessonSchema).max(32), steps: z.array(stepSchema).max(32),
 });
 export const fieldIssueSchema = z.object({path: z.string(), code: z.string(), message: z.string()});
 export const draftViewSchema = z.object({
@@ -56,8 +57,12 @@ export const briefSchema = z.discriminatedUnion("mode", [
 ]);
 export const publicPathSchema = z.strictObject({
   path_id: id, publication_id: id.nullable(), title: label, steps: z.array(briefSchema),
+  lessons: z.array(z.strictObject({ id, title: label, step_ids: z.array(id).min(1) })),
 }).refine(p => p.steps.every(s => s.path_id === p.path_id && s.publication_id === p.publication_id)
-  && new Set(p.steps.map(s => s.step_id)).size === p.steps.length, "Inconsistent public path");
+  && new Set(p.steps.map(s => s.step_id)).size === p.steps.length
+  && new Set(p.lessons.map(l => l.id)).size === p.lessons.length
+  && JSON.stringify(p.lessons.flatMap(l => l.step_ids)) === JSON.stringify(p.steps.map(s => s.step_id)),
+  "Inconsistent course structure");
 
 export const attemptSchema = z.object({
   id, path_id: id, step_id: id, publication_id: id.nullable(), draft_revision: revision,
@@ -134,9 +139,19 @@ export type CaseSource = z.infer<typeof caseSchema>;
 export type Objective = z.infer<typeof objectiveSchema>;
 export type Step = z.infer<typeof stepSchema>;
 export type PathDraft = z.infer<typeof pathDraftSchema>;
+export type Lesson = z.infer<typeof lessonSchema>;
 export type DraftView = z.infer<typeof draftViewSchema>;
 export type Publication = z.infer<typeof publicationSchema>;
 export type PublicPath = z.infer<typeof publicPathSchema>;
+
+export function orderStepsByLesson(draft: PathDraft) {
+  const positions = new Map(draft.lessons.map((lesson, index) => [lesson.id, index]))
+  return {
+    ...draft,
+    steps: [...draft.steps].sort((a, b) => (positions.get(a.lesson_id) ?? Infinity) -
+      (positions.get(b.lesson_id) ?? Infinity) || Number(a.mode === "exam") - Number(b.mode === "exam")),
+  }
+}
 export type Brief = z.infer<typeof briefSchema>;
 export type Attempt = z.infer<typeof attemptSchema>;
 export type AttemptPage = z.infer<typeof attemptPageSchema>;

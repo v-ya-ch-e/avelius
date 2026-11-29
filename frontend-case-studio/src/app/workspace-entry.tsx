@@ -42,7 +42,7 @@ export function Feedback({
       )}
       {back && (
         <Link className="underline" href="/paths/">
-          Return to learning paths
+          Return to courses
         </Link>
       )}
     </div>

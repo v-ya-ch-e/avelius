@@ -167,7 +167,7 @@ struct ReviewView: View {
           }.disabled(session.busy)
         } else if !preparing && (!encounter.step.isExam || current.passed == false || review?.rating == nil)
           && (!encounter.isPreview || session.showingPreview),
-          let currentStep = session.path?.steps.first(where: {
+          let currentStep = session.course?.steps.first(where: {
             $0.id == encounter.step.id && $0.canStart
           })
         {
@@ -219,7 +219,7 @@ struct ReviewView: View {
     }
   }
   private var backTitle: String {
-    encounter.isReplay ? "Back to original summary" : "Back to learning path"
+    encounter.isReplay ? "Back to original summary" : "Back to course"
   }
   private func goBack() {
     if encounter.isReplay { session.original(encounter) } else { session.learn() }
@@ -274,7 +274,7 @@ struct ReviewView: View {
       if preparing {
         Text(waitingForTranscript
           ? "Saving the conversation. Your transcript will appear below as it arrives."
-          : "Reviewing your conversation against the case objectives. You can return to the path while you wait.")
+          : "Reviewing your conversation against the case objectives. You can return to the course while you wait.")
           .font(.subheadline).foregroundStyle(Theme.secondary)
       } else if attempt?.reviewStatus == "failed" {
         ActionButton(title: retrying ? "Retrying…" : "Retry feedback", primary: false) {

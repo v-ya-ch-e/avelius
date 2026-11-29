@@ -9,9 +9,9 @@ import { Label } from "@/components/ui/label"
 import { openStudio, StudioError, type StudioApi } from "@/lib/api"
 import type { Character, DraftView, PathDraft, Workspace } from "@/lib/contracts"
 
-export type LessonEdits = { opened: DraftView; pending: PathDraft; stepId: string }
+export type StepEdits = { opened: DraftView; pending: PathDraft; stepId: string }
 type Pending =
-  | { kind: "step"; pathId: string; editing: string | null; draft: LessonEdits }
+  | { kind: "step"; pathId: string; editing: string | null; draft: StepEdits }
   | { kind: "character"; initial: Character; value: Character; isNew: boolean }
 type Identity = { api: StudioApi; workspace: Workspace }
 type Session = Identity & {

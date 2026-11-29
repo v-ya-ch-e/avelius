@@ -1,3 +1,3 @@
-# Learning paths
+# Courses
 
-page.tsx is the static route for the authorized path catalogue.
+page.tsx is the static route for the authorized course catalogue.

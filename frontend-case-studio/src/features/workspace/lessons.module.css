@@ -1,0 +1,10 @@
+.list { display: grid; gap: 14px; }
+.lesson { min-width: 0; display: grid; gap: 12px; border: 1px solid var(--border); border-radius: 12px; padding: 12px; }
+.header, .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.header { justify-content: space-between; }
+.header h3 { font-weight: 600; overflow-wrap: anywhere; }
+.header p { font-size: .81rem; color: var(--muted-foreground); }
+.menu { z-index: 50; min-width: 11rem; padding: 4px; border: 1px solid var(--border); border-radius: 8px; background: var(--popover); }
+.menu [role=menuitem] { padding: 6px 8px; border-radius: 4px; font-size: .875rem; outline: none; }
+.menu [data-highlighted] { background: var(--accent); }
+.menu [data-disabled] { opacity: .5; }

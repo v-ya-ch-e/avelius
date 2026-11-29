@@ -1,15 +1,15 @@
 "use client"
 
-import { useCallback, useState } from "react"
+import { useCallback, useRef, useState } from "react"
 import { useSearchParams, useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { StepEditor } from "@/features/steps"
-import { BuilderToolbar, PathBuilder, builderHref } from "@/features/workspace"
+import { BuilderToolbar, CourseBuilder, builderHref } from "@/features/workspace"
 import { LearnerPreview, PublishDialog } from "@/features/publication"
 import { StudioWorkspace } from "../studio-workspace"
 import { useStudioRead, StudioError } from "@/lib/api"
-import type { Assets, Character, DraftView, FieldIssue } from "@/lib/contracts"
-import { useStudio, type LessonEdits } from "../studio-session"
+import type { Assets, Character, DraftView, FieldIssue, PathDraft } from "@/lib/contracts"
+import { useStudio, type StepEdits } from "../studio-session"
 import { Catalogues, Feedback } from "../workspace-entry"
 
 export function BuilderRoute() {
@@ -22,7 +22,7 @@ export function BuilderRoute() {
     return (
       <StudioWorkspace location="builder" displayName={workspace.display_name} onSignOut={signOut}>
         <Feedback
-          message={!pathId ? "Choose a learning path." : (read.error?.message ?? "Loading saved path…")}
+          message={!pathId ? "Choose a course." : (read.error?.message ?? "Loading saved course…")}
           back={!pathId || !!read.error}
           retry={read.error ? read.reload : undefined}
         />
@@ -47,8 +47,9 @@ type Overlay =
   | {
       kind: "step"
       stepId: string | null
+      lessonId?: string
       focus: HTMLElement | null
-      restored?: LessonEdits
+      restored?: StepEdits
       initialIssue?: FieldIssue
     }
 function BuilderScreen({
@@ -72,6 +73,8 @@ function BuilderScreen({
   )
   const [notice, setNotice] = useState("")
   const [problem, setProblem] = useState("")
+  const [savingStructure, setSavingStructure] = useState(false)
+  const structureWrite = useRef(false)
   const history = useStudioRead(JSON.stringify([saved.path_id, saved.current_publication_id]), (s) =>
     api.publications(saved.path_id, s),
   )
@@ -87,7 +90,7 @@ function BuilderScreen({
   const selected = saved.draft.steps.find((s) => s.id === params.get("step")) ?? saved.draft.steps[0]
   const editing = overlay?.kind === "step" ? overlay.stepId : null
   const record = useCallback(
-    (draft: LessonEdits | null) =>
+    (draft: StepEdits | null) =>
       remember(draft ? { kind: "step", pathId: initial.path_id, editing, draft } : null),
     [remember, initial.path_id, editing],
   )
@@ -101,10 +104,10 @@ function BuilderScreen({
     setNotice("")
     setOverlay({ kind, focus: document.activeElement as HTMLElement })
   }
-  function edit(id: string | null) {
+  function edit(id: string | null, lessonId?: string) {
     setProblem("")
     setNotice("")
-    setOverlay({ kind: "step", stepId: id, focus: document.activeElement as HTMLElement })
+    setOverlay({ kind: "step", stepId: id, lessonId, focus: document.activeElement as HTMLElement })
   }
   function cancel() {
     remember(null)
@@ -116,12 +119,42 @@ function BuilderScreen({
     setRoster(people)
     return head
   }
+  async function saveStructure(draft: PathDraft, revision: number, message: string) {
+    if (structureWrite.current || revision !== saved.draft_revision) throw new StudioError(409)
+    structureWrite.current = true
+    setSavingStructure(true)
+    setProblem("")
+    setNotice("")
+    try {
+      setSaved(await api.saveDraft(saved, draft))
+      setNotice(message)
+    } catch (error) {
+      setProblem(error instanceof Error ? error.message : "Could not save the course structure.")
+      throw error
+    } finally {
+      structureWrite.current = false
+      setSavingStructure(false)
+    }
+  }
   async function repair(issues: FieldIssue[]) {
     try {
       const head = await refresh()
+      const lessonIssue = issues.find(issue => /^\/draft\/lessons\/\d+$/.test(issue.path))
+      if (lessonIssue) {
+        const lesson = head.draft.lessons[Number(lessonIssue.path.split("/").at(-1))]
+        setOverlay(null)
+        setProblem(lessonIssue.message)
+        requestAnimationFrame(() => document.getElementById(`add-step-${lesson?.id}`)?.focus())
+        return
+      }
       if (issues.some((issue) => issue.path === "/draft/steps") &&
         !head.draft.steps.some((step) => step.mode === "practice")) {
-        edit(null)
+        if (head.draft.lessons.length) edit(null, head.draft.lessons[0].id)
+        else {
+          setOverlay(null)
+          setProblem("Add a lesson and at least one practice step.")
+          requestAnimationFrame(() => document.getElementById("add-lesson")?.focus())
+        }
         return
       }
       const pointer = issues.map((i) => i.path.match(/^\/draft\/steps\/(\d+)/)).find(Boolean)
@@ -152,7 +185,7 @@ function BuilderScreen({
           status={status}
           onPreview={() => show("preview")}
           onPublish={() => show("publish")}
-          busy={!!overlay}
+          busy={!!overlay || savingStructure}
         />
       }
     >
@@ -174,24 +207,15 @@ function BuilderScreen({
       <p role="status" className="text-mint">
         {notice}
       </p>
-      <PathBuilder
+      <CourseBuilder
         saved={saved}
         characters={roster}
         selectedStepId={selected?.id ?? null}
         onSelect={select}
         onEdit={(s) => edit(s.id)}
-        onAdd={() => edit(null)}
-        onReorder={async (order, revision) => {
-          if (revision !== saved.draft_revision) throw new StudioError(409)
-          const steps = order.map((id) => saved.draft.steps.find((s) => s.id === id)!)
-          try {
-            setSaved(await api.saveDraft(saved, { ...saved.draft, steps }))
-            setNotice("Step moved.")
-          } catch (e) {
-            setProblem(e instanceof Error ? e.message : "Could not save the new order.")
-            throw e
-          }
-        }}
+        onAdd={(lessonId) => edit(null, lessonId)}
+        onSave={saveStructure}
+        busy={!!overlay || savingStructure}
       />
       {history.error && <Feedback message={history.error.message} retry={history.reload} />}
       {overlay?.kind === "step" && (
@@ -199,6 +223,7 @@ function BuilderScreen({
           api={api}
           opened={saved}
           stepId={overlay.stepId}
+          lessonId={overlay.lessonId}
           initialIssue={overlay.initialIssue}
           characters={roster}
           assets={assets}
@@ -210,13 +235,13 @@ function BuilderScreen({
             setSaved(head)
             cancel()
             select(id, true)
-            setNotice("Lesson saved.")
+            setNotice("Step saved.")
             void api
               .characters()
               .then(setRoster)
               .catch(() => setProblem("Refresh the draft to reload character defaults."))
             requestAnimationFrame(() =>
-              document.querySelector<HTMLElement>('#path-step-list [aria-pressed="true"]')?.focus(),
+              document.querySelector<HTMLElement>('#course-lessons [aria-pressed="true"]')?.focus(),
             )
           }}
         />
