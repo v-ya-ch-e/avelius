@@ -3,6 +3,7 @@
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useCallback, useEffect, useState } from "react"
+import { StudioNotification } from "@/components/studio-notifications"
 import { Button } from "@/components/ui/button"
 import { StudioWorkspace } from "./studio-workspace"
 import { useStudioRead } from "@/lib/api"
@@ -64,20 +65,15 @@ export function CharactersRoute() {
   const read = useStudioRead(workspace.educator_id, (s) => Promise.all([api.characters(s), api.assets(s)]))
   const [focusId, setFocusId] = useState<string>()
   const [add, setAdd] = useState(0)
-  const [notice, setNotice] = useState("")
+  const [saveCount, setSaveCount] = useState(0)
   return (
     <StudioWorkspace
       location="characters"
       loading={read.state === "loading"}
       toolbar={read.state === "loading" ? <WorkspaceLoadingToolbar layout="cards" /> : undefined}
-      onAddCharacter={read.state === "ready" ? () => {
-        setAdd((n) => n + 1)
-        setNotice("")
-      } : undefined}
+      onAddCharacter={read.state === "ready" ? () => setAdd((n) => n + 1) : undefined}
     >
-      <p role="status" className="text-mint">
-        {notice}
-      </p>
+      {saveCount > 0 && <StudioNotification key={saveCount} message="Character saved." />}
       {read.state === "error" ? <Feedback message={read.error.message} retry={read.reload} />
         : read.state !== "ready" ? <WorkspaceLoading message="Loading characters…" layout="cards" />
         : (
@@ -89,7 +85,7 @@ export function CharactersRoute() {
             onCloseAdd={() => setAdd(0)}
             onSaved={(id) => {
               setFocusId(id)
-              setNotice("Character saved.")
+              setSaveCount(count => count + 1)
               setAdd(0)
               read.reload()
             }}

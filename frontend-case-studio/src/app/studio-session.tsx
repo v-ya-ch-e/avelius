@@ -3,6 +3,7 @@
 import Image from "next/image"
 import { usePathname } from "next/navigation"
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react"
+import { StudioNotification, StudioNotifications } from "@/components/studio-notifications"
 import { StudioThemeToggle } from "@/components/studio-theme"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -202,19 +203,14 @@ export function StudioSession({ children }: { children: ReactNode }) {
   )
     return children
   return (
-    <>
+    <StudioNotifications>
       <StudioStartup active={restoring} />
       {staleAssets && (
-        <div
-          role="alert"
-          className="relative z-[60] flex flex-wrap items-center justify-center gap-3 border-b bg-secondary p-3"
-        >
-          A new Studio build is available.{" "}
-          {pending ? "Finish or discard your open edit before reloading." : ""}
-          <Button size="sm" disabled={!!pending} onClick={() => location.reload()}>
+        <StudioNotification kind="info" message="A new Studio build is available."
+          detail={pending ? "Finish or discard your open edit before reloading." : undefined}
+          action={<Button size="sm" disabled={!!pending} onClick={() => location.reload()}>
             Reload Studio
-          </Button>
-        </div>
+          </Button>} />
       )}
       {session ? (
         <Context.Provider key={accessGeneration} value={{ ...session, signOut, pending, remember, recordPath, lastCourse, rememberCourse }}>
@@ -267,6 +263,6 @@ export function StudioSession({ children }: { children: ReactNode }) {
           </main>
         </div>
       )}
-    </>
+    </StudioNotifications>
   )
 }

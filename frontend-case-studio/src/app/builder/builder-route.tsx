@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useSearchParams, useRouter } from "next/navigation"
+import { StudioNotification } from "@/components/studio-notifications"
 import { Button } from "@/components/ui/button"
 import { StepEditor } from "@/features/steps"
 import { BuilderToolbar, CourseBuilder, builderHref } from "@/features/workspace"
@@ -68,6 +69,7 @@ function BuilderScreen({
   )
   const [notice, setNotice] = useState("")
   const [problem, setProblem] = useState("")
+  const [refreshingDraft, setRefreshingDraft] = useState(false)
   const [savingStructure, setSavingStructure] = useState(false)
   const structureWrite = useRef(false)
   const history = useStudioRead(JSON.stringify([saved.path_id, saved.current_publication_id]), (s) =>
@@ -119,6 +121,22 @@ function BuilderScreen({
     setSaved(head)
     setRoster(people)
     return head
+  }
+  async function refreshFromNotification(button: HTMLButtonElement) {
+    if (refreshingDraft) return
+    setRefreshingDraft(true)
+    let nextProblem = ""
+    try {
+      await refresh()
+    } catch {
+      nextProblem = "Draft unavailable. Try again."
+    } finally {
+      setRefreshingDraft(false)
+    }
+    if (nextProblem !== problem && button === document.activeElement) {
+      document.getElementById("studio-content")?.focus({ preventScroll: true })
+    }
+    setProblem(nextProblem)
   }
   async function saveStructure(draft: PathDraft, revision: number, message: string) {
     if (structureWrite.current || revision !== saved.draft_revision) throw new StudioError(409)
@@ -192,23 +210,17 @@ function BuilderScreen({
       }
     >
       {problem && (
-        <p role="alert" className="mb-3">
-          {problem}{" "}
-          <Button
+        <StudioNotification key={problem} kind="error" message={problem} action={
+          <Button size="sm"
             variant="outline"
-            onClick={() => {
-              void refresh()
-                .then(() => setProblem(""))
-                .catch(() => setProblem("Draft unavailable. Try again."))
-            }}
+            aria-disabled={refreshingDraft}
+            onClick={(event) => void refreshFromNotification(event.currentTarget)}
           >
-            Refresh draft
+            {refreshingDraft ? "Refreshing draft…" : "Refresh draft"}
           </Button>
-        </p>
+        } />
       )}
-      <p role="status" className="text-mint">
-        {notice}
-      </p>
+      {notice && <StudioNotification key={notice} message={notice} />}
       <CourseBuilder
         saved={saved}
         characters={roster}
