@@ -2,12 +2,12 @@ import AVFAudio
 import SwiftUI
 
 struct LearnView: View {
-  @Binding var appearance: LearnerAppearance
+  @Binding var selectedBrief: LearningStep?
   @EnvironmentObject var session: Session
   @ScaledMetric(relativeTo: .body) private var rowHeight: CGFloat = 149
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  @State private var accessMenu = false
-  @State private var selectedBrief: LearningStep?
+  let openAccount: (LearnerAccountPage) -> Void
+  let briefDismissed: () -> Void
   @State private var selectedLessonID: String?
   private var lessons: [Lesson] { session.course?.lessons ?? [] }
   private var lessonIndex: Int? {
@@ -19,16 +19,14 @@ struct LearnView: View {
     lessonIndex.map { lessons[$0].steps } ?? []
   }
   @State private var previewVersion = ""
-  @State private var credential = ""
-  @State private var accessIssue = ""
-  @State private var signingIn = false
+  @State private var retryingCourse = false
   var body: some View {
     VStack(spacing: 0) {
       HStack(spacing: 10) {
         CourseHeader()
         Spacer()
         Button {
-          accessMenu = true
+          openAccount(.profile)
         } label: {
           Group {
             if session.showingPreview {
@@ -38,7 +36,8 @@ struct LearnView: View {
             }
           }.frame(width: 44, height: 44).learnerGlass(
             in: Circle(), tint: Theme.border, interactive: true)
-        }.buttonStyle(.plain).accessibilityLabel("Learner account").disabled(session.switchingCourse)
+        }.buttonStyle(.plain).accessibilityLabel("Learner account")
+          .disabled(session.switchingCourse || session.busy)
       }.padding(.horizontal, 12).padding(.vertical, 9)
         .background {
           LinearGradient(
@@ -48,6 +47,21 @@ struct LearnView: View {
       ScrollView {
         VStack(alignment: .leading, spacing: 0) {
           Problem(text: session.courseError)
+          if !session.courseError.isEmpty && session.course == nil {
+            Button(retryingCourse ? "Retrying…" : "Try again") {
+              retryingCourse = true
+              Task {
+                defer { retryingCourse = false }
+                if session.accountState == .legacy {
+                  do { try await session.refresh() }
+                  catch { session.courseError = error.localizedDescription }
+                } else {
+                  await session.restoreLearner()
+                }
+              }
+            }.buttonStyle(CompactGlassButton()).disabled(retryingCourse)
+              .padding(.vertical, 8)
+          }
           Problem(text: session.notice)
           if let course = session.course, !course.steps.isEmpty {
             if let index = lessonIndex, let description = lessons[index].description, !description.isEmpty {
@@ -76,17 +90,8 @@ struct LearnView: View {
                 }
               }
             }
-          } else if session.courseError.isEmpty {
-            if session.loaded && session.api.access != nil && session.course == nil {
-              ContentUnavailableView(
-                "Waiting for publication", systemImage: "books.vertical",
-                description: Text("Your educator can publish this course in Case Studio. It will appear here automatically."))
-            } else if session.loaded {
-              Text("Your practice will appear here when it is ready.").padding(.vertical, 50)
-                .foregroundStyle(Theme.secondary)
-            } else if session.notice.isEmpty {
-              ProgressView("Loading course").padding(.vertical, 50)
-            }
+          } else if session.courseError.isEmpty && session.notice.isEmpty {
+            emptyCourse
           }
         }.padding(.horizontal, Theme.inset).padding(.top, 8).padding(.bottom, Theme.inset)
       }.scrollClipDisabled()
@@ -139,7 +144,7 @@ struct LearnView: View {
           self.selectedBrief = session.publishedMatch(for: selectedBrief)
         }
       }
-      .sheet(item: $selectedBrief) { initial in
+      .sheet(item: $selectedBrief, onDismiss: briefDismissed) { initial in
         if let step = session.course?.steps.first(where: { $0.id == initial.id })
           ?? (!session.showingPreview && previewVersion == OfflinePreview.versionId
             ? session.publishedMatch(for: initial) : nil)
@@ -170,68 +175,34 @@ struct LearnView: View {
           Text("This step changed.").onAppear { selectedBrief = nil }
         }
       }
-      .sheet(isPresented: $accessMenu) {
-        FittedSheet {
-          HStack {
-            Text("Learner workspace").font(Theme.sheetTitle)
-            Spacer()
-            SheetClose { accessMenu = false }
-          }.padding(.horizontal, Theme.inset).padding(.top, 16).padding(.bottom, 8)
-        } content: {
-          VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 8) {
-              Text("Appearance").font(.headline).accessibilityAddTraits(.isHeader)
-              Picker("Appearance", selection: $appearance) {
-                Text("Light").tag(LearnerAppearance.light)
-                Text("Dark").tag(LearnerAppearance.dark)
-              }.pickerStyle(.segmented)
-            }
-            if session.api.access != nil {
-              Text("Connected to doubleu.team").font(.headline)
-              Button("Disconnect") {
-                do {
-                  try session.disconnectLearner()
-                  accessMenu = false
-                } catch { accessIssue = error.localizedDescription }
-              }.buttonStyle(CompactGlassButton())
-            } else {
-              Text("Connect to the published course on doubleu.team.").font(.subheadline)
-            }
-            SecureField(
-              "Learner credential", text: $credential,
-              prompt: Text("Learner credential").foregroundStyle(Theme.muted)
-            )
-              .textInputAutocapitalization(.never).autocorrectionDisabled().textFieldStyle(
-                .roundedBorder)
-            Problem(text: accessIssue)
-          }.padding(.horizontal, Theme.inset)
-        } footer: {
-          ActionButton(title: signingIn ? "Connecting…" : "Connect to live course") {
-            signingIn = true
-            Task {
-              defer { signingIn = false }
-              do {
-                try await session.connectLearner(token: credential)
-                credential = ""
-                accessMenu = false
-              } catch { accessIssue = error.localizedDescription }
-            }
-          }.disabled(credential.isEmpty || signingIn)
-            .padding(.horizontal, Theme.inset).padding(.vertical, 12)
-        }
-        .preferredColorScheme(appearance.colorScheme)
-        .onDisappear {
-          credential = ""
-          accessIssue = ""
-        }
+  }
+
+  @ViewBuilder private var emptyCourse: some View {
+    if session.course == nil && session.loaded && session.selectedCourseID != nil {
+      ContentUnavailableView(
+        "Waiting for publication", systemImage: "books.vertical",
+        description: Text("Practice will appear here when your educator publishes the course."))
+    } else if session.course != nil {
+      Text("This course has no practice steps yet.").padding(.vertical, 50)
+        .foregroundStyle(Theme.secondary)
+    } else if session.courseCatalogLoaded {
+      ContentUnavailableView {
+        Label("No courses yet", systemImage: "books.vertical")
+      } description: {
+        Text("Use an invitation from your educator to join a course.")
+      } actions: {
+        Button("Join a course") { openAccount(.invite()) }.buttonStyle(CompactGlassButton())
       }
+    } else {
+      ProgressView("Loading courses").padding(.vertical, 50)
+    }
   }
 }
 
 private struct CourseHeader: View {
   @EnvironmentObject private var session: Session
   @State private var showingCourses = false
-  private var title: String { session.course?.title ?? "Courses" }
+  private var title: String { session.course?.title ?? session.selectedCourseTitle ?? "Courses" }
 
   var body: some View {
     if session.showingPreview {
@@ -288,7 +259,7 @@ private struct CourseList: View {
         .padding(.horizontal, 10)
       if let choices {
         if choices.isEmpty {
-          Text("No courses have been published yet.").font(.subheadline)
+          Text("No available courses yet.").font(.subheadline)
             .fixedSize(horizontal: false, vertical: true).padding(10)
         } else {
           ViewThatFits(in: .vertical) {
@@ -315,7 +286,7 @@ private struct CourseList: View {
     .foregroundStyle(Theme.text)
     .task(id: reload) {
       do {
-        let result = try await session.api.publishedCourseChoices()
+        let result = try await session.loadCourseChoices()
         try Task.checkCancellation()
         choices = result
       } catch {
@@ -327,7 +298,7 @@ private struct CourseList: View {
   private func courseRows(_ choices: [CourseChoice]) -> some View {
     VStack(spacing: 4) {
       ForEach(choices) { choice in
-        let selected = choice.id == session.api.access?.pathID
+        let selected = choice.id == session.selectedCourseID
         Button {
           if selected {
             close()
@@ -344,9 +315,14 @@ private struct CourseList: View {
           HStack(spacing: 10) {
             Image(systemName: "book.closed").foregroundStyle(selected ? Theme.mint : Theme.secondary)
               .accessibilityHidden(true)
-            Text(choice.title).font(.subheadline.weight(selected ? .semibold : .medium))
-              .fixedSize(horizontal: false, vertical: true)
-              .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .leading, spacing: 3) {
+              Text(choice.title).font(.subheadline.weight(selected ? .semibold : .medium))
+              if choice.publicationId == nil {
+                Text("Waiting for publication").font(.caption).foregroundStyle(Theme.secondary)
+              }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
             if selected {
               Image(systemName: "checkmark").font(.caption.bold()).foregroundStyle(Theme.mint)
                 .accessibilityHidden(true)
@@ -364,7 +340,7 @@ private struct CourseList: View {
 
   private func coursePickerError(_ error: Error) -> String {
     if let error = error as? ClientError, [401, 403].contains(error.status) {
-      return "Update the live credential in your learner account."
+      return "Sign in again to open your courses."
     }
     return error.localizedDescription
   }
