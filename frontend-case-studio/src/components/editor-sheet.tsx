@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState, type ReactNode } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 import { Button } from "@/components/ui/button"
 import { useModalDismiss } from "@/components/ui/dialog"
 import {
@@ -46,6 +46,7 @@ export function EditorSheet({
   returnFocus,
 }: EditorProps) {
   const [discard, setDiscard] = useState(false)
+  const returnToEditor = useRef<HTMLElement | null>(null)
   const modal = useModalDismiss(onCancel, returnFocus)
   useEffect(() => {
     if (!dirty) return
@@ -68,8 +69,10 @@ export function EditorSheet({
   }, [dirty, onCancel])
   function close() {
     if (busy) return
-    if (dirty) setDiscard(true)
-    else modal.dismiss()
+    if (dirty) {
+      returnToEditor.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+      setDiscard(true)
+    } else modal.dismiss()
   }
   return (
     <Sheet
@@ -79,7 +82,7 @@ export function EditorSheet({
       }}
     >
       <SheetContent
-        showCloseButton={false}
+        closeButtonDisabled={busy}
         onCloseAutoFocus={modal.onCloseAutoFocus}
       >
         <SheetHeader>
@@ -104,7 +107,11 @@ export function EditorSheet({
           </SheetFooter>
         </form>
         <AlertDialog open={discard} onOpenChange={setDiscard}>
-          <AlertDialogContent>
+          <AlertDialogContent onCloseAutoFocus={event => {
+            if (!modal.open || !returnToEditor.current?.isConnected) return
+            event.preventDefault()
+            returnToEditor.current.focus({ preventScroll: true })
+          }}>
             <AlertDialogHeader>
               <AlertDialogTitle>Discard changes?</AlertDialogTitle>
               <AlertDialogDescription>Your edits have not been saved.</AlertDialogDescription>

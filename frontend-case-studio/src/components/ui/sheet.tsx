@@ -4,6 +4,7 @@ import * as React from "react"
 import { cn } from "@/lib/utils"
 import { XIcon } from "lucide-react"
 import { Dialog as SheetPrimitive } from "radix-ui"
+import { Button } from "@/components/ui/button"
 
 function Sheet({ ...props }: React.ComponentProps<typeof SheetPrimitive.Root>) {
   return <SheetPrimitive.Root data-slot="sheet" {...props} />
@@ -48,10 +49,12 @@ function SheetContent({
   children,
   side = "right",
   showCloseButton = true,
+  closeButtonDisabled = false,
   ...props
 }: React.ComponentProps<typeof SheetPrimitive.Content> & {
   side?: "top" | "right" | "bottom" | "left"
   showCloseButton?: boolean
+  closeButtonDisabled?: boolean
 }) {
   return (
     <SheetPortal>
@@ -75,10 +78,12 @@ function SheetContent({
       >
         {children}
         {showCloseButton && (
-          <SheetPrimitive.Close className="absolute top-4 right-4 rounded-xs opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none data-[state=open]:bg-secondary">
-            <XIcon className="size-4" />
-            <span className="sr-only">Close</span>
-          </SheetPrimitive.Close>
+          <SheetClose asChild>
+            <Button type="button" variant="ghost" size="icon-lg" className="absolute top-4 right-4 text-muted-foreground"
+              aria-label="Close" disabled={closeButtonDisabled}>
+              <XIcon aria-hidden="true" className="size-5" />
+            </Button>
+          </SheetClose>
         )}
       </SheetPrimitive.Content>
     </SheetPortal>
@@ -89,7 +94,7 @@ function SheetHeader({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="sheet-header"
-      className={cn("shrink-0 border-b px-7 py-5 pr-14", className)}
+      className={cn("shrink-0 border-b px-7 py-5 pr-16", className)}
       {...props}
     />
   )
