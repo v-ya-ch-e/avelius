@@ -11,6 +11,7 @@
 .accountToggle { width: 100%; justify-content: flex-start; padding-inline: 8px; white-space: nowrap; text-align: left; }
 .themeToggle { margin-inline-start: 8px; margin-block-end: 4px; }
 .header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: 64px; padding: 10px var(--workspace-gutter); background: var(--background); }
+.breadcrumbs { flex: 1 1 20rem; min-width: 0; }
 .toolbar, .stepActions, .metadata, .structure { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
 .toolbar { margin-inline-start: auto; }
 .toolbar > button, .toolbar > a, .publicationStatus { min-height: 42px; }

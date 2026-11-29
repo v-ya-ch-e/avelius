@@ -1,17 +1,19 @@
 "use client"
 
-import { useCallback, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { useSearchParams, useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { StepEditor } from "@/features/steps"
 import { BuilderToolbar, CourseBuilder, builderHref } from "@/features/workspace"
+import { CourseBreadcrumb, type CourseCrumb } from "@/features/workspace/course-breadcrumb"
 import { PublishDialog } from "@/features/publication"
 import { StudioWorkspace } from "../studio-workspace"
 import { useStudioRead, StudioError } from "@/lib/api"
 import type { Assets, Character, DraftView, FieldIssue, PathDraft } from "@/lib/contracts"
 import { useStudio, type StepEdits } from "../studio-session"
+import { resolveCourseSelection } from "../course-location"
 import { Feedback } from "../workspace-entry"
-import { WorkspaceLoadingPage } from "../workspace-loading"
+import { WorkspaceLoading } from "../workspace-loading"
 
 export function BuilderRoute() {
   const pathId = useSearchParams().get("path")
@@ -19,10 +21,16 @@ export function BuilderRoute() {
   const read = useStudioRead(pathId ? JSON.stringify([workspace.educator_id, pathId]) : null, (s) =>
     Promise.all([api.draft(pathId!, s), api.characters(s), api.assets(s)]),
   )
-  if (!pathId || read.state === "error") return <StudioWorkspace location="builder">
+  const pendingCourse = workspace.paths.find(path => path.path_id === pathId)
+  const breadcrumbs = <CourseBreadcrumb items={[
+    { label: "Courses", href: "/paths/" }, { label: pendingCourse?.title ?? "Course" },
+  ]} />
+  if (!pathId || read.state === "error") return <StudioWorkspace location="builder" breadcrumbs={breadcrumbs}>
     <Feedback message={read.error?.message ?? "Choose a course."} retry={read.error ? read.reload : undefined} back />
   </StudioWorkspace>
-  if (read.state !== "ready") return <WorkspaceLoadingPage message="Loading course…" layout="builder" />
+  if (read.state !== "ready") return <StudioWorkspace location="builder" breadcrumbs={breadcrumbs} loading>
+    <WorkspaceLoading message="Loading course…" layout="builder" />
+  </StudioWorkspace>
 
   const [initial, characters, assets] = read.data
   return <BuilderScreen key={initial.path_id} initial={initial} characters={characters} assets={assets} />
@@ -47,7 +55,7 @@ function BuilderScreen({
   characters: Character[]
   assets: Assets
 }) {
-  const { api, pending, remember } = useStudio()
+  const { api, pending, remember, rememberCourse } = useStudio()
   const router = useRouter(),
     params = useSearchParams()
   const [saved, setSaved] = useState(initial)
@@ -73,7 +81,19 @@ function BuilderScreen({
           ? "published"
           : "draft"
         : null
-  const selected = saved.draft.steps.find((s) => s.id === params.get("step")) ?? saved.draft.steps[0]
+  const { lesson, step } = resolveCourseSelection(saved.draft, params.get("lesson"), params.get("step"))
+  const selected = step ?? (lesson ? undefined : saved.draft.steps[0])
+  const lessonId = lesson?.id ?? null
+  const stepId = step?.id ?? null
+  useEffect(() => {
+    rememberCourse({ pathId: saved.path_id, lessonId, stepId })
+  }, [rememberCourse, saved.path_id, lessonId, stepId])
+  const breadcrumbs: CourseCrumb[] = [
+    { label: "Courses", href: "/paths/" },
+    { label: saved.draft.title, href: lesson ? builderHref(saved.path_id) : undefined },
+  ]
+  if (lesson) breadcrumbs.push({ label: lesson.title, href: step ? builderHref(saved.path_id, null, lesson.id) : undefined })
+  if (step) breadcrumbs.push({ label: step.title })
   const editing = overlay?.kind === "step" ? overlay.stepId : null
   const record = useCallback(
     (draft: StepEdits | null) =>
@@ -165,6 +185,7 @@ function BuilderScreen({
   return (
     <StudioWorkspace
       location="builder"
+      breadcrumbs={<CourseBreadcrumb items={breadcrumbs} />}
       toolbar={
         <BuilderToolbar
           status={status}
@@ -194,6 +215,7 @@ function BuilderScreen({
       <CourseBuilder
         saved={saved}
         characters={roster}
+        selectedLessonId={lessonId}
         selectedStepId={selected?.id ?? null}
         onSelect={select}
         onEdit={(s) => edit(s.id)}

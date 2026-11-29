@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { lessonDescriptionLimit, orderStepsByLesson, type Character, type DraftView, type Lesson, type PathDraft, type Step } from "@/lib/contracts"
-import { Chip, WorkspaceIcon } from "./shared"
+import { builderHref, Chip, WorkspaceIcon, WorkspaceLink } from "./shared"
 import { originalPosition, reorderDraft, samePosition, type SortItem, type SortPosition } from "./reorder"
 import { useCourseSort } from "./use-course-sort"
 import styles from "./workspace.module.css"
@@ -20,6 +20,7 @@ import lessonStyles from "./lessons.module.css"
 type Props = {
   saved: DraftView
   characters: Character[]
+  selectedLessonId: string | null
   selectedStepId: string | null
   onSelect: (id: string) => void
   onAdd: (lessonId: string) => void
@@ -37,7 +38,7 @@ function assignment(step: Step, characters: Character[]) {
   }
 }
 
-export function CourseBuilder({ saved, characters, selectedStepId, onSelect, onAdd, onEdit, onSave, busy }: Props) {
+export function CourseBuilder({ saved, characters, selectedLessonId, selectedStepId, onSelect, onAdd, onEdit, onSave, busy }: Props) {
   const [pendingMove, setPendingMove] = useState<PathDraft | null>(null)
   const [lessonEditor, setLessonEditor] = useState<(Omit<Lesson, "id"> & { id: string | null }) | null>(null)
   const [lessonOpen, setLessonOpen] = useState(false)
@@ -45,9 +46,8 @@ export function CourseBuilder({ saved, characters, selectedStepId, onSelect, onA
   const inFlight = useRef(false)
   const listRef = useRef<HTMLDivElement>(null)
   const { steps, lessons } = pendingMove ?? saved.draft
-  const index = Math.max(0, steps.findIndex(s => s.id === selectedStepId))
-  const selected = steps[index]
-  const activeLesson = lessons.find(lesson => lesson.id === selected?.lesson_id)
+  const selected = steps.find(step => step.id === selectedStepId)
+  const activeLesson = lessons.find(lesson => lesson.id === (selected?.lesson_id ?? selectedLessonId))
   const activeAssignment = selected && assignment(selected, characters)
   const descriptionLength = [...(lessonEditor?.description?.trim() ?? "")].length
   const descriptionTooLong = descriptionLength > lessonDescriptionLimit
@@ -141,6 +141,7 @@ export function CourseBuilder({ saved, characters, selectedStepId, onSelect, onA
             const nextStep = isDestination ? practice[position.index] ?? members.find(step => step.mode === "exam") : undefined
             return <section key={lesson.id} className={lessonStyles.lesson} aria-labelledby={`lesson-${lesson.id}`}
               data-sort-lesson={lesson.id} data-drop-before={nextLesson?.id === lesson.id || undefined}
+              data-selected-lesson={selectedLessonId === lesson.id && !selected || undefined}
               data-drag-source={active?.item.kind === "lesson" && active.item.id === lesson.id || undefined}>
               <div className={lessonStyles.header} data-sort-anchor>
                 <div className={lessonStyles.lessonTitle}>
@@ -149,7 +150,13 @@ export function CourseBuilder({ saved, characters, selectedStepId, onSelect, onA
                     <GripVertical aria-hidden="true" />
                   </Button>}
                   <div className="min-w-0">
-                    <h3 id={`lesson-${lesson.id}`}>{lessonIndex + 1}. {lesson.title}</h3>
+                    <h3 id={`lesson-${lesson.id}`}>
+                      <WorkspaceLink href={builderHref(saved.path_id, null, lesson.id)} allowNavigation={() => !locked}
+                        aria-current={selectedLessonId === lesson.id && !selected ? "location" : undefined}
+                        className="rounded-sm underline-offset-4 hover:underline">
+                        {lessonIndex + 1}. {lesson.title}
+                      </WorkspaceLink>
+                    </h3>
                     <p>{members.length} {members.length === 1 ? "step" : "steps"}</p>
                   </div>
                 </div>
@@ -207,7 +214,7 @@ export function CourseBuilder({ saved, characters, selectedStepId, onSelect, onA
       </Card>
       <Card className={styles.builderPanel}>
         <CardHeader className={styles.stepHeader}>
-          <h2>Step details</h2>
+          <h2>{activeLesson && !selected ? "Lesson details" : "Step details"}</h2>
         </CardHeader>
         <CardContent className={styles.inspector}>
           {selected && activeAssignment ? <>
@@ -231,7 +238,13 @@ export function CourseBuilder({ saved, characters, selectedStepId, onSelect, onA
               <Button size="sm" onClick={() => onEdit(selected)} disabled={locked}><WorkspaceIcon name="edit" />{selected.mode === "practice" ? "Edit step" : "Edit exam"}</Button>
             </div>
             <p className={styles.examNote}>The published course ends with the final exam.</p>
-          </> : <p>Select or add a step to inspect its assignment.</p>}
+          </> : activeLesson ? (
+            <div key={activeLesson.id} className={styles.stepOverview} data-studio-enter>
+              <h3>{activeLesson.title}</h3>
+              {activeLesson.description && <p className="whitespace-pre-wrap wrap-anywhere text-muted-foreground">{activeLesson.description}</p>}
+              <p className={styles.examNote}>Select a step in this lesson to inspect its assignment.</p>
+            </div>
+          ) : <p>Select or add a step to inspect its assignment.</p>}
         </CardContent>
       </Card>
     </div>

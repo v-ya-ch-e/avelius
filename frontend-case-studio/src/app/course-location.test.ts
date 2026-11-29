@@ -1,0 +1,31 @@
+import { afterEach, describe, expect, it, vi } from "vitest"
+import { incomplete, saved, workspace } from "../../tests/fixtures/studio"
+import { readCourseLocation, resolveCourseSelection, writeCourseLocation } from "./course-location"
+
+afterEach(() => vi.unstubAllGlobals())
+
+describe("course navigation", () => {
+  it("resolves a selected step under its current lesson and falls back after deletion", () => {
+    const [first, second] = saved.draft.lessons
+    const step = saved.draft.steps.find(step => step.lesson_id === second.id)!
+    expect(resolveCourseSelection(saved.draft, first.id, step.id)).toEqual({ lesson: second, step })
+    expect(resolveCourseSelection(saved.draft, first.id, incomplete.path_id)).toEqual({ lesson: first, step: undefined })
+    expect(resolveCourseSelection(saved.draft, incomplete.path_id, null)).toEqual({ lesson: undefined, step: undefined })
+  })
+
+  it("restores only an authorized course for the signed-in educator and clears it on logout", () => {
+    const storage = new Map<string, string>()
+    vi.stubGlobal("sessionStorage", {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => storage.set(key, value),
+      removeItem: (key: string) => storage.delete(key),
+    })
+    const location = { pathId: incomplete.path_id, lessonId: null, stepId: null }
+    writeCourseLocation(workspace.educator_id, location)
+    expect(readCourseLocation(workspace)).toEqual(location)
+    expect(readCourseLocation({ ...workspace, educator_id: "different-educator" })).toBeNull()
+    expect(readCourseLocation({ ...workspace, paths: workspace.paths.slice(0, 1) })).toBeNull()
+    writeCourseLocation(workspace.educator_id, null)
+    expect(readCourseLocation(workspace)).toBeNull()
+  })
+})

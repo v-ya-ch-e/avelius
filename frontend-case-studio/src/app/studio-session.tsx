@@ -8,9 +8,11 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { WorkspaceShell } from "@/features/workspace/shell"
+import { builderHref } from "@/features/workspace/shared"
 import { openStudio, StudioError, type StudioApi } from "@/lib/api"
 import type { Character, DraftView, PathDraft, Workspace } from "@/lib/contracts"
 import { StudioStartup } from "./workspace-loading"
+import { courseLocationFor, readCourseLocation, writeCourseLocation, type CourseLocation } from "./course-location"
 
 export type StepEdits = { opened: DraftView; pending: PathDraft; stepId: string }
 type Pending =
@@ -20,6 +22,8 @@ type Identity = { api: StudioApi; workspace: Workspace }
 type Session = Identity & {
   signOut: () => void
   recordPath: (saved: DraftView) => void
+  lastCourse: CourseLocation | null
+  rememberCourse: (location: CourseLocation) => void
   pending: Pending | null
   remember: (pending: Pending | null) => void
 }
@@ -44,6 +48,7 @@ export function StudioSession({ children }: { children: ReactNode }) {
   const pathname = usePathname()
   const [accessGeneration, setAccessGeneration] = useState(0)
   const [session, setSession] = useState<Identity | null>(null)
+  const [courseLocation, setCourseLocation] = useState<CourseLocation | null>(null)
   const [restoring, setRestoring] = useState(true)
   const [pending, remember] = useState<Pending | null>(null)
   const [error, setError] = useState("")
@@ -53,6 +58,15 @@ export function StudioSession({ children }: { children: ReactNode }) {
   const owner = useRef("")
   const generation = useRef(0)
   const live = useRef<StudioApi | null>(null)
+  const lastCourse = session ? courseLocationFor(courseLocation, session.workspace) : null
+  const educatorId = session?.workspace.educator_id
+  const rememberCourse = useCallback((location: CourseLocation) => {
+    setCourseLocation(current => current?.pathId === location.pathId && current.lessonId === location.lessonId
+      && current.stepId === location.stepId ? current : location)
+  }, [])
+  useEffect(() => {
+    if (educatorId) writeCourseLocation(educatorId, lastCourse)
+  }, [educatorId, lastCourse])
   useEffect(
     () => () => {
       generation.current++
@@ -85,6 +99,8 @@ export function StudioSession({ children }: { children: ReactNode }) {
   const signOut = useCallback(() => {
     generation.current++
     storedCredential(null)
+    writeCourseLocation(owner.current, null)
+    setCourseLocation(null)
     live.current?.close()
     live.current = null
     owner.current = ""
@@ -103,7 +119,8 @@ export function StudioSession({ children }: { children: ReactNode }) {
         onObjectLost: ({ kind, id }) => {
           if (request !== generation.current) return
           remember(null)
-          if (kind === "path")
+          if (kind === "path") {
+            setCourseLocation(location => location?.pathId === id ? null : location)
             setSession(
               (active) =>
                 active && {
@@ -116,11 +133,14 @@ export function StudioSession({ children }: { children: ReactNode }) {
                   },
                 },
             )
+          }
           setAccessGeneration((n) => n + 1)
         },
         onAccessLost: (status) => {
           if (request !== generation.current) return
           storedCredential(null)
+          writeCourseLocation(owner.current, null)
+          setCourseLocation(null)
           setSession(null)
           setCredential("")
           setError(new StudioError(status).message)
@@ -138,6 +158,7 @@ export function StudioSession({ children }: { children: ReactNode }) {
       owner.current = next.workspace.educator_id
       live.current = next.api
       storedCredential(token.trim())
+      setCourseLocation(readCourseLocation(next.workspace))
       setSession(next)
       setCredential("")
     } catch (e) {
@@ -195,8 +216,9 @@ export function StudioSession({ children }: { children: ReactNode }) {
         </div>
       )}
       {session ? (
-        <Context.Provider key={accessGeneration} value={{ ...session, signOut, pending, remember, recordPath }}>
-          <WorkspaceShell pathname={pathname} displayName={session.workspace.display_name} onSignOut={signOut}>
+        <Context.Provider key={accessGeneration} value={{ ...session, signOut, pending, remember, recordPath, lastCourse, rememberCourse }}>
+          <WorkspaceShell pathname={pathname} displayName={session.workspace.display_name} onSignOut={signOut}
+            resumeCourseHref={lastCourse ? builderHref(lastCourse.pathId, lastCourse.stepId, lastCourse.lessonId) : "/paths/"}>
             {children}
           </WorkspaceShell>
         </Context.Provider>

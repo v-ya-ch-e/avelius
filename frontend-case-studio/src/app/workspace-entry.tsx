@@ -13,11 +13,13 @@ import { useStudio } from "./studio-session"
 import { WorkspaceLoading, WorkspaceLoadingPage } from "./workspace-loading"
 
 export function WorkspaceEntry() {
-  const { workspace: { current_path_id: currentPathId } } = useStudio()
+  const { workspace: { current_path_id: currentPathId }, lastCourse } = useStudio()
+  const href = lastCourse ? builderHref(lastCourse.pathId, lastCourse.stepId, lastCourse.lessonId)
+    : currentPathId ? builderHref(currentPathId) : "/paths/"
   const router = useRouter()
   useEffect(() => {
-    router.replace(currentPathId ? builderHref(currentPathId) : "/paths/")
-  }, [router, currentPathId])
+    router.replace(href)
+  }, [router, href])
   return <WorkspaceLoadingPage message="Opening workspace…" />
 }
 export function Feedback({

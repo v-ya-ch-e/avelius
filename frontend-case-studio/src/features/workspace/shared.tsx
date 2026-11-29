@@ -5,8 +5,9 @@ import type { ComponentProps, ReactNode } from "react"
 import { Badge } from "@/components/ui/badge"
 import styles from "./workspace.module.css"
 
-export function builderHref(pathId: string, stepId?: string | null) {
+export function builderHref(pathId: string, stepId?: string | null, lessonId?: string | null) {
   const params = new URLSearchParams({ path: pathId })
+  if (lessonId) params.set("lesson", lessonId)
   if (stepId) params.set("step", stepId)
   return `/builder/?${params}`
 }

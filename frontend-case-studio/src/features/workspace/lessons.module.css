@@ -11,6 +11,7 @@
 
 .list, .lesson, .stepList, .step { position: relative; }
 .lesson, .step { transition: opacity 160ms var(--studio-ease); }
+.lesson[data-selected-lesson] { border-color: var(--ring); }
 .lesson[data-drag-source], .step[data-drag-source] { opacity: .56; }
 .list[data-drop-end]::after, .stepList[data-drop-end]::after,
 .lesson[data-drop-before]::before, .step[data-drop-before]::before {

@@ -1,11 +1,9 @@
 "use client"
 
-import Link from "next/link"
-import { ArrowLeft } from "lucide-react"
-import { Button } from "@/components/ui/button"
 import { useRouter, useSearchParams } from "next/navigation"
 import { Evidence } from "@/features/evidence"
 import { builderHref } from "@/features/workspace"
+import { CourseBreadcrumb } from "@/features/workspace/course-breadcrumb"
 import { StudioWorkspace } from "../studio-workspace"
 import { useStudio } from "../studio-session"
 import { Feedback } from "../workspace-entry"
@@ -19,9 +17,11 @@ export function AttemptsRoute() {
   return (
     <StudioWorkspace
       location="attempts"
-      toolbar={authorized && path && <Button asChild variant="outline">
-        <Link href={builderHref(path, step)}><ArrowLeft aria-hidden="true" />Back to course</Link>
-      </Button>}
+      breadcrumbs={<CourseBreadcrumb items={[
+        { label: "Courses", href: "/paths/" },
+        ...(authorized ? [{ label: authorized.title, href: builderHref(authorized.path_id, step) }] : []),
+        { label: "Attempt evidence" },
+      ]} />}
     >
       {path && step && authorized ? (
         <Evidence

@@ -12,14 +12,16 @@ import styles from "./workspace.module.css"
 
 type Props = {
   pathname: string | null
+  resumeCourseHref: string
   displayName: string
   onSignOut: () => void
   allowNavigation?: NavigationGuard
   children: ReactNode
 }
 
-export function WorkspaceShell({ pathname, displayName, onSignOut, allowNavigation, children }: Props) {
+export function WorkspaceShell({ pathname, resumeCourseHref, displayName, onSignOut, allowNavigation, children }: Props) {
   const primary = pathname?.replace(/\/$/, "") === "/characters" ? "Characters" : "Courses"
+  const coursesHref = primary === "Characters" ? resumeCourseHref : "/paths/"
 
   return (
     <div className={styles.shell}>
@@ -29,7 +31,7 @@ export function WorkspaceShell({ pathname, displayName, onSignOut, allowNavigati
         <SidebarNav>
           {(["Courses", "Characters"] as const).map((name, index) =>
             <Button key={name} asChild variant="ghost" className={styles.navItem}>
-              <WorkspaceLink href={index ? "/characters/" : "/paths/"} allowNavigation={allowNavigation}
+              <WorkspaceLink href={index ? "/characters/" : coursesHref} allowNavigation={allowNavigation}
                 aria-current={primary === name ? "location" : undefined}>
                 <WorkspaceIcon name={index ? "nav-person" : "nav-path"} /><span>{name}</span>
               </WorkspaceLink>
@@ -67,13 +69,17 @@ export function WorkspaceShell({ pathname, displayName, onSignOut, allowNavigati
   )
 }
 
-export function WorkspacePage({ toolbar, loading, children }: {
+export function WorkspacePage({ breadcrumbs, toolbar, loading, children }: {
+  breadcrumbs?: ReactNode
   toolbar?: ReactNode
   loading?: boolean
   children: ReactNode
 }) {
   return <>
-    {toolbar ? <header className={styles.header}><div className={styles.toolbar}>{toolbar}</div></header>
+    {breadcrumbs || toolbar ? <header className={styles.header}>
+      {breadcrumbs && <div className={styles.breadcrumbs}>{breadcrumbs}</div>}
+      {toolbar && <div className={styles.toolbar}>{toolbar}</div>}
+    </header>
       : <div className={styles.header} aria-hidden="true" />}
     <main className={styles.content} id="studio-content" tabIndex={-1} data-studio-enter={!loading || undefined}>
       {children}
