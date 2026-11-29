@@ -118,6 +118,20 @@ struct AttemptDetail: Decodable {
   let attempt: Attempt
   let review: Assessment?
   let passed: Bool?
+  let recap: AttemptRecap?
+
+  func pendingRecap(for attemptID: String) -> String? {
+    guard attempt.id == attemptID, attempt.phase == "ended",
+      ["preparing", "failed"].contains(attempt.reviewStatus),
+      let recap, recap.transcriptRevision == attempt.transcriptRevision
+    else { return nil }
+    let summary = recap.summary.trimmingCharacters(in: .whitespacesAndNewlines)
+    return summary.isEmpty ? nil : summary
+  }
+}
+struct AttemptRecap: Decodable {
+  let transcriptRevision: Int
+  let summary: String
 }
 struct PracticeProgress: Decodable {
   let revision: Int

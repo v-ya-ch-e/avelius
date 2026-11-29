@@ -228,6 +228,7 @@ private final class AccountProtocol: URLProtocol {
     verifyCallInterruption()
     verifyCaptionOrdering()
     verifyTranscriptGrouping()
+    try verifyPendingCallRecap()
     try await verifyLegacyAccess()
     try await verifyReconnect()
     try await verifyAccountAccess()
@@ -280,6 +281,31 @@ private final class AccountProtocol: URLProtocol {
     precondition(second?.emphasis(for: Evidence(turnId: "first", quote: "ask about this")) == nil)
     precondition(second?.emphasis(for: Evidence(turnId: "second", quote: "this [click")) == nil)
     precondition(TranscriptGroup.make(from: turns, retaining: "noise").contains { $0.contains("noise") })
+  }
+
+  private static func verifyPendingCallRecap() throws {
+    func detail(status: String, phase: String = "ended", recap: String = "") throws -> AttemptDetail {
+      let wire = """
+        {"attempt":{"id":"current","patient_name":"Sample Patient","phase":"\(phase)",
+         "transcript_status":"partial","review_status":"\(status)","duration_ms":18000,"transcript_revision":7}
+         \(recap)}
+        """
+      return try API.decoder.decode(AttemptDetail.self, from: Data(wire.utf8))
+    }
+
+    let summary = "You asked about the patient’s routine."
+    let current = #", "recap":{"transcript_revision":7,"summary":"\#(summary)"}"#
+    let stale = #", "recap":{"transcript_revision":6,"summary":"Old evidence."}"#
+    let preparing = try detail(status: "preparing", recap: current)
+    let failed = try detail(status: "failed", recap: current)
+    precondition(preparing.pendingRecap(for: "current") == summary)
+    precondition(failed.pendingRecap(for: "current") == summary)
+    precondition(failed.pendingRecap(for: "other") == nil)
+    for unavailable in [try detail(status: "preparing"), try detail(status: "preparing", recap: stale),
+      try detail(status: "available", recap: current), try detail(status: "unavailable", recap: current),
+      try detail(status: "preparing", phase: "active", recap: current)] {
+      precondition(unavailable.pendingRecap(for: "current") == nil)
+    }
   }
 
   private static func verifyRegistrationPasswordRequirements() {

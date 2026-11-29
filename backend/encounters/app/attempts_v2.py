@@ -173,10 +173,18 @@ def assessment_detail(session, attempt):
     from .recap import conversation_recap, practice_focus
 
     review, passed, recap_verified = _evaluated_review(session, attempt)
-    if review is not None:
-        snapshot = session.get(TranscriptSnapshot, (attempt.id, review.transcript_revision))
+    recap = None
+    ongoing_review = (attempt.phase == "ended" and attempt.review_status in {"preparing", "failed"}
+                      and attempt.transcript_revision > 0 and not incomplete_exam(attempt))
+    if review is not None or ongoing_review:
+        snapshot = session.get(TranscriptSnapshot, (attempt.id, attempt.transcript_revision))
         saved = snapshot.turns if snapshot else []
         turns = {turn["id"]: turn for turn in assessable_turns(saved)}
+        complete = attempt.transcript_status == "complete" and len(turns) == len(saved)
+        if review is None and turns:
+            summary, _ = conversation_recap(turns, set(), complete=complete)
+            recap = v2.ReviewRecap(transcript_revision=attempt.transcript_revision, summary=summary)
+    if review is not None:
         # Only recap text with worker provenance and present evidence may survive a read.
         valid_sources = []
         if recap_verified:
@@ -187,14 +195,13 @@ def assessment_detail(session, attempt):
         if (len(valid_sources) != len(review.summary_evidence)
                 or set(valid_sources) != {"student", "patient"}):
             cited = {str(source.turn_id) for outcome in review.objectives for source in outcome.evidence}
-            complete = attempt.transcript_status == "complete" and len(turns) == len(saved)
             review.summary, evidence = conversation_recap(turns, cited, complete=complete)
             review.summary_evidence = [Evidence.model_validate(source) for source in evidence]
         if review.next_step is None:
             review.next_step = practice_focus(review.summary_evidence, attempt.pin["assessment"]["objectives"],
                                               [outcome.model_dump() for outcome in review.objectives],
                                               attempt.pin["brief"]["mode"])
-    return v2.Detail(attempt=project(attempt), review=review, passed=passed)
+    return v2.Detail(attempt=project(attempt), review=review, passed=passed, recap=recap)
 
 
 @router.get("/v2/attempts/{attempt_id}")

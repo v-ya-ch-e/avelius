@@ -126,6 +126,85 @@ def test_expired_worker_and_refusal_retry(attempt):
         assert session.get(PathReview, (attempt, 1)).content["score_percent"] == 100
 
 
+def test_final_result_survives_lease_expiry_until_reclaimed(attempt):
+    change(attempt, ended=True)
+    now = utcnow()
+    lease = queue.claim(now, "review")
+    sample = queue.prepare(lease, lambda: now)
+    late = lambda: now + queue.LEASE_TIME + timedelta(seconds=1)
+    assert queue.finish(lease, late, content=queue.evaluate(sample))
+    assert queue.claim(late(), "review") is None
+    with transaction() as session:
+        row = session.get(PathAttempt, attempt)
+        assert queue.current_review(session, row).score_percent == 100
+
+
+@pytest.mark.parametrize("reason", ["review_timeout", "invalid_review", "review_provider_unavailable"])
+def test_final_review_failure_retry_policy(attempt, reason):
+    change(attempt, ended=True)
+    now = utcnow()
+
+    def fail(_):
+        raise queue.AssessmentError(reason)
+
+    assert queue.run_once(lambda: now, reviewer=fail, kind="review")
+    later = lambda: now + timedelta(seconds=2)
+    if reason == "review_provider_unavailable":
+        assert queue.run_once(later, reviewer=fail, kind="review")
+    assert not queue.run_once(later, reviewer=fail, kind="review")
+    with transaction() as session:
+        row = session.get(PathAttempt, attempt)
+        assert (row.review_status, row.review_reason) == ("failed", reason)
+
+
+def test_pending_recap_uses_current_verified_dialogue_and_survives_failure(attempt):
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+    from test_path_attempts import path_token
+
+    def turn(speaker, text, delivery, start_ms):
+        return {"id": str(uuid4()), "speaker": speaker, "text": text, "delivery": delivery,
+                "start_ms": start_ms, "finality": "final", "verified_prefix_chars": len(text)}
+
+    question = turn("student", "Is that what you want from this conversation?", "captured", 92000)
+    answer = turn("patient", "I want to make sure I'm okay.", "played", 96000)
+    provisional = {**turn("patient", "I was going to mention another concern.", "played", 97000),
+                   "finality": "provisional"}
+    change(attempt, ended=True, turns=[question, answer, provisional])
+    with transaction() as session:
+        row = session.get(PathAttempt, attempt)
+        row.transcript_status = "partial"
+        headers = path_token(row.owner_sub, paths=[row.path_id])
+    route = f"/v2/attempts/{attempt}"
+    with TestClient(app) as api:
+        pending = api.get(route, headers=headers).raise_for_status().json()
+        assert pending["attempt"]["review_status"] == "preparing" and pending["review"] is None
+        recap = pending["recap"]
+        assert recap["transcript_revision"] == 1
+        assert "saved part" in recap["summary"]
+        assert question["text"] in recap["summary"] and answer["text"] in recap["summary"]
+        assert provisional["text"] not in recap["summary"]
+
+        now = utcnow()
+        assert queue.finish(queue.claim(now, "review"), lambda: now, error="review_timeout")
+        failed = api.get(route, headers=headers).raise_for_status().json()
+        assert failed["attempt"]["review_status"] == "failed" and failed["review"] is None
+        assert failed["recap"] == recap
+        assert api.post(route + "/review/retry", headers=headers).raise_for_status().json()["recap"] == recap
+
+        corrected = {**answer, "text": "I need help understanding why I feel tired."}
+        corrected["verified_prefix_chars"] = len(corrected["text"])
+        change(attempt, ended=True, turns=[question, corrected])
+        pending = api.get(route, headers=headers).raise_for_status().json()["recap"]
+        assert pending["transcript_revision"] == 2 and corrected["text"] in pending["summary"]
+        assert answer["text"] not in pending["summary"]
+
+        assert queue.run_once(kind="review")
+        final = api.get(route, headers=headers).raise_for_status().json()
+        assert final["review"]["transcript_revision"] == 2 and final["recap"] is None
+
+
 def test_observation_cap_preserves_final(attempt, monkeypatch):
     monkeypatch.setenv("AVELIUS_OBSERVATIONS_PER_CALL", "0")
     clock = lambda: utcnow() + timedelta(seconds=5)

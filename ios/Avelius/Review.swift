@@ -9,12 +9,14 @@ struct CurrentReview {
   var review: Assessment?
   var transcript: Transcript?
   var passed: Bool?
-  mutating func apply(_ detail: AttemptDetail) {
+  var pendingRecap: String?
+  mutating func apply(_ detail: AttemptDetail, for attemptID: String) {
     let revision = detail.attempt.transcriptRevision
     if transcript?.revision != revision { transcript = nil }
     attempt = detail.attempt
     review = detail.review?.transcriptRevision == revision ? detail.review : nil
     passed = review == nil ? nil : detail.passed
+    pendingRecap = detail.pendingRecap(for: attemptID)
   }
 }
 struct ReviewView: View {
@@ -70,12 +72,13 @@ struct ReviewView: View {
     let detail = try await api.fetch("attempts/" + encounter.id, AttemptDetail.self)
     try Task.checkCancellation()
     let rev = detail.attempt.transcriptRevision
+    guard detail.attempt.id == encounter.id, rev >= (attempt?.transcriptRevision ?? 0) else { return }
     if attempt?.transcriptRevision != rev {
       selected = nil
       transcriptEvidence = nil
     }
     let statusChanged = attempt?.transcriptStatus != detail.attempt.transcriptStatus
-    current.apply(detail)
+    current.apply(detail, for: encounter.id)
     if encounter.isReplay && detail.attempt.outcome == "ended_by_student" {
       session.recordReplay(encounter)
     }
@@ -84,14 +87,15 @@ struct ReviewView: View {
         let result = try await api.fetch(
           "attempts/" + encounter.id + "/transcript?revision=" + String(rev), Transcript.self)
         try Task.checkCancellation()
-        if result.revision == rev {
+        if result.revision == rev, attempt?.transcriptRevision == rev {
           receivedTranscript = true
           current.transcript = result
         }
       } catch {
-        if (error as? ClientError)?.status == 409 {
+        if (error as? ClientError)?.status == 409, attempt?.transcriptRevision == rev {
           current.review = nil
           current.passed = nil
+          current.pendingRecap = nil
           selected = nil
         }
         throw error
@@ -147,6 +151,9 @@ struct ReviewView: View {
             callDebrief(review)
           } else if !(encounter.isPreview && encounter.isReplay) {
             feedbackState
+            if let pendingRecap = current.pendingRecap {
+              recapContent(pendingRecap).frame(maxWidth: .infinity, alignment: .leading).panel()
+            }
           }
           reviewItems
           if attempt?.transcriptStatus == "partial" {
@@ -314,8 +321,7 @@ struct ReviewView: View {
       turns.contains { $0.id == evidence.turnId && $0.text.contains(evidence.quote) }
     })
     return VStack(alignment: .leading, spacing: 14) {
-      Text("Call recap").font(.headline).accessibilityAddTraits(.isHeader)
-      Text(recapText(for: result, turns: turns)).fixedSize(horizontal: false, vertical: true)
+      recapContent(recapText(for: result, turns: turns))
       Divider()
       Text("What to improve").font(.headline).accessibilityAddTraits(.isHeader)
       Text(advice).fixedSize(horizontal: false, vertical: true)
@@ -330,6 +336,13 @@ struct ReviewView: View {
         .tint(Theme.mint)
       }
     }.frame(maxWidth: .infinity, alignment: .leading).panel()
+  }
+
+  private func recapContent(_ summary: String) -> some View {
+    VStack(alignment: .leading, spacing: 14) {
+      Text("Call recap").font(.headline).accessibilityAddTraits(.isHeader)
+      Text(summary).fixedSize(horizontal: false, vertical: true)
+    }
   }
 
   private func recapText(for result: Assessment, turns: [SpokenTurn]) -> String {

@@ -101,7 +101,7 @@ def inspect_attempt(path_id: UUID, step_id: UUID, publication_id: UUID, attempt_
         snapshot = session.get(TranscriptSnapshot, (attempt.id, attempt.transcript_revision))
         findings = review_disclosures(session, attempt, snapshot.turns) if snapshot else []
         detail = assessment_detail(session, attempt)
-        return v2.StudioDetail(attempt=detail.attempt, review=detail.review, passed=detail.passed,
+        return v2.StudioDetail(attempt=detail.attempt, review=detail.review, passed=detail.passed, recap=detail.recap,
                                pin=pin, disclosures=findings)
 
 

@@ -19,8 +19,10 @@ from .models_v2 import PathAttempt, PathJob, PathObservation, PathReview, PathWo
 from .product_access import ProductAccess, user_auth
 
 router = APIRouter()
-MAX_TRIES = 4
+REVIEW_TRIES = 2
+REVIEW_RETRY_ERRORS = {"review_provider_unavailable", "review_rate_limit"}
 OBSERVATION_TRIES = 2
+OBSERVATION_RETRY_ERRORS = {"review_timeout", "review_rate_limit", "invalid_review", "analysis_failed"}
 OBSERVATION_DELAY = timedelta(seconds=1)
 MEDIA_SETTLE_GRACE = timedelta(seconds=16)
 
@@ -136,10 +138,11 @@ def claim(now, kind=None):
             return Lease(job.attempt_id, job.kind, job.revision, job.lease_id, job.tries)
 
 
-def _locked(session, lease, clock):
+def _locked(session, lease, clock, *, require_unexpired=True):
     attempt = session.get(PathAttempt, lease.attempt_id, with_for_update=True)
     job = session.get(PathJob, (lease.attempt_id, lease.kind, lease.revision), with_for_update=True)
-    if not attempt or not job or job.lease_id != lease.id or job.lease_until <= clock():
+    if (not attempt or not job or job.lease_id != lease.id
+            or (require_unexpired and job.lease_until <= clock())):
         return None, None
     if incomplete_exam(attempt):
         session.delete(job)
@@ -190,7 +193,7 @@ def prepare(lease, clock):
         if job is None:
             return None
         observing = job.kind == "observe"
-        if job.tries > (OBSERVATION_TRIES if observing else MAX_TRIES):
+        if job.tries > (OBSERVATION_TRIES if observing else REVIEW_TRIES):
             raise AssessmentError("review_attempts_exhausted")
         if not observing and not _has_review_input(attempt):
             attempt.review_status, attempt.review_reason = "unavailable", "no_usable_transcript"
@@ -223,14 +226,15 @@ def prepare(lease, clock):
 
 def finish(lease, clock, *, content=None, error=None, observed_revision=None):
     with transaction() as session:
-        attempt, job = _locked(session, lease, clock)
+        observing = lease.kind == "observe"
+        # A final result can commit until another claim replaces its lease ID.
+        attempt, job = _locked(session, lease, clock, require_unexpired=observing)
         if job is None:
             return False
-        observing = job.kind == "observe"
-        if error and job.tries < (OBSERVATION_TRIES if observing else MAX_TRIES) and error in {"review_timeout", "review_rate_limit",
-                                                         "invalid_review", "analysis_failed"}:
+        retry_errors = OBSERVATION_RETRY_ERRORS if observing else REVIEW_RETRY_ERRORS
+        if error in retry_errors and job.tries < (OBSERVATION_TRIES if observing else REVIEW_TRIES):
             job.lease_id = job.lease_until = None
-            job.run_after = clock() + timedelta(seconds=2 ** job.tries)
+            job.run_after = clock() + timedelta(seconds=2 ** job.tries if observing else 1)
             return True
         session.delete(job)
         if observing:

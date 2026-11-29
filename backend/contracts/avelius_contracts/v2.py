@@ -293,10 +293,16 @@ class Review(v1.Review):
     assessable_count: Offset
 
 
+class ReviewRecap(Wire):
+    transcript_revision: Offset
+    summary: Line
+
+
 class Detail(Wire):
     attempt: Attempt
     review: Review | None
     passed: bool | None = None
+    recap: ReviewRecap | None = None
 
 
 class Transcript(Wire):

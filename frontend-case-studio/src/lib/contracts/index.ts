@@ -90,6 +90,7 @@ export const reviewSchema = z.object({
 });
 export const attemptDetailSchema = z.object({
   attempt: attemptSchema, review: reviewSchema.nullable(), passed: z.boolean().nullish(),
+  recap: z.object({transcript_revision: count, summary: line}).nullish(),
 });
 export const detailSchema = attemptDetailSchema.extend({
   pin: z.object({path_id: id, step_id: id, publication_id: id, draft_revision:revision,
