@@ -29,7 +29,7 @@ def _exchange(method, path, schema, payload=None):
             raise SafeError(409, "version_changed", "Refresh the published course.")
         res.raise_for_status()
         return schema.model_validate(res.json())
-    except (httpx.HTTPError, ValidationError, ValueError, AttributeError):
+    except (httpx.HTTPError, ValidationError, ValueError, AttributeError, OSError):
         raise SafeError(503, "cases_unavailable", "Case information is temporarily unavailable.") from None
 
 
@@ -52,7 +52,7 @@ def resolve_authorization(body: AuthorizationRequest, headers):
                 or (body.kind == "learner" and result.role != "learner")):
             raise ValueError("Invalid authorization result")
         return result, res.headers.get("Set-Cookie")
-    except (httpx.HTTPError, ValidationError, ValueError, AttributeError):
+    except (httpx.HTTPError, ValidationError, ValueError, AttributeError, OSError):
         raise SafeError(503, "authorization_unavailable", "Authorization is temporarily unavailable.",
                         retry_after=3) from None
 

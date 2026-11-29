@@ -89,5 +89,14 @@ def test_account_access_checks_current_scope_and_owner_at_every_entry(path_call,
     monkeypatch.setattr(cases_client, "_request", lambda *_: result(200, {}))
     failed_closed = client.get(url, headers=learner_headers)
     assert failed_closed.status_code == 503 and failed_closed.headers["retry-after"] == "3"
+
+    def missing_trust_store(*args):
+        raise FileNotFoundError("fictional-trust-store")
+
+    monkeypatch.setattr(cases_client, "_request", missing_trust_store)
+    unusable_tls = client.get(url, headers=learner_headers)
+    assert unusable_tls.status_code == 503 and unusable_tls.headers["retry-after"] == "3"
+    assert unusable_tls.json()["error"]["code"] == "authorization_unavailable"
+    assert "fictional-trust-store" not in unusable_tls.text
     monkeypatch.setattr(cases_client, "_request", lambda *_: result(401, error("unauthorized")))
     assert client.get(url, headers=learner_headers).status_code == 401

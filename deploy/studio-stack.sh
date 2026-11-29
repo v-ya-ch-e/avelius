@@ -30,15 +30,23 @@ if (( ${#build[@]} )); then "${compose[@]}" build "${build[@]}"; fi
 
 # Install only the disposable *public* CA in the fixture clients. The issuing
 # key remains in this project's Caddy data volume.
+downloaded_ca=$(mktemp "${STUDIO_CA_FILE}.XXXXXX")
+trap 'rm -f "$downloaded_ca"' EXIT
 copied=false
 for _ in {1..20}; do
-  if "${compose[@]}" cp frontend:/data/caddy/pki/authorities/local/root.crt "$STUDIO_CA_FILE" 2>/dev/null; then copied=true; break; fi
+  if "${compose[@]}" cp frontend:/data/caddy/pki/authorities/local/root.crt "$downloaded_ca" 2>/dev/null; then copied=true; break; fi
   sleep 1
 done
-[[ $copied == true && -s "$STUDIO_CA_FILE" ]]
+[[ $copied == true && -s "$downloaded_ca" ]]
+recreate=()
+# The private clients mount this file. Retain the mount when the CA is unchanged.
+if ! cmp -s "$downloaded_ca" "$STUDIO_CA_FILE"; then
+  mv -f "$downloaded_ca" "$STUDIO_CA_FILE"
+  recreate=(--force-recreate)
+fi
 for service in cases encounters; do
   "${compose[@]}" run --rm --no-deps "$service" alembic upgrade head
 done
 "${compose[@]}" run --rm --no-deps cases python -m app.seed
-"${compose[@]}" up -d --no-build --wait --wait-timeout 120 cases encounters worker
+"${compose[@]}" up -d --no-build --wait --wait-timeout 120 "${recreate[@]}" cases encounters worker
 echo "Studio fixture ready at https://$PUBLIC_HOST:$STUDIO_PORT. Public CA: $STUDIO_CA_FILE"
