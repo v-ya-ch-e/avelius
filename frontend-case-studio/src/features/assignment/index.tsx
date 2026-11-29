@@ -73,7 +73,7 @@ export function AssignmentEditor({
     </DialogTrigger>
     <DialogContent
       showCloseButton={false}
-      className={`${styles.dialog} inset-0 h-dvh max-w-none translate-x-0 translate-y-0 rounded-none border-0 sm:max-w-none`}
+      className={styles.dialog}
       onOpenAutoFocus={event => {
         event.preventDefault()
         heading.current?.focus({ preventScroll: true })

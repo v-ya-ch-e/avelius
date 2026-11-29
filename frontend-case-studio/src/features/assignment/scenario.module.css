@@ -34,16 +34,23 @@
 }
 
 .dialog {
+  --scenario-gutter: clamp(.5rem, min(2vw, 3dvh), 1.5rem);
   grid-template-rows: auto minmax(0, 1fr) auto;
   gap: 0;
+  width: calc(100% - 2 * var(--scenario-gutter));
+  max-width: none;
+  height: calc(100dvh - 2 * var(--scenario-gutter));
+  overflow: hidden;
+  border-radius: 18px;
   background: var(--background);
+  box-shadow: 0 22px 72px rgb(4 11 24 / .34);
   padding: 0;
 }
 
 .dialog[data-state=open] { animation: appear var(--studio-enter) var(--studio-ease) both; }
 .dialog[data-state=closed] { animation: disappear var(--studio-exit) ease-in both; }
-@keyframes appear { from { opacity: 0; } to { opacity: 1; } }
-@keyframes disappear { from { opacity: 1; } to { opacity: 0; } }
+@keyframes appear { from { opacity: 0; transform: scale(.97); } to { opacity: 1; transform: none; } }
+@keyframes disappear { from { opacity: 1; transform: none; } to { opacity: 0; transform: scale(.98); } }
 
 .header, .footer {
   display: flex;
@@ -203,5 +210,6 @@
   .casePicker [role=combobox] { justify-self: stretch; }
 }
 @media (prefers-reduced-motion: reduce) {
+  .dialog[data-state] { animation: none; }
   .launcher, .nav button, .item > summary svg { transition: none; }
 }
