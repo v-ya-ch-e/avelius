@@ -2,6 +2,7 @@
 
 import { Check, ChevronDown, ChevronUp } from "lucide-react"
 import { Select } from "radix-ui"
+import type { ReactNode } from "react"
 import { cn } from "@/lib/utils"
 import { Button } from "./button"
 
@@ -11,7 +12,7 @@ type Option<Value extends string> = { value: Value; label: string }
 const optionKey = (value: string) => `option:${value}`
 
 export function SelectField<Value extends string>({ id, options, value, onValueChange, placeholder = "Select an option",
-  disabled, className }: {
+  disabled, className, renderOption }: {
   id: string
   options: readonly Option<Value>[]
   value?: Value
@@ -19,8 +20,12 @@ export function SelectField<Value extends string>({ id, options, value, onValueC
   placeholder?: string
   disabled?: boolean
   className?: string
+  renderOption?: (option: Option<Value>) => ReactNode
 }) {
   const selected = options.find(option => option.value === value)
+  const renderLabel = (option: Option<Value>) => renderOption
+    ? <><span className="sr-only">{option.label}</span>{renderOption(option)}</>
+    : <span className="line-clamp-2 min-w-0 wrap-anywhere">{option.label}</span>
 
   return <Select.Root value={selected ? optionKey(selected.value) : ""} disabled={disabled || options.length === 0}
     onValueChange={key => {
@@ -30,7 +35,9 @@ export function SelectField<Value extends string>({ id, options, value, onValueC
     <Select.Trigger asChild>
       <Button id={id} type="button" variant="outline"
         className={cn("group/select w-full min-w-0 justify-between bg-secondary px-3 text-left font-normal data-placeholder:text-muted-foreground data-[state=open]:border-ring", className)}>
-        <span className="min-w-0 truncate"><Select.Value placeholder={placeholder}>{selected?.label}</Select.Value></span>
+        <span className="min-w-0 truncate"><Select.Value placeholder={placeholder}>
+          {selected && (renderOption ? renderLabel(selected) : selected.label)}
+        </Select.Value></span>
         <Select.Icon asChild>
           <ChevronDown aria-hidden="true" className="size-4 text-muted-foreground transition-transform group-data-[state=open]/select:rotate-180 motion-reduce:transition-none" />
         </Select.Icon>
@@ -44,9 +51,9 @@ export function SelectField<Value extends string>({ id, options, value, onValueC
         </Select.ScrollUpButton>
         <Select.Viewport className="p-1">
           {options.map(option => (
-            <Select.Item key={option.value} value={optionKey(option.value)}
+            <Select.Item key={option.value} value={optionKey(option.value)} textValue={option.label}
               className="relative flex min-h-10 cursor-pointer items-center rounded-md py-2 ps-3 pe-9 text-sm outline-none transition-colors data-highlighted:bg-accent data-[state=checked]:font-medium">
-              <Select.ItemText><span className="line-clamp-2 min-w-0 wrap-anywhere">{option.label}</span></Select.ItemText>
+              <Select.ItemText>{renderLabel(option)}</Select.ItemText>
               <Select.ItemIndicator className="absolute end-3 text-(--link)">
                 <Check aria-hidden="true" className="size-4" />
               </Select.ItemIndicator>

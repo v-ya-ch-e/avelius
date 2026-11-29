@@ -8,55 +8,15 @@ import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { SelectField } from "@/components/ui/select-field"
 import { Textarea } from "@/components/ui/textarea"
 import { EditorSheet } from "@/components/editor-sheet"
 import { cn } from "@/lib/utils"
 import { characterSchema, type Assets, type Character, type Difficulty } from "@/lib/contracts"
 import styles from "@/components/ui/choice.module.css"
 import { playVoiceSample } from "./voice-samples"
+import { Portrait, PortraitChoices } from "./portraits"
 
 export const titleCase = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
-const portraits = new Set(["daniel-v1", "leyla-v1", "mara-v1", "jonas-v1", "eva-v1"])
-export function Portrait({
-  name,
-  portraitKey,
-  size = 48,
-}: {
-  name: string
-  portraitKey: string
-  size?: number
-}) {
-  const [failed, setFailed] = useState<string>()
-  if (portraits.has(portraitKey) && failed !== portraitKey)
-    return (
-      <Image
-        unoptimized
-        src={`/design/${portraitKey}.png`}
-        alt={name}
-        width={size}
-        height={size}
-        className="shrink-0 rounded-full object-cover"
-        onError={() => setFailed(portraitKey)}
-      />
-    )
-  return (
-    <span
-      role="img"
-      aria-label={name}
-      style={{ width: size, height: size }}
-      className="inline-grid shrink-0 place-items-center rounded-full bg-accent text-sm font-medium"
-    >
-      {name
-        .trim()
-        .split(/\s+/u)
-        .slice(0, 2)
-        .map((n) => n[0])
-        .join("")
-        .toUpperCase() || "?"}
-    </span>
-  )
-}
 function Glyph({ name, size = 18 }: { name: string; size?: number }) {
   const difficulty = ["introductory", "intermediate", "challenging"].includes(name)
   return <Image unoptimized alt="" width={size} height={size} src={`/design/${name}.svg`} data-studio-wordmark={!difficulty || undefined} />
@@ -421,13 +381,8 @@ export function CharacterSettings({
           <summary className="cursor-pointer">Portrait and patient delivery</summary>
           <div className="mt-3 grid gap-3">
             <Label htmlFor="portrait">Portrait</Label>
-            <SelectField id="portrait" value={value.portrait_key} disabled={busy}
-              onValueChange={(key) => change("portrait_key", key)}
-              options={[
-                ...(!assets.portraits.some(p => p.key === value.portrait_key)
-                  ? [{ value: value.portrait_key, label: "Current portrait" }] : []),
-                ...assets.portraits.map(p => ({ value: p.key, label: p.label })),
-              ]} />
+            <PortraitChoices name={value.name} value={value.portrait_key} disabled={busy} catalogue={assets.portraits}
+              onChange={(key) => change("portrait_key", key)} />
             <Label htmlFor="delivery">Patient delivery</Label>
             <Textarea
               id="delivery"
