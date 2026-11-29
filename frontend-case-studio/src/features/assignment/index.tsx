@@ -23,7 +23,7 @@ const sections = {
 }
 
 export function AssignmentEditor({
-  step, cases, character, sharedCount, disabled, section, onSectionChange, onChange, loadSavedAssignment,
+  step, cases, character, sharedCount, disabled, section, onSectionChange, onChange, onDeleteCase, loadSavedAssignment,
 }: {
   step: Step
   cases: CaseSource[]
@@ -33,6 +33,7 @@ export function AssignmentEditor({
   section: ScenarioSection | null
   onSectionChange: (section: ScenarioSection | null) => void
   onChange: (step: Step, cases: CaseSource[]) => void
+  onDeleteCase: (id: string) => void
   loadSavedAssignment?: () => Promise<AssignmentReview>
 }) {
   const heading = useRef<HTMLHeadingElement>(null)
@@ -107,7 +108,7 @@ export function AssignmentEditor({
             </div>
             <fieldset className="grid min-w-0 gap-4" disabled={disabled}>
               {active === "brief" && <LearnerBriefFields step={step} current={current} cases={cases}
-                sharedCount={sharedCount} disabled={disabled} onChange={onChange} />}
+                sharedCount={sharedCount} disabled={disabled} onChange={onChange} onDeleteCase={onDeleteCase} />}
               {active === "patient" && current && <PatientRoleFields current={current} character={character} onChange={editCase} />}
               {active === "facts" && current && <FactsAndReactions current={current} disabled={disabled} onChange={editCase} />}
               {(active === "patient" || active === "facts") && !current && <div className={styles.card}>

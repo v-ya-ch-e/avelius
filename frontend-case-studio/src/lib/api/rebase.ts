@@ -65,5 +65,26 @@ export function rebaseDraft(opened: DraftView, pending: PathDraft, latest: Draft
       conflicts.push("/draft/lessons/" + restored.id);
     }
   }
+  const deletedCaseIds = new Set(opened.draft.cases
+    .filter(source => !pending.cases.some(row => row.id === source.id)).map(source => source.id));
+  if (deletedCaseIds.size) {
+    for (const step of draft.steps) {
+      if (step.case_id && deletedCaseIds.has(step.case_id) && !draft.cases.some(source => source.id === step.case_id)) {
+        const restored = latest.draft.cases.find(source => source.id === step.case_id);
+        if (restored) {
+          draft.cases.push(restored);
+          conflicts.push(`/draft/steps/${step.id}/case_id`);
+        }
+      }
+      const openedCase = opened.draft.steps.find(row => row.id === step.id)?.case_id;
+      if (step.case_id || !openedCase || !deletedCaseIds.has(openedCase)) continue;
+      for (const objective of step.objectives) {
+        if (!objective.fact_ids.length && !objective.reaction_ids.length) continue;
+        objective.fact_ids = [];
+        objective.reaction_ids = [];
+        conflicts.push(`/draft/steps/${step.id}/objectives/${objective.id}`);
+      }
+    }
+  }
   return {draft: orderStepsByLesson(draft), conflicts};
 }

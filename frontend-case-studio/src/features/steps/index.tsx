@@ -9,7 +9,7 @@ import { rebaseDraft, StudioError, type StudioApi } from "@/lib/api"
 import { orderStepsByLesson, type Assets, type Character, type DraftView, type FieldIssue, type Step } from "@/lib/contracts"
 import { StepFields } from "./fields"
 import { LessonContext } from "./lesson-context"
-import { asPractice, changedAssignments, conflictValue, locateIssue, startEdit, type PendingStepEdit } from "./model"
+import { asPractice, changedAssignments, conflictValue, deleteCase, discardEmptyCases, locateIssue, startEdit, type PendingStepEdit } from "./model"
 
 export type { PendingStepEdit } from "./model"
 
@@ -56,6 +56,13 @@ export function StepEditor({api,opened,stepId,lessonId,characters,assets,initial
     setScenarioSection(section)
     onScenarioChange?.(section ? { section, stepId: id === edit.stepId ? undefined : id } : null)
   }
+  function changeScenario(section: ScenarioSection | null) {
+    if (!section) {
+      const cleaned = discardEmptyCases(edit)
+      if (cleaned !== edit) updateDraft(cleaned)
+    }
+    showScenario(section)
+  }
   useEffect(()=>{
     if (!focusTarget) return
     const frame = requestAnimationFrame(()=>focusIssue(focusTarget))
@@ -87,27 +94,30 @@ export function StepEditor({api,opened,stepId,lessonId,characters,assets,initial
   function remember(next:PendingStepEdit) {
     setEdit(next);onPending?.(next)
   }
-  function update(row:Step, cases=pending.cases) {
+  function updateDraft(next: PendingStepEdit) {
     setMessage("");setIssues([])
+    remember(next)
+  }
+  function update(row:Step, cases=pending.cases) {
     const newExam = row.mode === "exam" && step?.mode !== "exam"
     if (newExam) row = {...row, lesson_id: pending.lessons.at(-1)!.id}
     const steps = pending.steps.map(s => newExam && s.id === otherExam?.id ? asPractice(s) : s)
     const edited = row.lesson_id !== step?.lesson_id
       ? [...steps.filter(s => s.id !== row.id), row]
       : steps.map(s => s.id === row.id ? row : s)
-    remember({...edit,pending:orderStepsByLesson({...pending,cases,steps:edited})})
+    updateDraft({...edit,pending:orderStepsByLesson({...pending,cases,steps:edited})})
   }
   function abandon() {
     onPending?.(null);onCancel()
   }
-  async function inspectHead() {
+  async function inspectHead({ opened, pending }: PendingStepEdit) {
     const [latest, catalogue] = await Promise.all([
-      api.draft(edit.opened.path_id,lifetime.current?.signal),api.characters(lifetime.current?.signal),
+      api.draft(opened.path_id,lifetime.current?.signal),api.characters(lifetime.current?.signal),
     ])
     if (lifetime.current?.signal.aborted) return
     setLatestCharacters(catalogue)
-    if (latest.draft_revision!==edit.opened.draft_revision) {
-      setConflict({...rebaseDraft(edit.opened,pending,latest),latest})
+    if (latest.draft_revision!==opened.draft_revision) {
+      setConflict({...rebaseDraft(opened,pending,latest),latest})
       setMessage("The draft changed while this editor was open. Review the saved revision before reapplying your edits.")
     } else if (changedAssignments(pending,catalogue).length) {
       setAssignmentReview(true);setMessage("A referenced character changed. Review every affected step.")
@@ -125,15 +135,16 @@ export function StepEditor({api,opened,stepId,lessonId,characters,assets,initial
       setAssignmentReview(true);setMessage("Review the new character revisions before saving.");return
     }
     inFlight.current=true;setBusy(true);setIssues([]);setMessage("")
-    onPending?.(edit)
+    const submitted = discardEmptyCases(edit)
+    remember(submitted)
     try {
-      const acknowledged=await api.saveDraft(edit.opened,pending,lifetime.current?.signal)
+      const acknowledged=await api.saveDraft(submitted.opened,submitted.pending,lifetime.current?.signal)
       if (lifetime.current?.signal.aborted) return
       onPending?.(null);onSaved(acknowledged,edit.stepId)
     } catch (reason) {
       if (lifetime.current?.signal.aborted) return
       if (reason instanceof StudioError && reason.status===409) {
-        try { await inspectHead() } catch (error) {
+        try { await inspectHead(submitted) } catch (error) {
           setMessage(error instanceof StudioError ? error.message : "The current draft could not be compared. Check the entries and save again.")
         }
       } else {
@@ -188,7 +199,8 @@ export function StepEditor({api,opened,stepId,lessonId,characters,assets,initial
         <AssignmentEditor key={`assignment-${step.id}`} step={step} cases={pending.cases}
           character={latestCharacters.find(character=>character.id===step.character_id)}
           sharedCount={pending.steps.filter(row=>row.case_id && row.case_id===step.case_id).length}
-          section={scenarioSection} onSectionChange={showScenario}
+          section={scenarioSection} onSectionChange={changeScenario}
+          onDeleteCase={id => updateDraft({...edit,pending:deleteCase(pending,id)})}
           disabled={busy || Boolean(conflict)} onChange={update} loadSavedAssignment={edit.opened.draft.steps.some(s=>s.id===step.id) ?
             ()=>api.assignment(edit.opened.path_id,step.id,edit.opened.draft_revision,lifetime.current?.signal) : undefined}/>
       </fieldset> : <p role="alert">This step is no longer in the opened draft.</p>}

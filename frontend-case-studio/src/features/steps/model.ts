@@ -1,5 +1,5 @@
-import { orderStepsByLesson, type Character, type DraftView, type FieldIssue, type PathDraft, type Step } from "../../lib/contracts"
-import { defaultConversationTask, type ScenarioSection } from "../assignment/model"
+import { orderStepsByLesson, type CaseSource, type Character, type DraftView, type FieldIssue, type PathDraft, type Step } from "../../lib/contracts"
+import { defaultConversationTask, isEmptyCase, type ScenarioSection } from "../assignment/model"
 
 export type PendingStepEdit = { opened: DraftView; pending: PathDraft; stepId: string }
 
@@ -17,6 +17,41 @@ export function startEdit(opened: DraftView, stepId: string | null, lessonId: st
 
 export function asPractice(step: Step): Step {
   return { ...step, mode: "practice", task: defaultConversationTask, objectives: [] }
+}
+
+function assignCase(step: Step, source?: CaseSource): Step {
+  const facts = new Set(source?.facts.map(fact => fact.id))
+  const reactions = new Set(source?.reactions.map(reaction => reaction.id))
+  return {
+    ...step, case_id: source?.id ?? null,
+    objectives: step.objectives.map(objective => ({
+      ...objective,
+      fact_ids: objective.fact_ids.filter(id => facts.has(id)),
+      reaction_ids: objective.reaction_ids.filter(id => reactions.has(id)),
+    })),
+  }
+}
+
+export function deleteCase(draft: PathDraft, caseId: string): PathDraft {
+  return {
+    ...draft,
+    cases: draft.cases.filter(source => source.id !== caseId),
+    steps: draft.steps.map(step => step.case_id === caseId ? assignCase(step) : step),
+  }
+}
+
+export function discardEmptyCases(edit: PendingStepEdit): PendingStepEdit {
+  const savedIds = new Set(edit.opened.draft.cases.map(source => source.id))
+  const emptyIds = new Set(edit.pending.cases.filter(source => !savedIds.has(source.id) && isEmptyCase(source)).map(source => source.id))
+  if (!emptyIds.size) return edit
+
+  const cases = edit.pending.cases.filter(source => !emptyIds.has(source.id))
+  const steps = edit.pending.steps.map(step => {
+    if (!step.case_id || !emptyIds.has(step.case_id)) return step
+    const savedCaseId = edit.opened.draft.steps.find(saved => saved.id === step.id)?.case_id
+    return assignCase(step, cases.find(source => source.id === savedCaseId))
+  })
+  return { ...edit, pending: { ...edit.pending, cases, steps } }
 }
 
 export function changedAssignments(draft: PathDraft, characters: Character[]) {

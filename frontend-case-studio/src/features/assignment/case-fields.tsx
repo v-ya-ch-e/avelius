@@ -1,15 +1,19 @@
-import { Plus } from "lucide-react"
+import { Plus, Trash2 } from "lucide-react"
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
+  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
+} from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { SelectField } from "@/components/ui/select-field"
 import { Portrait } from "@/features/characters/portraits"
 import type { CaseSource, Character, Step } from "@/lib/contracts"
 import { focusAfterEdit, ScenarioField, ScenarioItem } from "./editor-ui"
-import { defaultConversationTask } from "./model"
+import { defaultConversationTask, newCase } from "./model"
 import styles from "./scenario.module.css"
 
 export function LearnerBriefFields({
-  step, current, cases, sharedCount, disabled, onChange,
+  step, current, cases, sharedCount, disabled, onChange, onDeleteCase,
 }: {
   step: Step
   current?: CaseSource
@@ -17,16 +21,11 @@ export function LearnerBriefFields({
   sharedCount: number
   disabled: boolean
   onChange: (step: Step, cases: CaseSource[]) => void
+  onDeleteCase: (id: string) => void
 }) {
   const exam = step.mode === "exam"
   function createCase() {
-    const created: CaseSource = {
-      id: crypto.randomUUID(), revision: 1,
-      public_situation: "", situation: "",
-      opening: "The patient is ready to explain their concern when asked.",
-      missing_detail_reply: "I’m not sure.",
-      facts: [], reactions: [], required_patient_name: null,
-    }
+    const created = newCase()
     onChange({ ...step, case_id: created.id }, [...cases, created])
     focusAfterEdit("assignment-public_situation")
   }
@@ -48,6 +47,35 @@ export function LearnerBriefFields({
           <Plus aria-hidden="true" /> New case
         </Button>
       </div>
+      <AlertDialog>
+        {current && <AlertDialogTrigger asChild>
+          <Button id="assignment-delete-case" type="button" variant="ghost" size="sm"
+            className="justify-self-start text-destructive hover:text-destructive" disabled={disabled}>
+            <Trash2 aria-hidden="true" /> Delete case
+          </Button>
+        </AlertDialogTrigger>}
+        <AlertDialogContent onCloseAutoFocus={event => {
+          if (document.getElementById("assignment-delete-case")) return
+          event.preventDefault()
+          focusAfterEdit("assignment-case_id")
+        }}>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete this case?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {sharedCount > 1
+                ? `This removes the case and references to its facts and reactions from all ${sharedCount} linked steps.`
+                : "This removes the case and references to its facts and reactions from this step."}
+              {" Save the step to apply the deletion to the course draft."}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel type="button">Keep case</AlertDialogCancel>
+            <AlertDialogAction type="button" variant="destructive" onClick={() => current && onDeleteCase(current.id)}>
+              Delete case
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       {sharedCount > 1 && <p className={styles.muted}>This case is shared by {sharedCount} steps. Case edits apply to all of them.</p>}
       {current && <ScenarioField id="assignment-public_situation" label={exam ? "Case summary" : "Situation"}
         value={current.public_situation} multiline

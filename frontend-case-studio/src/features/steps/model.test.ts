@@ -1,10 +1,55 @@
 import { describe, expect, it } from "vitest"
 import { incomplete, saved } from "../../../tests/fixtures/studio"
-import { locateIssue } from "./model"
+import { newCase } from "../assignment/model"
+import { deleteCase, discardEmptyCases, locateIssue } from "./model"
 
 function issue(path: string) {
   return { path, code: "invalid_draft", message: "Review this field." }
 }
+
+describe("case changes in the step editor", () => {
+  it("drops empty new cases and restores the original case assignment", () => {
+    const [step, ...others] = saved.draft.steps
+    const empty = newCase()
+    const partial = { ...newCase(), situation: "Patient role in progress" }
+    const draft = { ...saved.draft,
+      cases: [...saved.draft.cases, { ...empty, public_situation: "   " }, newCase(), partial],
+      steps: [{ ...step, case_id: empty.id }, ...others],
+    }
+
+    const cleaned = discardEmptyCases({ opened: saved, pending: draft, stepId: step.id })
+
+    expect(cleaned.pending.cases).toEqual([...saved.draft.cases, partial])
+    expect(cleaned.pending.steps).toEqual(saved.draft.steps)
+    expect(discardEmptyCases(cleaned)).toBe(cleaned)
+  })
+
+  it("leaves an unassigned step unassigned when its empty new case is discarded", () => {
+    const [step] = incomplete.draft.steps
+    const empty = { ...newCase(), reactions: [{ id: crypto.randomUUID(), trigger: " ", response: "" }] }
+    const pending = { ...incomplete.draft, cases: [empty], steps: [{ ...step, case_id: empty.id }] }
+
+    expect(discardEmptyCases({ opened: incomplete, pending, stepId: step.id }).pending).toEqual(incomplete.draft)
+  })
+
+  it("deletes a shared case and only clears its assignments and evidence links", () => {
+    const [step, other, ...rest] = saved.draft.steps
+    const source = saved.draft.cases.find(row => row.id === step.case_id)!
+    const shared = { ...other, case_id: source.id, objectives: step.objectives }
+    const before = { ...saved.draft, steps: [step, shared, ...rest] }
+
+    const deleted = deleteCase(before, source.id)
+
+    expect(deleted.cases).toEqual(before.cases.filter(row => row.id !== source.id))
+    for (const row of [step, shared]) {
+      expect(deleted.steps.find(item => item.id === row.id)).toEqual({
+        ...row, case_id: null,
+        objectives: row.objectives.map(objective => ({ ...objective, fact_ids: [], reaction_ids: [] })),
+      })
+    }
+    expect(deleted.steps.slice(2)).toEqual(rest)
+  })
+})
 
 describe("assessment issue routing", () => {
   it("takes an exam with no criteria to the add control", () => {
