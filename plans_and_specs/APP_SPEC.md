@@ -66,7 +66,7 @@ The learner opens every conversation and can interrupt patient speech. The patie
 
 For the repeatable live case, Mara Weber, 46, takes a once-daily blood-pressure medicine and missed three doses in the previous seven days. Her shifts disrupt her routine and she worries about sounding careless. She remembers the missed doses but cannot recall the brand or strength. A direct question can elicit the number. Exploring a typical week can reveal the practical barrier. Both paths remain available across delivery presets. The other prototype patients need their own authored facts and knowledge limits before a live demonstration.
 
-**End call** asks for confirmation. Cancel resumes the same call with its settings intact. On confirmation, stop capture and playback promptly, close the provider session and persist one attempt. A connection interruption offers **Reconnect** on the same attempt or **Finish practice** with available evidence. Repeated end requests and delayed provider events must converge. Track call outcome, transcript completeness, provider closure and review readiness independently.
+**End call** asks for confirmation. Cancel resumes the same call with its settings intact. On confirmation, stop capture and playback promptly, close the provider session and persist one attempt. A connection interruption offers **Reconnect** on the same attempt while recovery may be possible. **Finish practice** opens the available evidence, including when the service confirms that the call cannot be resumed. Use plain language for temporary connection errors. Repeated end requests and delayed provider events must converge. Track call outcome, transcript completeness, provider closure and review readiness independently.
 
 ## Practice summary and moment retry
 

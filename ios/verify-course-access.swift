@@ -187,6 +187,7 @@ private final class AccountProtocol: URLProtocol {
     verifyHostStorage()
     verifyRegistrationPasswordRequirements()
     try verifyPortraitAssets()
+    verifyCallInterruption()
     try await verifyLegacyAccess()
     try await verifyAccountAccess()
     print("Learner course access and session recovery checks passed.")
@@ -222,6 +223,17 @@ private final class AccountProtocol: URLProtocol {
     for key in ["initials", "neutral", "wordmark", "avatar-01", "mara-v2", "../assets/mara"] {
       precondition(LearnerPortraitAssets.url(for: key, in: bundle) == nil)
     }
+  }
+
+  private static func verifyCallInterruption() {
+    let gatewayFailure = CallInterruption.from(ClientError(message: "Request failed (HTTP 502).", status: 502))
+    precondition(gatewayFailure.canReconnect && gatewayFailure.message == "The call service is temporarily unavailable.")
+    for code in ["resume_unavailable", "call_ended", "session_bound"] {
+      let ended = CallInterruption.from(ClientError(message: "Finish this attempt.", status: 409, code: code))
+      precondition(!ended.canReconnect && ended.message == CallInterruption.callEnded.message)
+    }
+    let offline = CallInterruption.from(URLError(.networkConnectionLost))
+    precondition(offline.canReconnect && offline.message == CallInterruption.connectionLost.message)
   }
 
   private static func verifyHostStorage() {

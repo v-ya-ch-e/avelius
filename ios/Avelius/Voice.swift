@@ -53,10 +53,10 @@ struct Caption: Identifiable {
   private var noiseEnabled = false
   let output = PatientOutput()
   @Published private(set) var captions: [Caption] = []
-  @Published private(set) var interrupted = false
+  @Published private(set) var interruption: CallInterruption?
   @Published private(set) var muted = false
-  @Published private(set) var message = ""
   @Published private(set) var started: Date?
+  var interrupted: Bool { interruption != nil }
 
   func connect(api: API, encounter: Encounter, continuing previous: Voice? = nil) async {
     attempt = encounter.id
@@ -82,9 +82,7 @@ struct Caption: Identifiable {
           self.captions.append(Caption(id: id, speaker: speaker, text: text, start: offset))
         }
       }
-      media.disconnected = { [weak self] in
-        self?.connectionFailed("The connection was interrupted. Try reconnecting or finish the call.")
-      }
+      media.disconnected = { [weak self] interruption in self?.connectionFailed(interruption) }
       try await media.connect(credential, attempt: attempt)
       try Task.checkCancellation()
       guard !interrupted else { return }
@@ -92,7 +90,7 @@ struct Caption: Identifiable {
       started = started ?? Date()
       noise.setEnabled(noiseEnabled)
     } catch {
-      if !Task.isCancelled { connectionFailed(error.localizedDescription) }
+      if !Task.isCancelled { connectionFailed(.from(error)) }
     }
   }
 
@@ -106,11 +104,10 @@ struct Caption: Identifiable {
     }
   }
 
-  private func connectionFailed(_ reason: String) {
+  private func connectionFailed(_ interruption: CallInterruption) {
     guard accepting else { return }
     silence()
-    interrupted = true
-    message = reason
+    self.interruption = interruption
   }
 
   func setNoise(_ enabled: Bool) {

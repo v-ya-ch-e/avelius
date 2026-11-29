@@ -29,7 +29,7 @@ import Foundation
     }
   }
   var caption: (String, String, String) -> Void = { _, _, _ in }
-  var disconnected: () -> Void = {}
+  var disconnected: (CallInterruption) -> Void = { _ in }
   private struct Segment {
     let start: Int64, offset: Int, length: Int
   }
@@ -155,10 +155,10 @@ import Foundation
     guard active, let text = try? Self.json(value) else { return }
     if case .dropped = outgoing?.yield(text) { lost() }
   }
-  private func lost() {
+  private func lost(_ interruption: CallInterruption = .connectionLost) {
     guard active else { return }
     close()
-    disconnected()
+    disconnected(interruption)
   }
 
   private func startAudio() throws {
@@ -308,7 +308,9 @@ import Foundation
         stopped.insert(id)
         send(["type": "cutoff", "turn_id": id, "samples": 0])
       }
-    case "state": lost()
+    case "state":
+      let state = message["state"] as? String
+      lost(state == "interrupted" || state == "ended" ? .callEnded : .connectionLost)
     case "pong": break
     default: throw ClientError(message: "Unsupported voice message.")
     }

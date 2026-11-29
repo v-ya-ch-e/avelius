@@ -10,6 +10,26 @@ struct ClientError: LocalizedError {
   var errorDescription: String? { message }
   static let expiredSession = Self(message: "Your session ended. Sign in again.", status: 401, code: "session_expired")
 }
+
+struct CallInterruption {
+  let message: String
+  let canReconnect: Bool
+
+  static let connectionLost = Self(message: "The call connection dropped.", canReconnect: true)
+  static let callEnded = Self(message: "This call can’t be resumed. Finish to review what was saved.", canReconnect: false)
+
+  static func from(_ error: Error) -> Self {
+    if let issue = error as? ClientError {
+      if ["call_ended", "resume_unavailable", "session_bound"].contains(issue.code) { return .callEnded }
+      if (500..<600).contains(issue.status) {
+        return Self(message: "The call service is temporarily unavailable.", canReconnect: true)
+      }
+    }
+    if error is URLError { return .connectionLost }
+    return Self(message: error.localizedDescription, canReconnect: true)
+  }
+}
+
 private final class DirectConnection: NSObject, URLSessionTaskDelegate {
   func urlSession(
     _ session: URLSession, task: URLSessionTask,

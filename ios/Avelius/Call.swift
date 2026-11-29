@@ -94,11 +94,9 @@ struct CallView: View {
             } else if !voice.interrupted {
               ProgressView("Joining…")
             }
-            if voice.interrupted {
+            if let interruption = voice.interruption {
               Text("Connection interrupted").font(.headline)
-              Problem(text: voice.message)
-              Text("Reconnect to continue where you left off.").font(.callout).foregroundStyle(
-                Theme.secondary)
+              Problem(text: interruption.message)
             } else {
 
               if let moment = encounter.moment, voice.started != nil, voice.captions.isEmpty {
@@ -113,15 +111,16 @@ struct CallView: View {
               if captions, let turn = voice.captions.last, !turn.text.isEmpty {
                 caption(turn.speaker == "patient" ? encounter.step.callName : "You", turn.text)
               }
-              Problem(text: voice.message)
             }
           }
         }.frame(maxWidth: .infinity)
       }
-      if voice.interrupted && !encounter.isPreview {
+      if let interruption = voice.interruption, !encounter.isPreview {
         VStack(spacing: 10) {
-          ActionButton(title: "Reconnect") { session.retryConnection(encounter) }.disabled(
-            session.busy)
+          if interruption.canReconnect {
+            ActionButton(title: "Reconnect") { session.retryConnection(encounter) }.disabled(
+              session.busy)
+          }
           ActionButton(
             title: "Finish " + (encounter.isReplay ? "replay" : encounter.step.isExam ? "exam" : "practice"), primary: false
           ) {
