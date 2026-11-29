@@ -16,7 +16,7 @@ Cases owns account sessions, current course ownership and memberships. Encounter
 | `POST /v2/auth/learner/refresh` | `LearnerRefresh` | `LearnerSession` |
 | `POST /v2/auth/learner/logout` | `LearnerLogout` | 204 |
 
-`Register` uses `display_name`, `email` and `password`. `Login` uses `email` and `password`. A successful register also signs the account in. The endpoint determines the role. An account's internal UUID and product `subject` are stable across logins. The owner's projection is `account: {id, subject, role, display_name, email}`. The email is a case-insensitive login identifier and signup sends no email. Clients accept a 15-character minimum and a 256-character maximum for new passwords, with no trimming of password input. The server normalizes Unicode for password comparison and rejects common passwords.
+`Register` uses `display_name`, `email` and `password`. `Login` uses `email` and `password`. Registration returns 201 and signs the account in. The endpoint determines the role. An account's internal UUID and product `subject` are stable across logins. The owner's projection is `account: {id, subject, role, display_name, email}`. The email is a case-insensitive login identifier and signup sends no email. Clients accept a 15-character minimum and a 256-character maximum for new passwords, with no trimming of password input. The server normalizes Unicode for password comparison and rejects common passwords.
 
 Browser writes, including login and logout, send `X-Avelius-Studio: 1` and the exact allowed `Origin`. JSON request bodies use `Content-Type: application/json`. The API uses persistent `__Host-avelius_session` cookies with `Secure`, `HttpOnly`, `SameSite=Lax`, and `Path=/`. The idle lifetime defaults to 30 days and the absolute lifetime to 90 days. Active sessions receive renewed expiry when due. Login creates a fresh credential and logout revokes the current session.
 
@@ -44,7 +44,7 @@ Encounters sends `POST /internal/v2/auth/resolve` over private ingress with its 
 
 ## Client error handling
 
-- Invalid login uses a generic 401. A removed or expired session also uses 401, giving native clients an opportunity to refresh before prompting for sign-in.
-- A valid session for the other role uses 403. An inaccessible course, attempt or unavailable invitation uses a masked 404.
-- Duplicate normalized email, stale draft and conflicting idempotency state use 409. An existing enrollment is a successful response. A pending publication is a successful course entry.
-- Validation returns 422 with JSON Pointer field paths. Limits return 429 with `Retry-After`. Temporary service failures return 503 and preserve the caller's existing session state until revocation or expiry is confirmed.
+- Invalid login uses a generic 401 `invalid_credentials`. Removed or expired sessions use 401 `unauthorized`. Native clients can refresh before prompting for sign-in. A request with both product credentials returns 401 `ambiguous_credentials`.
+- A valid session for the other role uses 403. An inaccessible course or attempt uses 404 `not_found`. An unavailable invitation uses 404 `invite_unavailable`.
+- Duplicate normalized email uses 409 `email_unavailable`. Stale drafts and conflicting idempotency state also use 409. An existing enrollment is a successful response. A pending publication is a successful course entry.
+- Validation returns 422 with JSON Pointer field paths. Limits return 429 with `Retry-After`. Temporary service failures, `signup_paused` and `enrollment_paused` return 503. Existing valid sessions continue to have their authorized access when signup or enrollment pauses.

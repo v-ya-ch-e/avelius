@@ -10,7 +10,7 @@ A learner passes a published step when a normally ended original has an availabl
 
 | Owner | Durable responsibility |
 |---|---|
-| Cases | Character catalogue, versioned assets, case content, ordered course drafts, validation, publications and projections for learner briefs, exam briefs and educator assignment review. |
+| Cases | Product accounts and sessions, course ownership, invitations and enrollment, character catalogue, versioned assets, case content, drafts, validation and immutable publication projections. |
 | Encounters API | Authenticated Start, immutable attempt pin, private GPT-Live connection, client media access, delivery observations, lifecycle, review reads, progress and Studio queries. |
 | Encounters worker | Durable provisional observations and final reviews, revision checks, call expiry and retention. Scoring outages do not stop speech. |
 | Shared contracts | Versioned wire models and fictional examples for clients and both services. Public DTOs use explicit allowlists. Private bundle and provider configuration have separate types. |
@@ -35,6 +35,8 @@ Compile separate learner, patient and assessor projections at publication. The p
 ## 3. HTTP contract
 
 Authenticate and authorize each object lookup on the server, including character assignments, media admission, replay, transcript and Studio evidence. Path and character grants are independent. A historical case grant applies only to the archive. Use explicit public projections, bounded inputs, safe errors and non-cacheable responses. Use stable IDs, opaque pagination cursors, UTC timestamps and integer millisecond offsets. [Authentication and errors](../docs/access.md)
+
+Cases authenticates persistent Studio cookies and rotating native device sessions. It owns course invitations, current owner and enrollment relationships, and explicit mappings from legacy grants. Encounters checks current authorization over private service ingress and uses the stable product subject to protect attempts, progress and retained history. Course creation and invitation mutations accept idempotency keys. Enrollment serializes with code replacement and creates one membership per learner and course. A membership can precede publication and survives republishing or code replacement. [Account and enrollment wire contract](../docs/account-api.md)
 
 Cases serves draft and publication reads, saves and educator-only assignment review. Encounters starts original calls only for a current publication and an eligible learner. Start returns the durable attempt before Join issues an attempt-scoped media admission. Publish, Start, Join, End and replay creation must tolerate retries. A matching Start retry returns the same attempt. Conflicting key reuse or a stale publication, draft or checkpoint gives a recoverable conflict. Calls exchange audio, captions and playout receipts over the authenticated media connection. [Course and attempt routes](../docs/v2-contract.md) · [Media protocol](../docs/v2-media.md)
 

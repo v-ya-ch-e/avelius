@@ -22,6 +22,43 @@ verify_status() {
   actual=$("$@" -o /dev/null -w '%{http_code}') && [[ $actual == "$expected" ]]
 }
 
+runtime_value() {
+  sed -n "s/^$2=//p" "$1"
+}
+
+check_account_release() {
+  local accounts signup enrollment ios_app install_url name value
+  local https_url='^https://[A-Za-z0-9][A-Za-z0-9._~:/?&=%+#@,-]*$'
+  accounts=$(runtime_value runtime.env AVELIUS_ACCOUNTS_ENABLED)
+  signup=$(runtime_value runtime.env AVELIUS_SIGNUP_ENABLED)
+  enrollment=$(runtime_value runtime.env AVELIUS_ENROLLMENT_OPEN)
+  ios_app=$(runtime_value runtime.env AVELIUS_IOS_APP_ID)
+  install_url=$(runtime_value runtime.env AVELIUS_IOS_INSTALL_URL)
+  [[ -z $ios_app || $ios_app =~ ^[A-Z0-9]{10}\.app\.avelius\.learner$ ]] || return 1
+  [[ -z $install_url || $install_url =~ $https_url ]] || return 1
+  if [[ $accounts != 1 ]]; then
+    [[ $signup != 1 && $enrollment != 1 ]] || return 1
+    [[ ! -f $previous/runtime.env ]] || [[ $(runtime_value "$previous/runtime.env" AVELIUS_ACCOUNTS_ENABLED) != 1 ]]
+    return
+  fi
+  for name in AVELIUS_ACCOUNT_SIGNING_KEY AVELIUS_ACCOUNT_PROTECTION_KEY AVELIUS_INVITE_ENCRYPTION_KEY; do
+    value=$(runtime_value runtime.env "$name")
+    [[ $value =~ ^[A-Za-z0-9_-]{43}=$ ]] || return 1
+    if [[ -f $previous/runtime.env && $(runtime_value "$previous/runtime.env" AVELIUS_ACCOUNTS_ENABLED) == 1 ]]; then
+      [[ $value == "$(runtime_value "$previous/runtime.env" "$name")" ]] || return 1
+    fi
+  done
+  if [[ $signup == 1 || $enrollment == 1 ]]; then
+    [[ -f $previous/runtime.env && $(runtime_value "$previous/runtime.env" AVELIUS_ACCOUNTS_ENABLED) == 1 ]] || return 1
+    if [[ $(runtime_value runtime.env AVELIUS_VOICE_MODE) == openai ]]; then
+      [[ $(runtime_value runtime.env AVELIUS_VOICE_DAILY_CALLS) =~ ^[1-9][0-9]{0,4}$ ]] || return 1
+    fi
+    if [[ $(runtime_value runtime.env AVELIUS_REVIEW_MODE) == openai ]]; then
+      [[ $(runtime_value runtime.env AVELIUS_REVIEW_DAILY_REQUESTS) =~ ^[1-9][0-9]{0,4}$ ]] || return 1
+    fi
+  fi
+}
+
 verify_serving() {
   local host body chunk route
   host=$(sed -n 's/^PUBLIC_HOST=//p' runtime.env)
@@ -42,6 +79,30 @@ verify_serving() {
     verify_status 401 "${request[@]}" "https://$host$route" || return 1
   done
   verify_status 404 "${request[@]}" -X POST "https://$host$private" || return 1
+  if [[ -f Caddyfile ]] && grep -q /join-config.json Caddyfile; then
+    verify_status 200 "${request[@]}" "https://$host/join" || return 1
+    verify_status 200 "${request[@]}" "https://$host/join.js" || return 1
+    body=$("${request[@]}" --fail "https://$host/.well-known/apple-app-site-association") || return 1
+    [[ $body == *'"applinks"'* ]] || return 1
+    verify_status 404 "${request[@]}" -X POST "https://$host/internal/v2/auth/resolve" || return 1
+    if [[ $(runtime_value runtime.env AVELIUS_ACCOUNTS_ENABLED) == 1 ]]; then
+      verify_status 401 "${request[@]}" "https://$host/v2/auth/studio/session" || return 1
+      verify_status 401 "${request[@]}" "https://$host/v2/learner/courses" || return 1
+      compose exec -T encounters python - <<'PY' || return 1
+import os
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+request = Request(os.environ["CASES_URL"] + "/internal/v2/auth/resolve", data=b"{}",
+                  headers={"Content-Type": "application/json"}, method="POST")
+try:
+    urlopen(request, timeout=5)
+except HTTPError as error:
+    raise SystemExit(error.code != 401)
+raise SystemExit(1)
+PY
+    fi
+  fi
   compose exec -T worker python -m app.worker --check
 }
 
@@ -58,6 +119,7 @@ restore_predecessor() {
 }
 
 activate_candidate() {
+  check_account_release || { echo 'Account rollout settings or rollback prerequisites are invalid.' >&2; return 1; }
   compose config --quiet || return 1
   compose pull --quiet cases encounters frontend || return 1
   compose run --rm --no-deps migrate-cases || return 1

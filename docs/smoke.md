@@ -9,3 +9,11 @@ Use fictional content and separate educator and learner grants for one path. Run
 5. Finish the final exam. Verify that the learner sees its criteria only after ending the connected call. See the [application acceptance checks](../plans_and_specs/APP_SPEC.md#acceptance-checks) for disclosure, partial evidence and accessibility cases.
 
 Record the device, publication and attempt IDs, transcript revision, end-of-speech to audible reply and interruption to silence. Keep physical-device observations separate from scripted fixture results.
+
+## Accounts and enrollment
+
+Use an isolated HTTPS deployment with fictional accounts and a signed build for the same host. In Studio, register two educators. Create the first course with one account and verify the other cannot see its draft, characters, invitation or evidence. Close all browser processes and reopen the same profile. Check the restored builder and watch a second tab when signing out. Check that the original cookie is rejected after logout.
+
+From a message or Notes on the iPhone, open the course link before publication. Try it with the app closed and while the app is running. Register a learner, choose **Enroll** and verify the waiting screen. Use a second learner to check course isolation before enrollment and attempt isolation afterward. Open the fallback in a browser, copy the code and use the paste entry. Repeat enrollment and replace the invitation. Verify the old code fails for new enrollment and the existing member still has the course. Publish the draft and verify Learn refreshes to the published course. Expire the access token on the staging stack, re-enter the app and confirm the selected course still loads after automatic refresh.
+
+Complete Start, Join, End and review from the published step, matching the attempt and publication IDs in Studio and on the learner client. Repeat with a migrated fictional subject and use the same attempt to test reauthentication during End recovery. Rehearse a paused signup, paused enrollment and a rollback to the preceding account-capable release. [Release configuration](backend-release.md#account-rollout)

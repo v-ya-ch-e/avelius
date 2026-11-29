@@ -20,11 +20,18 @@ curl() {
     "$MISSING"|/internal/*) printf 404 ;;
     /builder/) printf '<script src="/_next/static/example.js"></script>' ;;
     /_next/static/example.js) ;;
+    /join|/join.js) printf 200 ;;
+    /.well-known/apple-app-site-association) printf '{"applinks":{"details":[]}}' ;;
     /v1/*|/v2/*) printf 401 ;;
     *) return 1 ;;
   esac
 }
 compose() {
+  if [[ "$*" == 'exec -T encounters python -' ]]; then
+    cat >/dev/null
+    echo private-account-probe >> requests
+    return 0
+  fi
   [[ "$*" == 'exec -T worker python -m app.worker --check' ]] || return 1
   echo worker >> requests
 }
@@ -33,11 +40,13 @@ verify_serving
 
 
 class ReleaseRoutes(unittest.TestCase):
-    def run_probe(self, manifest, missing=""):
+    def run_probe(self, manifest, missing="", accounts=False):
         with tempfile.TemporaryDirectory() as work:
             root = Path(work)
-            (root / "runtime.env").write_text("PUBLIC_HOST=example.invalid\n")
+            (root / "runtime.env").write_text(f"PUBLIC_HOST=example.invalid\nAVELIUS_ACCOUNTS_ENABLED={int(accounts)}\n")
             (root / manifest).touch()
+            if accounts:
+                (root / "Caddyfile").write_text("/join-config.json\n")
             result = subprocess.run(
                 ["bash", "-c", VERIFY, "verify", str(RUNTIME)], cwd=work,
                 env=dict(os.environ, MISSING=missing), check=False, timeout=5)
@@ -60,3 +69,35 @@ class ReleaseRoutes(unittest.TestCase):
         status, routes = self.run_probe("api.compose.yaml")
         self.assertEqual(status, 0)
         self.assertEqual(routes, ["/v1/practice", "/v1/attempts/latest", "/internal/v1/voice/turn", "worker"])
+
+    def test_account_release_probes_association_and_distinct_ingress(self):
+        status, routes = self.run_probe("compose.yaml", accounts=True)
+        self.assertEqual(status, 0)
+        self.assertEqual(routes[-8:], [
+            "/join", "/join.js", "/.well-known/apple-app-site-association", "/internal/v2/auth/resolve",
+            "/v2/auth/studio/session", "/v2/learner/courses", "private-account-probe", "worker",
+        ])
+
+    def test_account_release_requires_a_compatible_predecessor_before_opening_enrollment(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            previous = root / "previous"
+            previous.mkdir()
+            options = "AVELIUS_ACCOUNTS_ENABLED=1\n" + "".join(
+                f"AVELIUS_{name}={'A' * 43}=\n" for name in
+                ("ACCOUNT_SIGNING_KEY", "ACCOUNT_PROTECTION_KEY", "INVITE_ENCRYPTION_KEY")
+            )
+            configured = options + "AVELIUS_ENROLLMENT_OPEN=1\n"
+
+            def validate(settings):
+                (root / "runtime.env").write_text(settings)
+                return subprocess.run(
+                    ["bash", "-c", 'source "$1"; previous="$2"; check_account_release',
+                     "verify", str(RUNTIME), str(previous)], cwd=work, check=False, timeout=5).returncode
+
+            self.assertEqual(validate(options), 0)
+            self.assertNotEqual(validate(configured), 0)
+            (previous / "runtime.env").write_text(options)
+            self.assertEqual(validate(configured), 0)
+            self.assertNotEqual(validate(configured + "AVELIUS_VOICE_MODE=openai\nAVELIUS_VOICE_DAILY_CALLS=unlimited\n"), 0)
+            self.assertNotEqual(validate("AVELIUS_ACCOUNTS_ENABLED=0\n"), 0)

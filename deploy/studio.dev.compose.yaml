@@ -12,11 +12,23 @@ services:
   cases:
     image: ${CASES_IMAGE:-${COMPOSE_PROJECT_NAME}-cases}
     ports: !reset []
+    environment:
+      FORWARDED_ALLOW_IPS: '*'
+      AVELIUS_ACCOUNTS_ENABLED: ${STUDIO_ACCOUNTS_ENABLED:-1}
+      AVELIUS_SIGNUP_ENABLED: ${STUDIO_SIGNUP_ENABLED:-1}
+      AVELIUS_ENROLLMENT_OPEN: ${STUDIO_ENROLLMENT_OPEN:-1}
+      AVELIUS_STUDIO_ORIGIN: https://${PUBLIC_HOST:-studio.localhost}:${STUDIO_PORT:-58443}
+      AVELIUS_ACCOUNT_SIGNING_KEY: AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=
+      AVELIUS_ACCOUNT_PROTECTION_KEY: AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=
+      AVELIUS_INVITE_ENCRYPTION_KEY: AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM=
+      AVELIUS_ACCOUNT_ACCESS_SECONDS: ${STUDIO_ACCOUNT_ACCESS_SECONDS:-600}
   encounters:
     image: ${ENCOUNTERS_IMAGE:-${COMPOSE_PROJECT_NAME}-encounters}
     ports: !reset []
     volumes: *ca-trust
     environment:
+      FORWARDED_ALLOW_IPS: '*'
+      AVELIUS_ACCOUNTS_ENABLED: ${STUDIO_ACCOUNTS_ENABLED:-1}
       CASES_URL: https://${PUBLIC_HOST:-studio.localhost}:8443
       AVELIUS_MEDIA_ORIGINS: https://${PUBLIC_HOST:-studio.localhost}:${STUDIO_PORT:-58443},https://${PUBLIC_HOST:-studio.localhost}
   worker:
@@ -26,7 +38,10 @@ services:
       CASES_URL: https://${PUBLIC_HOST:-studio.localhost}:8443
   frontend:
     image: ${FRONTEND_IMAGE:-avelius-studio:test}
-    environment: {PUBLIC_HOST: "${PUBLIC_HOST:-studio.localhost}"}
+    environment:
+      PUBLIC_HOST: ${PUBLIC_HOST:-studio.localhost}
+      AVELIUS_IOS_APP_ID: ${AVELIUS_IOS_APP_ID:-}
+      AVELIUS_IOS_INSTALL_URL: ${AVELIUS_IOS_INSTALL_URL:-}
     ports: ["127.0.0.1:${STUDIO_PORT:-58443}:443"]
     networks:
       default:
