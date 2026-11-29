@@ -36,7 +36,8 @@ function focusIssue(target: ReturnType<typeof locateIssue>) {
   const group = target.group ? Array.from(container.querySelectorAll("fieldset")).find(f=>f.querySelector("legend")?.textContent===target.group) : null
   const root=group??container
   const labelled=target.nestedLabel ? Array.from(root.querySelectorAll("label")).find(l=>l.textContent?.startsWith(target.nestedLabel!))?.control : null
-  const control = labelled ?? (root.matches("input,textarea,select") ? root : root.querySelector<HTMLElement>("input,textarea,select,button,summary"))
+  const control = labelled ?? (root.matches("input,textarea,[role=combobox]") ? root :
+    root.querySelector<HTMLElement>("input[type=radio]:checked") ?? root.querySelector<HTMLElement>("input,textarea,button,summary"))
   control?.focus()
 }
 
@@ -169,9 +170,9 @@ export function StepEditor({api,opened,stepId,lessonId,characters,assets,initial
         </li>)}</ul><Button type="button" onClick={acceptCharacters}>Accept character updates</Button>
       </div>}
       {step ? <fieldset disabled={busy || Boolean(conflict)} className="grid min-w-0 gap-5">
-        <StepFields key={step.id} step={step} lessons={pending.lessons} otherExam={otherExam?.title} characters={latestCharacters} assets={assets} onChange={update} />
+        <StepFields key={step.id} step={step} lessons={pending.lessons} otherExam={otherExam?.title} characters={latestCharacters} assets={assets} disabled={busy || Boolean(conflict)} onChange={update} />
         <div id="step-assignment"><AssignmentEditor key={step.id} step={step} cases={pending.cases} characters={latestCharacters}
-          onChange={update} loadSavedAssignment={edit.opened.draft.steps.some(s=>s.id===step.id) ?
+          disabled={busy || Boolean(conflict)} onChange={update} loadSavedAssignment={edit.opened.draft.steps.some(s=>s.id===step.id) ?
             ()=>api.assignment(edit.opened.path_id,step.id,edit.opened.draft_revision,lifetime.current?.signal) : undefined}/></div>
       </fieldset> : <p role="alert">This step is no longer in the opened draft.</p>}
     </div>

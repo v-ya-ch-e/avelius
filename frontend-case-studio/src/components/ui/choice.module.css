@@ -6,6 +6,8 @@
     box-shadow 200ms var(--studio-ease), transform 170ms var(--studio-ease), opacity 170ms var(--studio-ease);
 }
 
+.option.portrait { border-color: transparent; }
+
 .option:where(:not(:has(input:disabled))):hover {
   background: var(--surface);
   border-color: var(--ring);

@@ -2,6 +2,7 @@
 import {useState, type ReactNode} from "react";
 import {Button} from "@/components/ui/button";
 import {Label} from "@/components/ui/label";
+import {SelectField} from "@/components/ui/select-field";
 import {useStudioRead, type StudioError, type EvidenceScope} from "@/lib/api";
 import type {Publication} from "@/lib/contracts";
 import {AttemptEvidence, type EvidenceApi, words} from "./attempt";
@@ -37,13 +38,11 @@ function History({api,pathId,stepId,publicationId,attemptId,onSelect,loading}:Ev
   return <>
     <div className="mb-5 flex flex-wrap items-center gap-3">
       <Label htmlFor="attempt-publication">Publication</Label>
-      <select className="max-w-full rounded-md border bg-card px-3 py-2" id="attempt-publication"
-        value={publication?.publication_id ?? ""} onChange={e=>onSelect(e.target.value,null)}>
-        {!publication && <option value="">Select a publication</option>}
-        {history.data.map(p=><option key={p.publication_id} value={p.publication_id}>
-          Version {p.version_number} · {new Date(p.published_at).toLocaleDateString()}
-        </option>)}
-      </select>
+      <SelectField id="attempt-publication" className="w-64 max-w-full" placeholder="Select a publication"
+        value={publication?.publication_id} onValueChange={id=>onSelect(id,null)} options={history.data.map(p=>({
+          value: p.publication_id,
+          label: `Version ${p.version_number} · ${new Date(p.published_at).toLocaleDateString()}`,
+        }))} />
     </div>
     {publication ? <Cohort key={publication.publication_id} api={api} publication={publication} stepId={stepId}
       attemptId={attemptId} onSelect={id=>onSelect(publication.publication_id,id)}/> :

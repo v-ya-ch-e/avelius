@@ -3,6 +3,7 @@
 import { useId, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { SelectField } from "@/components/ui/select-field"
 import { Textarea } from "@/components/ui/textarea"
 import type { AssignmentReview, CaseSource, Character, Objective, Step } from "@/lib/contracts"
 
@@ -10,11 +11,11 @@ type Props = {
   step: Step
   cases: CaseSource[]
   characters: Character[]
+  disabled: boolean
   onChange: (step: Step, cases: CaseSource[]) => void
   loadSavedAssignment?: () => Promise<AssignmentReview>
 }
 type Fact = CaseSource["facts"][number]
-const selectStyle = "block w-full min-h-10 rounded-md border bg-secondary px-3 py-2 text-sm"
 function Field({
   label,
   value,
@@ -76,7 +77,7 @@ function emptyFact(): Fact {
   }
 }
 const group = "grid gap-3 rounded-xl border bg-secondary p-4"
-export function AssignmentEditor({ step, cases, characters, onChange, loadSavedAssignment }: Props) {
+export function AssignmentEditor({ step, cases, characters, disabled, onChange, loadSavedAssignment }: Props) {
   const [review, setReview] = useState<AssignmentReview | null>(null)
   const [reviewState, setReviewState] = useState("")
   const current = cases.find((c) => c.id === step.case_id)
@@ -114,22 +115,18 @@ export function AssignmentEditor({ step, cases, characters, onChange, loadSavedA
       <div className="mt-5 grid gap-6">
         <section className="grid gap-3">
           <h3 className="text-lg font-medium">Learner brief</h3>
-          <label>
-            Authored case
-            <select
+          <div className="grid min-w-0 gap-1.5">
+            <label htmlFor="assignment-case_id" className="text-sm font-medium">Authored case</label>
+            <SelectField
               id="assignment-case_id"
-              className={selectStyle}
+              disabled={disabled}
               value={step.case_id ?? ""}
-              onChange={(e) => update({ case_id: e.target.value || null })}
-            >
-              <option value="">Unassigned</option>
-              {cases.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.public_situation || "New case"}
-                </option>
-              ))}
-            </select>
-          </label>
+              onValueChange={(caseId) => update({ case_id: caseId || null })}
+              options={[{ value: "", label: "Unassigned" }, ...cases.map((c) => ({
+                value: c.id, label: c.public_situation || "New case",
+              }))]}
+            />
+          </div>
           <Button
             type="button"
             variant="outline"
@@ -217,34 +214,34 @@ export function AssignmentEditor({ step, cases, characters, onChange, loadSavedA
                   value={f.patient_wording}
                   onChange={(v) => editFact(current, { ...f, patient_wording: v })}
                 />
-                <label>
-                  Patient knowledge
-                  <select
-                    className={selectStyle}
+                <div className="grid min-w-0 gap-1.5">
+                  <label htmlFor={`fact-${f.id}-knowledge`} className="text-sm font-medium">Patient knowledge</label>
+                  <SelectField<Fact["knowledge"]>
+                    id={`fact-${f.id}-knowledge`}
+                    disabled={disabled}
                     value={f.knowledge}
-                    onChange={(e) =>
-                      editFact(current, { ...f, knowledge: e.target.value as Fact["knowledge"] })
-                    }
-                  >
-                    <option value="known">Known</option>
-                    <option value="uncertain">Uncertain</option>
-                    <option value="not_known">Unknown to patient</option>
-                  </select>
-                </label>
-                <label>
-                  Disclosure
-                  <select
-                    className={selectStyle}
+                    onValueChange={(knowledge) => editFact(current, { ...f, knowledge })}
+                    options={[
+                      { value: "known", label: "Known" },
+                      { value: "uncertain", label: "Uncertain" },
+                      { value: "not_known", label: "Unknown to patient" },
+                    ]}
+                  />
+                </div>
+                <div className="grid min-w-0 gap-1.5">
+                  <label htmlFor={`fact-${f.id}-disclosure`} className="text-sm font-medium">Disclosure</label>
+                  <SelectField<Fact["disclosure"]>
+                    id={`fact-${f.id}-disclosure`}
+                    disabled={disabled}
                     value={f.disclosure}
-                    onChange={(e) =>
-                      editFact(current, { ...f, disclosure: e.target.value as Fact["disclosure"] })
-                    }
-                  >
-                    <option value="opening">At opening</option>
-                    <option value="when_asked">When asked</option>
-                    <option value="sensitive">Sensitive</option>
-                  </select>
-                </label>
+                    onValueChange={(disclosure) => editFact(current, { ...f, disclosure })}
+                    options={[
+                      { value: "opening", label: "At opening" },
+                      { value: "when_asked", label: "When asked" },
+                      { value: "sensitive", label: "Sensitive" },
+                    ]}
+                  />
+                </div>
                 <Field
                   label="Allowed approaches (one per line)"
                   value={f.approaches.join("\n")}

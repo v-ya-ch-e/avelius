@@ -41,6 +41,8 @@ With the keyboard, focus a handle and press **Space** or **Enter** to pick up it
 
 Both editing sheets use the same field order, a scrollable form and a reachable footer. **Cancel** discards the pending edit. **Save step** or **Save exam** submits against the revision the educator opened. Keep entries available after an error. Closing or navigating away from a changed form must let the educator keep editing or explicitly discard their work.
 
+Use the shared themed drop-down for lesson, case and suggestion selections. Conversation type, topic, character and difficulty show focus and selected states on their choice controls. Use short transitions for choice changes and newly revealed content, with reduced motion support.
+
 | Field | Practice | Final exam |
 |---|---|---|
 | Case title | Editable learner-facing title, used in the list, inspector and brief. | Same field on the final milestone and exam brief. |

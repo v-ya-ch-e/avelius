@@ -5,9 +5,12 @@ import { useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { SelectField } from "@/components/ui/select-field"
 import { Textarea } from "@/components/ui/textarea"
+import styles from "@/components/ui/choice.module.css"
 import { CharacterPicker, DifficultyChoices, titleCase } from "@/features/characters"
 import type { Assets, Character, Lesson, Step } from "@/lib/contracts"
+import { cn } from "@/lib/utils"
 import { asPractice, templates, type TemplateName } from "./model"
 import conversation from "./assets/conversation.svg"
 import clock from "./assets/clock.svg"
@@ -21,9 +24,9 @@ const topics = [
   ["Next steps", "Explain next steps", documentIcon],
 ] as const
 
-type Props = { step: Step; lessons: Lesson[]; otherExam?: string; characters: Character[]; assets: Assets; onChange: (step:Step)=>void }
+type Props = { step: Step; lessons: Lesson[]; otherExam?: string; characters: Character[]; assets: Assets; disabled: boolean; onChange: (step:Step)=>void }
 
-export function StepFields({step, lessons, otherExam, characters, assets, onChange}: Props) {
+export function StepFields({step, lessons, otherExam, characters, assets, disabled, onChange}: Props) {
   const [suggestedTitle,setSuggestedTitle] = useState("")
   const [confirmMode,setConfirmMode] = useState<Step["mode"] | null>(null)
   const [template,setTemplate] = useState<TemplateName|null>(null)
@@ -57,22 +60,20 @@ export function StepFields({step, lessons, otherExam, characters, assets, onChan
   return <>
     <fieldset id="step-mode" aria-describedby="step-mode-help">
       <legend className="mb-2 font-medium">Conversation type</legend>
-      <div className="flex flex-wrap gap-x-5 gap-y-2">
-        <label className="inline-flex cursor-pointer items-center gap-2">
-          <input type="radio" name="step-mode" checked={!exam} onChange={() => setConfirmMode("practice")} />
-          Practice
-        </label>
-        <label className="inline-flex cursor-pointer items-center gap-2">
-          <input type="radio" name="step-mode" checked={exam}
-            onChange={() => { if (otherExam) setConfirmMode("exam"); else changeMode("exam") }} />
-          Exam
-        </label>
+      <div className="flex flex-wrap gap-2">
+        {(["practice", "exam"] as const).map(mode => (
+          <label key={mode} className={cn(styles.option, "inline-flex min-h-[42px] min-w-24 items-center justify-center rounded-lg border px-4 py-2 text-sm font-medium")}>
+            <input type="radio" className="sr-only" name="step-mode" checked={step.mode === mode}
+              onChange={() => mode === "exam" && !otherExam ? changeMode(mode) : setConfirmMode(mode)} />
+            {titleCase(mode)}
+          </label>
+        ))}
       </div>
       <p id="step-mode-help" className="mt-2 text-sm text-muted-foreground">
         {otherExam ? `“${otherExam}” is the current exam. Choose Exam to replace it.`
           : "Each published course ends with one exam."}
       </p>
-      {confirmMode && <div className="mt-3 grid justify-items-start gap-2 rounded-md border p-3">
+      {confirmMode && <div className="mt-3 grid justify-items-start gap-2 rounded-md border p-3" data-studio-enter>
         <p className="text-sm" role="status">{confirmMode === "exam"
           ? `This conversation will become the final exam. “${otherExam}” will become practice, and its private criteria and learner task will be reset on save.`
           : "Switching to Practice clears the private grading criteria and resets the learner task when you save."}</p>
@@ -83,23 +84,22 @@ export function StepFields({step, lessons, otherExam, characters, assets, onChan
       </div>}
     </fieldset>
     <div><Label htmlFor="step-title">Case title</Label>
-      <Input id="step-title" className="mt-2 min-h-[43px] rounded-full bg-secondary px-4" maxLength={160} value={step.title} onChange={e=>onChange({...step,title:e.target.value})}/>
+      <Input id="step-title" className="mt-2 min-h-[42px] rounded-lg bg-secondary px-3" maxLength={160} value={step.title} onChange={e=>onChange({...step,title:e.target.value})}/>
     </div>
     <div><Label htmlFor="step-lesson">Lesson</Label>
-      <select id="step-lesson" className="mt-2 w-full rounded-md border bg-secondary px-3 py-2"
-        value={step.lesson_id} onChange={e => onChange({...step, lesson_id:e.target.value})}>
-        {lessons.map((lesson, index) => <option key={lesson.id} value={lesson.id}>{index + 1}. {lesson.title}</option>)}
-      </select>
+      <SelectField id="step-lesson" className="mt-2 rounded-lg" disabled={disabled} value={step.lesson_id}
+        options={lessons.map((lesson, index) => ({ value: lesson.id, label: `${index + 1}. ${lesson.title}` }))}
+        onValueChange={lesson_id => onChange({...step, lesson_id})} />
     </div>
     <fieldset id="step-topic"><legend className="mb-2 font-medium">Topic</legend>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">{options.map(o=><label key={o.topic}
-        className="flex min-h-16 cursor-pointer flex-col items-center justify-center gap-2 rounded-[17px] border bg-secondary p-2 text-center text-sm has-checked:bg-primary has-focus-visible:ring-2 has-focus-visible:ring-ring">
+        className={cn(styles.option, "flex min-h-16 min-w-0 flex-col items-center justify-center gap-2 rounded-[17px] border bg-secondary p-2 text-center text-sm wrap-anywhere")}>
         <input type="radio" className="sr-only" name="step-topic" checked={step.topic===o.topic} onChange={()=>{
           const offer = o.title && step.title.trim() && step.title !== o.title
           setSuggestedTitle(offer ? o.title : "")
           onChange({...step,topic:o.topic,title:step.title.trim() ? step.title : o.title})
-        }}/><Image src={o.icon} alt="" width={22} height={22} unoptimized/>{o.topic}</label>)}</div>
-      {suggestedTitle && <div className="mt-2 flex flex-wrap items-center gap-2 text-sm"><span>Suggested title · {suggestedTitle}</span>
+        }}/><Image src={o.icon} alt="" width={22} height={22} unoptimized data-studio-wordmark />{o.topic}</label>)}</div>
+      {suggestedTitle && <div className="mt-2 flex flex-wrap items-center gap-2 text-sm" data-studio-enter><span>Suggested title · {suggestedTitle}</span>
         <Button type="button" variant="outline" size="sm" onClick={()=>{onChange({...step,title:suggestedTitle});setSuggestedTitle("")}}>Use suggested title</Button>
         <Button type="button" variant="ghost" size="sm" onClick={()=>setSuggestedTitle("")}>Keep my title</Button></div>}
     </fieldset>
@@ -120,12 +120,15 @@ export function StepFields({step, lessons, otherExam, characters, assets, onChan
           className="min-h-[54px] rounded-[24px] px-4" maxLength={160} value={o.public_focus} onChange={e=>onChange({...step,
             objectives:step.objectives.map(row=>row.id===o.id?{...row,public_focus:e.target.value}:row)})}/>)}
       </div>
-      <div className="mt-2 grid gap-2 sm:grid-cols-3">{suggestions.map(s=><Button type="button" className="whitespace-normal" variant="outline" key={s} onClick={()=>{setTemplate(s);setReplaceId("")}}>{s}</Button>)}</div>
-      {template && <div className="mt-3 grid gap-2 rounded-lg border bg-secondary p-3 text-sm" aria-label="Suggested objective">
+      <div className="mt-2 grid gap-2 sm:grid-cols-3">{suggestions.map(s=><Button type="button" className="whitespace-normal aria-pressed:border-ring aria-pressed:bg-accent" variant="outline" key={s} aria-pressed={template===s} onClick={()=>{setTemplate(s);setReplaceId("")}}>{s}</Button>)}</div>
+      {template && <div key={template} className="mt-3 grid gap-2 rounded-lg border bg-secondary p-3 text-sm" aria-label="Suggested objective" data-studio-enter>
         <strong>{templates[template].public_focus}</strong><p>Full evidence · {templates[template].demonstrated}</p>
         <p>Partial evidence · {templates[template].partly_demonstrated}</p><p>Opportunity · {templates[template].opportunity}</p>
-        <label>Apply suggestion<select className="ml-2 max-w-full rounded border bg-card p-2" value={replaceId} onChange={e=>setReplaceId(e.target.value)}>
-          <option value="">Add an objective</option>{step.objectives.map((o,i)=><option key={o.id} value={o.id}>Replace objective {i+1} · {o.public_focus}</option>)}</select></label>
+        <Label htmlFor="step-apply-suggestion">Apply suggestion</Label>
+        <SelectField id="step-apply-suggestion" value={replaceId} onValueChange={setReplaceId} disabled={disabled} options={[
+          { value: "", label: "Add an objective" },
+          ...step.objectives.map((o,i)=>({ value: o.id, label: `Replace objective ${i+1} · ${o.public_focus}` })),
+        ]} />
         <div className="flex flex-wrap gap-2"><Button type="button" size="sm" disabled={!replaceId && step.objectives.length>=16} onClick={()=>applyTemplate(template)}>
           {replaceId ? "Replace selected wording" : "Add suggested objective"}</Button>
         <Button type="button" size="sm" variant="outline" onClick={()=>setTemplate(null)}>Dismiss suggestion</Button></div>

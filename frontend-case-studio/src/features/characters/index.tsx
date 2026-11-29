@@ -1,19 +1,19 @@
 "use client"
 
 import Image from "next/image"
-import { Check, ChevronDown, ChevronUp, Info } from "lucide-react"
-import { Select } from "radix-ui"
+import { Check, Info } from "lucide-react"
 import { useEffect, useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { SelectField } from "@/components/ui/select-field"
 import { Textarea } from "@/components/ui/textarea"
 import { EditorSheet } from "@/components/editor-sheet"
 import { cn } from "@/lib/utils"
 import { characterSchema, type Assets, type Character, type Difficulty } from "@/lib/contracts"
-import styles from "./choices.module.css"
+import styles from "@/components/ui/choice.module.css"
 
 export const titleCase = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 const portraits = new Set(["daniel-v1", "leyla-v1", "mara-v1", "jonas-v1", "eva-v1"])
@@ -76,7 +76,7 @@ export function CharacterPicker({
         {characters.map((c) => (
           <label
             key={c.id}
-            className="relative flex w-[98px] cursor-pointer flex-col items-center gap-2 rounded-xl px-1 py-2 text-center text-sm transition-colors hover:bg-accent/60 has-checked:bg-accent has-checked:[&>img]:ring-2 has-checked:[&>img]:ring-mint has-checked:[&>img]:ring-offset-2 has-checked:[&>img]:ring-offset-card has-focus-visible:ring-2 has-focus-visible:ring-ring"
+            className={cn(styles.option, styles.portrait, "flex w-[98px] flex-col items-center gap-2 rounded-xl border px-1 py-2 text-center text-sm wrap-anywhere")}
           >
             <input
               type="radio"
@@ -90,9 +90,7 @@ export function CharacterPicker({
             <Portrait name={c.name} portraitKey={c.portrait_key} size={68} />
             <span>{c.name}</span>
             {selectedId === c.id && (
-              <span aria-hidden="true" className="absolute right-2 top-1 text-mint">
-                ✓
-              </span>
+              <Check aria-hidden="true" className="absolute end-1.5 top-1.5 size-4 rounded-full bg-card p-0.5 text-(--link)" />
             )}
           </label>
         ))}
@@ -437,24 +435,13 @@ export function CharacterSettings({
           <summary className="cursor-pointer">Portrait and patient delivery</summary>
           <div className="mt-3 grid gap-3">
             <Label htmlFor="portrait">Portrait</Label>
-            <Select.Root value={value.portrait_key} disabled={busy} onValueChange={(key) => change("portrait_key", key)}>
-              <Select.Trigger id="portrait" className="flex min-h-10 w-full items-center justify-between gap-3 rounded-md border bg-secondary px-3 py-2 text-left text-sm disabled:opacity-50">
-                <Select.Value />
-                <Select.Icon asChild><ChevronDown aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" /></Select.Icon>
-              </Select.Trigger>
-              <Select.Portal>
-                <Select.Content position="popper" sideOffset={6}
-                  className="z-50 max-h-[var(--radix-select-content-available-height)] w-[var(--radix-select-trigger-width)] overflow-hidden rounded-md border bg-popover text-popover-foreground shadow-md">
-                  <Select.ScrollUpButton className="flex justify-center py-1"><ChevronUp aria-hidden="true" className="size-4" /></Select.ScrollUpButton>
-                  <Select.Viewport className="p-1.5">
-                    {!assets.portraits.some((p) => p.key === value.portrait_key) &&
-                      <PortraitOption value={value.portrait_key}>Current portrait</PortraitOption>}
-                    {assets.portraits.map((p) => <PortraitOption key={p.key} value={p.key}>{p.label}</PortraitOption>)}
-                  </Select.Viewport>
-                  <Select.ScrollDownButton className="flex justify-center py-1"><ChevronDown aria-hidden="true" className="size-4" /></Select.ScrollDownButton>
-                </Select.Content>
-              </Select.Portal>
-            </Select.Root>
+            <SelectField id="portrait" value={value.portrait_key} disabled={busy}
+              onValueChange={(key) => change("portrait_key", key)}
+              options={[
+                ...(!assets.portraits.some(p => p.key === value.portrait_key)
+                  ? [{ value: value.portrait_key, label: "Current portrait" }] : []),
+                ...assets.portraits.map(p => ({ value: p.key, label: p.label })),
+              ]} />
             <Label htmlFor="delivery">Patient delivery</Label>
             <Textarea
               id="delivery"
@@ -467,15 +454,6 @@ export function CharacterSettings({
         </details>
       </fieldset>
     </EditorSheet>
-  )
-}
-
-function PortraitOption({ value, children }: { value: string; children: string }) {
-  return (
-    <Select.Item value={value} className="relative flex min-h-9 cursor-default items-center rounded-sm py-2 pl-3 pr-9 text-sm outline-none data-highlighted:bg-accent">
-      <Select.ItemText>{children}</Select.ItemText>
-      <Select.ItemIndicator className="absolute right-3"><Check aria-hidden="true" className="size-4" /></Select.ItemIndicator>
-    </Select.Item>
   )
 }
 
