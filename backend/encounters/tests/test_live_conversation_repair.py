@@ -63,7 +63,8 @@ def test_repair_cues_one_complete_holding_reply_without_blocking_audio_or_leakin
             assert peer.offer_farewell("farewell-1")
             await peer.farewell_writer
             assert sent[-1]["event_id"] == "farewell-1"
-            assert sent[-1]["content"] == "Thank you for talking with me. Goodbye."
+            assert sent[-1]["type"] == "session.instructions.append" and sent[-1]["delegation_id"] is None
+            assert "<say>Goodbye.</say>" in sent[-1]["content"]
         finally:
             peer.reader.cancel()
             await asyncio.gather(peer.reader, return_exceptions=True)
@@ -78,10 +79,11 @@ def test_repair_does_not_override_farewell_or_keep_writing_on_close(cue):
         started, cancelled = asyncio.Event(), asyncio.Event()
         never_returns = asyncio.Event()
         sent = []
+        event_type = "session.instructions.append" if cue == "farewell" else "session.commentary.append"
 
         async def send(frame):
             sent.append(frame["type"])
-            if frame["type"] == "session.commentary.append":
+            if frame["type"] == event_type:
                 started.set()
                 try:
                     await never_returns.wait()
@@ -100,7 +102,7 @@ def test_repair_does_not_override_farewell_or_keep_writing_on_close(cue):
             await asyncio.wait_for(peer.request_close(), 1)
             assert cancelled.is_set()
             assert not peer.offer_conversation_repair("late", "Just thinking.")
-            assert sent == ["session.commentary.append", "session.close"]
+            assert sent == [event_type, "session.close"]
         finally:
             peer.reader.cancel()
             await asyncio.gather(peer.reader, return_exceptions=True)

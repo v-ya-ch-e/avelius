@@ -119,9 +119,12 @@ def test_practice_farewell_needs_audible_goodbye_and_time_to_respond():
     stream = SimpleNamespace(peer=peer, output=item, last_learner_speech=1.0, student=None)
     wrapup = PracticeWrapUp(2.0, 180)
     assert wrapup.confirmed(stream, 3.0) is None
-    peer.record_farewell_ack({"type": "session.commentary.appended", "client_event_id": "other", "end_ms": 190})
-    assert peer.farewell_applied_at is None
-    peer.record_farewell_ack({"type": "session.commentary.appended", "client_event_id": "farewell", "end_ms": 190})
+    ack = {"type": "session.instructions.appended", "client_event_id": "farewell", "start_ms": 190, "end_ms": 250}
+    for invalid in ({"type": "session.commentary.appended"}, {"client_event_id": "other"}, {"start_ms": 260},
+                    {"start_ms": False}, {"end_ms": 3_600_001}, {"start_ms": -1}):
+        peer.record_farewell_ack({**ack, **invalid})
+        assert peer.farewell_context_start is None
+    peer.record_farewell_ack(ack)
     assert wrapup.confirmed(stream, 4.0) is None
     item.played = True
     item.text = "What should I do before I say goodbye?"
@@ -136,6 +139,49 @@ def test_practice_farewell_needs_audible_goodbye_and_time_to_respond():
     assert wrapup.confirmed(stream, 8.1) == (item.turn_id, "Thank you, goodbye.")
     item.stopped = True
     assert wrapup.confirmed(stream, 9.0) is None
+
+
+def test_instruction_ack_requires_new_played_pcm_and_a_reply_window():
+    async def scenario():
+        public = []
+
+        async def emit(frame):
+            public.append(frame)
+
+        peer = live.LivePeer(None, None, None)
+        peer.farewell_event = "farewell"
+        stream = LiveStream(uuid4(), peer, emit, lambda *_: None)
+        await stream.provider({"type": "session.input_transcript.delta", "event_id": "learner",
+                               "start_ms": 100, "end_ms": 600, "delta": "Thank you for calling."})
+        wrapup = PracticeWrapUp(10.0, 980)
+        peer.record_farewell_ack({"type": "session.instructions.appended", "client_event_id": "farewell",
+                                  "start_ms": 950, "end_ms": 1050})
+        assert peer.farewell_context_start == 950
+        assert wrapup.confirmed(stream, 12.5) is None and not peer.confirmed
+        assert not any(frame["type"] == "audio" for frame in public)
+
+        async def farewell(start, key):
+            await stream.provider({"type": "session.output_audio.delta", "start_ms": start, "end_ms": start + 20,
+                                   "delta": base64.b64encode(b"\x00\x10" * 480).decode()})
+            await stream.provider({"type": "session.output_transcript.delta", "event_id": key,
+                                   "start_ms": start, "end_ms": start + 20, "delta": "Goodbye."})
+            await stream.finish_audio()
+
+        await farewell(970, "old-signoff")
+        await stream.client(Receipt(type="played", turn_id=stream.output.turn_id, samples=stream.output.sent))
+        assert wrapup.confirmed(stream, 12.5) is None
+
+        await farewell(1000, "final-signoff")
+        end = public[-1]
+        assert end["type"] == "audio_end"
+        assert wrapup.confirmed(stream, 13.0) is None
+        turn_id = stream.output.turn_id
+        await stream.client(Receipt(type="played", turn_id=turn_id, samples=end["samples"]))
+        assert wrapup.confirmed(stream, 13.0) is None
+        assert wrapup.confirmed(stream, 14.9) is None
+        assert wrapup.confirmed(stream, 15.0) == (turn_id, "Goodbye.")
+
+    asyncio.run(scenario())
 
 
 @pytest.mark.parametrize("speech,expected", [

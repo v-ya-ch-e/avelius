@@ -27,11 +27,11 @@ class PracticeWrapUp:
     candidate_at: float = 0.0
 
     def confirmed(self, stream, now):
-        applied_at = stream.peer.farewell_applied_at
+        cue_start = stream.peer.farewell_context_start
         item = stream.output
         farewell = spoken_text(item.text) if item else ""
-        if (applied_at is None or not item or now - self.offered_at > FAREWELL_SECONDS
-                or item.start_ms < max(applied_at, self.output_boundary) or not item.played
+        if (cue_start is None or not item or now - self.offered_at > FAREWELL_SECONDS
+                or item.start_ms < max(cue_start, self.output_boundary) or not item.played
                 or item.stopped or not is_clear_farewell(farewell)):
             self.candidate = None
             return None

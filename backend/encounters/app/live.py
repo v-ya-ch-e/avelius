@@ -26,6 +26,11 @@ CONVERSATION_REPAIR = (
     "If unsure, say what concerns you or ask one specific question that would help you decide. "
     "Keep your character and disclosure boundaries. Give a brief response and leave room for the caller."
 )
+FAREWELL_INSTRUCTION = (
+    "Read the following exactly once, with no introduction: "
+    "<say>Goodbye.</say> "
+    "Then listen. If the caller continues the conversation, respond normally in character."
+)
 MAX_CLIENT_DELEGATIONS = 32
 DELEGATION_LIFETIME_SECONDS = 8
 REPLY_AFTER_CUE_SECONDS = 2
@@ -60,7 +65,7 @@ class LivePeer:
         self.cutoff_writer = None
         self.farewell_event = None
         self.farewell_writer = None
-        self.farewell_applied_at = None
+        self.farewell_context_start = None
         self.repair_event = None
         self.repair_writer = None
         self.repair_cued_at = float("-inf")
@@ -155,11 +160,12 @@ class LivePeer:
                                          or key in (self.farewell_event, self.repair_event))
 
     def record_farewell_ack(self, event):
-        if (self.farewell_event and self.farewell_applied_at is None and event["type"] == "session.commentary.appended"
+        if (self.farewell_event and self.farewell_context_start is None
+                and event["type"] == "session.instructions.appended"
                 and event.get("client_event_id") == self.farewell_event):
-            offset = event.get("end_ms")
-            if type(offset) is int and 0 <= offset <= 3_600_000:
-                self.farewell_applied_at = offset
+            start, end = event.get("start_ms"), event.get("end_ms")
+            if type(start) is int and type(end) is int and 0 <= start <= end <= 3_600_000:
+                self.farewell_context_start = start
 
     def record_delegation(self, event):
         metadata = event.get("delegation")
@@ -233,8 +239,9 @@ class LivePeer:
                 or (self.repair_writer and not self.repair_writer.done())):
             return False
         self.farewell_event = event_id
-        self.farewell_writer = asyncio.create_task(self.send_commentary(
-            event_id, "Thank you for talking with me. Goodbye.", "farewell"))
+        self.farewell_writer = asyncio.create_task(self.send_optional_context(
+            {"type": "session.instructions.append", "delegation_id": None,
+             "event_id": event_id, "content": FAREWELL_INSTRUCTION}, "farewell"))
         return True
 
     def offer_conversation_repair(self, event_id, text):

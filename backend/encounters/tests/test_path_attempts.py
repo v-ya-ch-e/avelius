@@ -294,10 +294,11 @@ def test_live_practice_auto_end_waits_for_the_played_farewell(path_call, monkeyp
             commands.append(event["type"])
             if event["type"] == "session.input_audio.append":
                 await words("full-action", 9000, 9700, "Walk me through a normal working week.")
-            elif event["type"] == "session.commentary.append":
-                await primary.put({"type": "session.commentary.appended", "client_event_id": event["event_id"],
-                                   "end_ms": 10_000})
-                await patient_reply("farewell-words", 10_050, "Thank you. Goodbye.")
+            elif event["type"] == "session.instructions.append":
+                assert event["delegation_id"] is None and "<say>Goodbye.</say>" in event["content"]
+                await primary.put({"type": "session.instructions.appended", "client_event_id": event["event_id"],
+                                   "start_ms": 10_000, "end_ms": 10_100})
+                await patient_reply("farewell-words", 10_050, "Goodbye.")
             elif event["type"] == "session.close":
                 terminal = {"type": "session.closed", "session": {"id": "live-test"}}
                 await primary.put(terminal)
@@ -355,8 +356,8 @@ def test_live_practice_auto_end_waits_for_the_played_farewell(path_call, monkeyp
     repeated = client.post(url + "/end", headers=headers, json={"reason": "ended_by_student"}).json()
     assert (repeated["outcome"], repeated["ended_at"]) == (attempt["outcome"], attempt["ended_at"])
     turns = client.get(url + "/transcript", headers=headers).json()["turns"]
-    assert turns[-1]["delivery"] == "played" and turns[-1]["text"] == "Thank you. Goodbye."
-    assert commands.count("session.commentary.append") == 1 and commands.count("session.close") == 1
+    assert turns[-1]["delivery"] == "played" and turns[-1]["text"] == "Goodbye."
+    assert commands.count("session.instructions.append") == 1 and commands.count("session.close") == 1
     assert assessment_jobs.run_once(lambda: now() + timedelta(seconds=20), kind="review")
     response = client.get(url, headers=headers)
     assert response.status_code == 200
