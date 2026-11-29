@@ -21,7 +21,7 @@ export type StepEdits = { opened: DraftView; pending: PathDraft; stepId: string 
 type Pending =
   | { kind: "step"; pathId: string; editing: string | null; draft: StepEdits }
   | { kind: "character"; initial: Character; value: Character; isNew: boolean }
-type Identity = { api: StudioApi; workspace: Workspace } & (
+type Identity = { api: StudioApi; workspace: Workspace; isCurrent: () => boolean } & (
   { mode: "account"; account: StudioAccount } | { mode: "legacy"; account: null }
 )
 type WorkspaceSource = { mode: "account"; account: StudioAccount; marker: SessionChange | null } | { mode: "legacy"; token: string }
@@ -86,6 +86,8 @@ function StudioWorkspaceSession({ pathname, children }: { pathname: string | nul
   const resumeCoursesHref = lastCoursesLocation === "catalogue" ? "/paths/" : lastCoursesLocation
     ? builderHref(lastCoursesLocation.pathId, lastCoursesLocation.stepId, lastCoursesLocation.lessonId) : null
   const educatorId = session?.workspace.educator_id
+  const mode = session?.mode
+  const isCurrent = session?.isCurrent
   const currentApi = session?.api
   const rememberEdit = useCallback((value: Pending | null) => {
     if (currentApi && currentApi === live.current) remember(value)
@@ -99,8 +101,8 @@ function StudioWorkspaceSession({ pathname, children }: { pathname: string | nul
     })
   }, [currentApi])
   useEffect(() => {
-    if (educatorId) writeCoursesLocation(educatorId, lastCoursesLocation)
-  }, [educatorId, lastCoursesLocation])
+    if (mode && educatorId && isCurrent?.()) writeCoursesLocation(mode, educatorId, lastCoursesLocation)
+  }, [mode, educatorId, isCurrent, lastCoursesLocation])
   useEffect(() => {
     const detect = (e: Event) => {
       const target = e.target
@@ -143,7 +145,7 @@ function StudioWorkspaceSession({ pathname, children }: { pathname: string | nul
     setSession(null)
     setCoursesLocation(null)
     if (forget) {
-      writeCoursesLocation(owner.current?.subject ?? "", null)
+      if (owner.current) writeCoursesLocation(owner.current.mode, owner.current.subject, null)
       owner.current = null
       remember(null)
     }
@@ -191,13 +193,13 @@ function StudioWorkspaceSession({ pathname, children }: { pathname: string | nul
     if (source.mode !== owner.current?.mode || subject !== owner.current.subject) remember(null)
     owner.current = { mode: source.mode, subject }
     live.current = next.api
-    setCoursesLocation(readCoursesLocation(next.workspace))
+    setCoursesLocation(readCoursesLocation(source.mode, next.workspace))
     if (source.mode === "legacy") {
       legacyCredential(source.token.trim())
-      setSession({ ...next, mode: "legacy", account: null })
+      setSession({ ...next, isCurrent, mode: "legacy", account: null })
     } else {
       legacyCredential(null)
-      setSession({ ...next, mode: "account", account: source.account })
+      setSession({ ...next, isCurrent, mode: "account", account: source.account })
     }
   }, [beginWorkspace])
 
@@ -339,6 +341,7 @@ function StudioWorkspaceSession({ pathname, children }: { pathname: string | nul
     }
     if (writeInFlight.current || !tabs.current) return
     const sync = tabs.current
+    const previousOwner = owner.current
     writeInFlight.current = true
     const closing = beginWorkspace(true)
     setProblem(undefined)
@@ -347,6 +350,8 @@ function StudioWorkspaceSession({ pathname, children }: { pathname: string | nul
     void serializeStudioAuth(async () => {
       if (tabs.current !== sync || closing.generation !== generation.current) return
       const marker = sync.publish({ signedOut: true, logoutUnconfirmed: true })
+      // Remove any location saved by another tab before it saw the sign-out marker.
+      if (previousOwner?.mode === "account") writeCoursesLocation("account", previousOwner.subject, null)
       await authClient().logout(closing.controller.signal)
       if (tabs.current === sync && sync.current()?.id === marker.id) sync.publish({ signedOut: true })
     }).catch(() => {

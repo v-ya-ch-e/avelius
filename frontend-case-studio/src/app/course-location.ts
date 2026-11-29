@@ -11,7 +11,14 @@ const storedLocation = z.union([
   z.object({ educatorId: z.string(), catalogue: z.literal(true) }),
 ])
 export type CoursesLocation = z.infer<typeof courseLocation> | "catalogue"
+type CoursesLocationMode = "account" | "legacy"
 const storageKey = "avelius.studio.course-location"
+
+function locationStorage(mode: CoursesLocationMode, subject: string) {
+  return mode === "account"
+    ? { storage: localStorage, key: `${storageKey}.account.${encodeURIComponent(subject)}` }
+    : { storage: sessionStorage, key: storageKey }
+}
 
 export function coursesLocationFor(location: CoursesLocation | null, workspace: Workspace) {
   if (location === "catalogue") return location
@@ -24,9 +31,10 @@ export function resolveCourseSelection(draft: PathDraft, lessonId: string | null
   return { lesson, step }
 }
 
-export function readCoursesLocation(workspace: Workspace): CoursesLocation | null {
+export function readCoursesLocation(mode: CoursesLocationMode, workspace: Workspace): CoursesLocation | null {
   try {
-    const stored = storedLocation.safeParse(JSON.parse(sessionStorage.getItem(storageKey) ?? "null"))
+    const { storage, key } = locationStorage(mode, workspace.educator_id)
+    const stored = storedLocation.safeParse(JSON.parse(storage.getItem(key) ?? "null"))
     if (stored.success && stored.data.educatorId === workspace.educator_id) {
       if ("catalogue" in stored.data) return "catalogue"
       const { pathId, lessonId, stepId } = stored.data
@@ -38,13 +46,15 @@ export function readCoursesLocation(workspace: Workspace): CoursesLocation | nul
   return null
 }
 
-export function writeCoursesLocation(educatorId: string, location: CoursesLocation | null) {
+export function writeCoursesLocation(mode: CoursesLocationMode, educatorId: string, location: CoursesLocation | null) {
   try {
+    const { storage, key } = locationStorage(mode, educatorId)
     if (location) {
       const stored = location === "catalogue" ? { educatorId, catalogue: true } : { educatorId, ...location }
-      sessionStorage.setItem(storageKey, JSON.stringify(stored))
+      storage.setItem(key, JSON.stringify(stored))
+    } else {
+      storage.removeItem(key)
     }
-    else sessionStorage.removeItem(storageKey)
   } catch {
     // Storage is optional for sidebar navigation.
   }
