@@ -20,6 +20,13 @@ set_runtime_value() {
 
 # Optional environment settings override only the named entries in the protected transfer.
 printf '%s\n' "$PRODUCTION_ENV_FILE" > "$work/runtime.env"
+if [[ -n ${AVELIUS_IOS_APP_ID:-} ]]; then
+  if [[ ! $AVELIUS_IOS_APP_ID =~ ^[A-Z0-9]{10}\.app\.avelius\.learner$ ]]; then
+    echo 'Invalid AVELIUS_IOS_APP_ID. Use the signed learner application identifier.' >&2
+    exit 1
+  fi
+  set_runtime_value AVELIUS_IOS_APP_ID "$AVELIUS_IOS_APP_ID"
+fi
 if [[ ${AVELIUS_PRODUCTION_LIVE:-0} == 1 ]]; then
   : "${OPENAI_REALTIME_API_KEY:?Production live requires the voice environment secret}"
   : "${OPENAI_REVIEW_API_KEY:?Production live requires the review environment secret}"

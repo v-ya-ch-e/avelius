@@ -62,7 +62,7 @@ check_account_release() {
 }
 
 verify_serving() {
-  local host body chunk route
+  local host body chunk route ios_app expected_association
   host=$(sed -n 's/^PUBLIC_HOST=//p' runtime.env)
   [[ $host =~ ^[a-z0-9.-]+$ ]] || return 1
   local -a request=(curl --silent --show-error --max-time 10 --resolve "$host:443:127.0.0.1")
@@ -88,7 +88,14 @@ verify_serving() {
     verify_status 200 "${request[@]}" "https://$host/join" || return 1
     verify_status 200 "${request[@]}" "https://$host/join.js" || return 1
     body=$("${request[@]}" --fail "https://$host/.well-known/apple-app-site-association") || return 1
-    [[ $body == *'"applinks"'* ]] || return 1
+    ios_app=$(runtime_value runtime.env AVELIUS_IOS_APP_ID)
+    if [[ -n $ios_app ]]; then
+      printf -v expected_association '{"applinks":{"details":[{"appIDs":["%s"],"components":[{"/":"/join"}]}]},"webcredentials":{"apps":["%s"]}}' \
+        "$ios_app" "$ios_app"
+      [[ $body == "$expected_association" ]] || return 1
+    else
+      [[ $body == *'"applinks"'* ]] || return 1
+    fi
     verify_status 404 "${request[@]}" -X POST "https://$host/internal/v2/auth/resolve" || return 1
     if [[ $(runtime_value runtime.env AVELIUS_ACCOUNTS_ENABLED) == 1 ]]; then
       verify_status 401 "${request[@]}" "https://$host/v2/auth/studio/session" || return 1

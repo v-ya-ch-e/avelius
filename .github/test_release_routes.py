@@ -1,3 +1,4 @@
+import json
 import os
 import subprocess
 import tempfile
@@ -22,7 +23,7 @@ curl() {
     /builder/) printf '<script src="/_next/static/example.js"></script>' ;;
     /_next/static/example.js) ;;
     /join|/join.js) printf 200 ;;
-    /.well-known/apple-app-site-association) printf '{"applinks":{"details":[]}}' ;;
+    /.well-known/apple-app-site-association) printf '%s' "$IOS_ASSOCIATION" ;;
     /v1/*|/v2/*) printf 401 ;;
     *) return 1 ;;
   esac
@@ -41,17 +42,19 @@ verify_serving
 
 
 class ReleaseRoutes(unittest.TestCase):
-    def run_probe(self, manifest, missing="", accounts=False, live_progress=False):
+    def run_probe(self, manifest, missing="", accounts=False, live_progress=False, ios_app="",
+                  association='{"applinks":{"details":[]},"webcredentials":{"apps":[]}}'):
         with tempfile.TemporaryDirectory() as work:
             root = Path(work)
-            (root / "runtime.env").write_text(f"PUBLIC_HOST=example.invalid\nAVELIUS_ACCOUNTS_ENABLED={int(accounts)}\n")
+            (root / "runtime.env").write_text(f"PUBLIC_HOST=example.invalid\nAVELIUS_ACCOUNTS_ENABLED={int(accounts)}\n"
+                                              f"AVELIUS_IOS_APP_ID={ios_app}\n")
             (root / manifest).touch()
             if accounts or live_progress:
                 (root / "Caddyfile").write_text(("/join-config.json\n" if accounts else "") +
                                                 ("live-progress\n" if live_progress else ""))
             result = subprocess.run(
                 ["bash", "-c", VERIFY, "verify", str(RUNTIME)], cwd=work,
-                env=dict(os.environ, MISSING=missing), check=False, timeout=5)
+                env=dict(os.environ, MISSING=missing, IOS_ASSOCIATION=association), check=False, timeout=5)
             return result.returncode, (root / "requests").read_text().splitlines()
 
     def test_current_release_checks_learner_and_studio_before_worker(self):
@@ -110,3 +113,22 @@ class ReleaseRoutes(unittest.TestCase):
             self.assertEqual(validate(configured), 0)
             self.assertNotEqual(validate(configured + "AVELIUS_VOICE_MODE=openai\nAVELIUS_VOICE_DAILY_CALLS=unlimited\n"), 0)
             self.assertNotEqual(validate("AVELIUS_ACCOUNTS_ENABLED=0\n"), 0)
+
+    def test_configured_ios_association_requires_both_entitlements_and_join_path(self):
+        ios_app = "A1B2C3D4E5.app.avelius.learner"
+        association = json.dumps({
+            "applinks": {"details": [{"appIDs": [ios_app], "components": [{"/": "/join"}]}]},
+            "webcredentials": {"apps": [ios_app]},
+        }, separators=(",", ":"))
+        status, _ = self.run_probe("compose.yaml", accounts=True, ios_app=ios_app, association=association)
+        self.assertEqual(status, 0)
+
+        status, _ = self.run_probe("compose.yaml", accounts=True, ios_app=ios_app)
+        self.assertNotEqual(status, 0)
+        for response in (association.replace(ios_app, "0000000000.app.avelius.learner"),
+                         association.replace('"/join"', '"/different"'),
+                         association.replace(f'"apps":["{ios_app}"]', '"apps":[]')):
+            with self.subTest(response=response):
+                status, routes = self.run_probe("compose.yaml", accounts=True, ios_app=ios_app, association=response)
+                self.assertNotEqual(status, 0)
+                self.assertEqual(routes[-1], "/.well-known/apple-app-site-association")
