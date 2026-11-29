@@ -68,8 +68,6 @@ For example, Mara’s practice brief can invite the learner to explore a typical
 
 ## Manage characters
 
-Show **Characters** as the current page in the workspace navigation row, including while the catalogue loads.
-
 At desktop width, **Characters** shows a three-column grid. Each card groups a prominent portrait or initials, the full name and a short excerpt of the saved patient delivery. Show the voice, attitude and default difficulty in wrapping chips below. The entire card opens **Character settings** by click or keyboard. Restore focus to the card when the editor closes. **Add character** opens the same sheet with new-entry values. Require a nonblank name, available voice, attitude and default difficulty. Use a stable character ID to distinguish entries and keep assignments valid after renaming.
 
 In **Portrait and patient delivery**, show unnamed thumbnails in a compact grid that supports directional keyboard navigation. Mark the selected tile and show its thumbnail in the closed picker. Give each thumbnail a distinct accessible label and retain an **Initials** option. A saved selection appears on the character card and in the assignment picker.

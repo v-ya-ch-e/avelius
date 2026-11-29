@@ -9,7 +9,6 @@ import { CreateCourseAction, StudioWorkspace } from "./studio-workspace"
 import { useStudioRead } from "@/lib/api"
 import { CharacterGrid, CharacterSettings, newCharacter } from "@/features/characters"
 import { PathsCatalogue, builderHref } from "@/features/workspace"
-import { CourseBreadcrumb } from "@/features/workspace/course-breadcrumb"
 import { EditCourseDetails } from "@/features/workspace/course-details"
 import { summarizeCourseDraft, type Assets, type Character, type PathSummary } from "@/lib/contracts"
 import { useStudio } from "./studio-session"
@@ -88,7 +87,6 @@ export function CharactersRoute() {
   return (
     <StudioWorkspace
       location="characters"
-      breadcrumbs={<CourseBreadcrumb ariaLabel="Character navigation" items={[{ label: "Characters" }]} />}
       loading={read.state === "loading"}
       toolbar={read.state === "loading" ? <WorkspaceLoadingToolbar layout="cards" /> : undefined}
       onAddCharacter={read.state === "ready" ? () => setAdd((n) => n + 1) : undefined}
