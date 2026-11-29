@@ -3,6 +3,7 @@
 import Image from "next/image"
 import { Check, Info, LoaderCircle, Square, Volume2 } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
+import { FloatingEditorCard } from "@/components/floating-editor-card"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
@@ -106,6 +107,52 @@ export function DifficultyChoices({
     </fieldset>
   )
 }
+function CharacterCard({ character, voices, onEdit }: {
+  character: Character
+  voices: Assets["voices"]
+  onEdit?: (character: Character, trigger: HTMLButtonElement) => void
+}) {
+  return (
+    <Card
+      id={onEdit ? `character-card-${character.id}` : undefined}
+      className={cn(
+        "relative min-w-0 gap-3 rounded-[20px] p-4 shadow-none",
+        onEdit && "transition-[background-color,border-color,opacity] duration-200 ease-(--studio-ease) focus-within:border-ring hover:border-ring/60 hover:bg-secondary active:bg-accent/60 data-[editor-card-lifted]:opacity-20",
+      )}
+    >
+      <div className="flex items-start gap-3.5">
+        <div aria-hidden="true" className="grid shrink-0 rounded-full ring-1 ring-border [&>span]:text-2xl">
+          <Portrait name={character.name} portraitKey={character.portrait_key} size={72} />
+        </div>
+        <div className="min-w-0 flex-1">
+          <h2 className="text-xl leading-tight font-semibold wrap-anywhere">{character.name}</h2>
+          <p className="mt-1 line-clamp-2 text-sm leading-snug wrap-anywhere text-muted-foreground">{character.delivery}</p>
+        </div>
+      </div>
+      <div className="mt-auto flex flex-wrap gap-1.5 border-t pt-3">
+        {[
+          [voices.find(voice => voice.key === character.voice_key)?.label ?? "Voice unavailable", "mic"],
+          [titleCase(character.attitude), "attitude"],
+          [titleCase(character.default_difficulty), "difficulty"],
+        ].map(([label, glyph]) => (
+          <Badge key={glyph} variant="secondary" className="min-h-7 max-w-full gap-1 bg-accent px-2 whitespace-normal">
+            <Glyph name={glyph} size={14} />
+            <span className="min-w-0 wrap-anywhere">{label}</span>
+          </Badge>
+        ))}
+      </div>
+      {onEdit && <button
+        id={`edit-character-${character.id}`}
+        type="button"
+        className="absolute -inset-px cursor-pointer rounded-[inherit]"
+        onClick={event => onEdit(character, event.currentTarget)}
+        aria-label={`Edit ${character.name}`}
+        aria-haspopup="dialog"
+      />}
+    </Card>
+  )
+}
+
 export function CharacterGrid({
   characters,
   assets,
@@ -127,46 +174,7 @@ export function CharacterGrid({
       </h1>
       {!characters.length && <p>No characters are assigned to this workspace.</p>}
       <div className="grid gap-x-3 gap-y-5 md:grid-cols-2 xl:grid-cols-3">
-        {characters.map((c) => (
-          <Card
-            key={c.id}
-            className="relative min-w-0 gap-3 rounded-[20px] p-4 shadow-none transition-colors duration-200 ease-(--studio-ease) focus-within:border-ring hover:border-ring/60 hover:bg-secondary active:bg-accent/60"
-          >
-            <div className="flex items-start gap-3.5">
-              <div aria-hidden="true" className="grid shrink-0 rounded-full ring-1 ring-border [&>span]:text-2xl">
-                <Portrait name={c.name} portraitKey={c.portrait_key} size={72} />
-              </div>
-              <div className="min-w-0 flex-1">
-                <h2 className="text-xl leading-tight font-semibold wrap-anywhere">{c.name}</h2>
-                <p className="mt-1 line-clamp-2 text-sm leading-snug wrap-anywhere text-muted-foreground">{c.delivery}</p>
-              </div>
-            </div>
-            <div className="mt-auto flex flex-wrap gap-1.5 border-t pt-3">
-              {[
-                [assets.voices.find((v) => v.key === c.voice_key)?.label ?? "Voice unavailable", "mic"],
-                [titleCase(c.attitude), "attitude"],
-                [titleCase(c.default_difficulty), "difficulty"],
-              ].map(([label, glyph]) => (
-                <Badge
-                  key={glyph}
-                  variant="secondary"
-                  className="min-h-7 max-w-full gap-1 bg-accent px-2 whitespace-normal"
-                >
-                  <Glyph name={glyph} size={14} />
-                  <span className="min-w-0 wrap-anywhere">{label}</span>
-                </Badge>
-              ))}
-            </div>
-            <button
-              id={"edit-character-" + c.id}
-              type="button"
-              className="absolute -inset-px cursor-pointer rounded-[inherit]"
-              onClick={(event) => onEdit(c, event.currentTarget)}
-              aria-label={`Edit ${c.name}`}
-              aria-haspopup="dialog"
-            />
-          </Card>
-        ))}
+        {characters.map(character => <CharacterCard key={character.id} character={character} voices={assets.voices} onEdit={onEdit} />)}
       </div>
     </section>
   )
@@ -263,6 +271,11 @@ export function CharacterSettings({
       onSave={submit}
       onCancel={onCancel}
       returnFocus={returnFocus}
+      context={!isNew && <FloatingEditorCard sourceId={`character-card-${initial.id}`} className="max-w-md">
+        <section aria-label="Character preview">
+          <CharacterCard character={value} voices={assets.voices} />
+        </section>
+      </FloatingEditorCard>}
     >
       <fieldset disabled={busy} className="grid min-w-0 gap-7">
         {error && (

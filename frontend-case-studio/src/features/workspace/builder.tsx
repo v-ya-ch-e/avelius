@@ -132,7 +132,7 @@ export function CourseBuilder({ saved, characters, selectedLessonId, selectedSte
             const practice = isDestination ? members.filter(step => step.mode === "practice" && step.id !== active.item.id) : []
             const nextStep = isDestination ? practice[position.index] ?? members.find(step => step.mode === "exam") : undefined
             return <section key={lesson.id} className={lessonStyles.lesson} aria-labelledby={`lesson-${lesson.id}`}
-              data-sort-lesson={lesson.id} data-drop-before={nextLesson?.id === lesson.id || undefined}
+              id={`lesson-card-${lesson.id}`} data-sort-lesson={lesson.id} data-drop-before={nextLesson?.id === lesson.id || undefined}
               data-drag-source={active?.item.kind === "lesson" && active.item.id === lesson.id || undefined}>
               <div className={lessonStyles.header} data-sort-anchor
                 data-selected={selectedLessonId === lesson.id && !selected || undefined}>

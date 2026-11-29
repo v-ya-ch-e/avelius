@@ -1,8 +1,3 @@
-.slot {
-  min-width: 0;
-  margin-block-end: 1.25rem;
-}
-
 .card {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -23,52 +18,8 @@
 }
 
 @media (min-width: 70rem) and (min-height: 34rem) {
-  .slot {
-    position: absolute;
-    inset-block-start: clamp(2rem, 15vh, 8.5rem);
-    inset-inline-end: calc(100% + 1.5rem);
-    width: min(40rem, calc(100vw - 47rem));
-    margin: 0;
-  }
-
-  .card {
-    max-block-size: calc(100dvh - clamp(2rem, 15vh, 8.5rem) - 1.5rem);
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    padding: 16px;
-    box-shadow: 0 24px 60px -18px rgb(4 11 24 / .54), 0 3px 10px rgb(4 11 24 / .12);
-    transform-origin: left top;
-  }
-
+  .card { padding: 16px; }
   .card > ol { display: grid; }
   .step { grid-template-columns: minmax(0, 1fr); }
   .row { display: flex; gap: 8px; padding: 8px 10px; align-items: center; }
-
-  :global([data-slot="sheet-content"][data-state="open"]) .card {
-    animation: lesson-rise var(--studio-sheet-enter) var(--studio-ease) both;
-  }
-
-  :global([data-slot="sheet-content"][data-state="closed"]) .card {
-    animation: lesson-return var(--studio-sheet-exit) ease-in both;
-  }
-}
-
-@keyframes lesson-rise {
-  from {
-    opacity: .3;
-    transform: translate3d(calc(var(--lesson-from-x, 12px) - var(--lesson-entry-offset, 0px)), var(--lesson-from-y, 20px), 0) scale(.98);
-  }
-  to { opacity: 1; transform: none; }
-}
-
-@keyframes lesson-return {
-  from { opacity: 1; transform: none; }
-  to {
-    opacity: 0;
-    transform: translate3d(calc(var(--lesson-from-x, 0px) - var(--lesson-exit-offset, 0px)), var(--lesson-from-y, 12px), 0) scale(.98);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  :global([data-slot="sheet-content"][data-state]) .card { animation: none; }
 }
