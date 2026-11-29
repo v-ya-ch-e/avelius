@@ -6,7 +6,6 @@ import { Button } from "@/components/ui/button"
 import {
   Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger,
 } from "@/components/ui/dialog"
-import { SelectField } from "@/components/ui/select-field"
 import type { CaseSource, Character, Step } from "@/lib/contracts"
 import { AssessmentFields } from "./assessment"
 import { LearnerBriefFields, PatientRoleFields } from "./case-fields"
@@ -16,11 +15,11 @@ import { AssignmentPreview } from "./preview"
 import styles from "./scenario.module.css"
 
 const sections = {
-  brief: { label: "Learner brief", icon: FileText },
-  patient: { label: "Patient role", icon: UserRound },
-  facts: { label: "Facts & reactions", icon: ListTree },
-  assessment: { label: "Assessment", icon: ClipboardCheck },
-  preview: { label: "Preview", icon: ScanEye },
+  brief: { label: "Learner brief", phoneLabel: "Brief", icon: FileText },
+  patient: { label: "Patient role", phoneLabel: "Patient", icon: UserRound },
+  facts: { label: "Facts & reactions", phoneLabel: "Facts", icon: ListTree },
+  assessment: { label: "Assessment", phoneLabel: "Scoring", icon: ClipboardCheck },
+  preview: { label: "Preview", phoneLabel: "Preview", icon: ScanEye },
 }
 
 export function AssignmentEditor({
@@ -95,18 +94,15 @@ export function AssignmentEditor({
       <div className={styles.layout}>
         <nav aria-label="Scenario sections" className={styles.nav}>
           {scenarioSections.map(key => {
-            const { label, icon: Icon } = sections[key]
-            return <button key={key} type="button" aria-current={active === key ? "page" : undefined}
+            const { label, phoneLabel, icon: Icon } = sections[key]
+            return <button key={key} type="button" aria-label={label} aria-current={active === key ? "page" : undefined}
               aria-controls="scenario-panel" onClick={() => select(key)}>
-              <Icon size={17} aria-hidden="true" className="shrink-0" />{label}
+              <Icon size={17} aria-hidden="true" className="shrink-0" />
+              <span className={styles.sectionLabel}>{label}</span>
+              <span className={styles.phoneLabel} aria-hidden="true">{phoneLabel}</span>
             </button>
           })}
         </nav>
-        <div className={styles.sectionPicker}>
-          <label htmlFor="scenario-section" className="sr-only">Scenario section</label>
-          <SelectField id="scenario-section" value={active} onValueChange={select}
-            options={scenarioSections.map(value => ({ value, label: sections[value].label }))} />
-        </div>
         <div className={styles.scroll} ref={scroll}>
           <section id="scenario-panel" className={styles.panel} aria-labelledby="scenario-panel-title">
             <div>

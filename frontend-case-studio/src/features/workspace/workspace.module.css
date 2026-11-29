@@ -117,6 +117,10 @@
   .pathStatus { grid-column: 2; grid-row: 2; justify-self: end; }
 }
 @media (max-width: 710px) {
+  :global(html):has(.navigation) {
+    --workspace-nav-clearance: calc(4.5rem + env(safe-area-inset-bottom));
+    scroll-padding-block-end: var(--workspace-nav-clearance);
+  }
   .shell {
     display: block;
     --workspace-gutter: .875rem;
@@ -126,9 +130,10 @@
     position: static;
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas: "brand account" "nav nav";
+    grid-template-areas: "brand account";
     align-items: center;
     height: auto;
+    overflow: visible;
     padding: max(.5rem, env(safe-area-inset-top)) var(--workspace-gutter) .625rem;
     gap: .375rem .5rem;
     border-inline-end: 0;
@@ -136,8 +141,30 @@
   }
   .brand { grid-area: brand; min-height: 40px; margin: 0; padding: 0; }
   .brand > * { max-width: 100%; }
-  .sidebar nav { grid-area: nav; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; }
-  .navItem { min-height: 44px; justify-content: center; padding-inline: .375rem; overflow-wrap: anywhere; }
+  .navigation {
+    position: fixed;
+    z-index: 20;
+    inset: auto 0 0;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: .375rem;
+    padding: .375rem max(var(--workspace-gutter), env(safe-area-inset-right)) calc(.375rem + env(safe-area-inset-bottom)) max(var(--workspace-gutter), env(safe-area-inset-left));
+    border-block-start: 1px solid var(--sidebar-border);
+    background: var(--sidebar);
+    box-shadow: 0 -4px 20px rgb(4 11 24 / .12);
+    view-transition-name: studio-bottom-navigation;
+  }
+  .navigation .navItem {
+    min-height: 3.25rem;
+    flex-direction: column;
+    justify-content: center;
+    gap: .25rem;
+    padding: .375rem .25rem;
+    font-size: .75rem;
+    line-height: 1.2;
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
+  .navItem > .icon { width: 20px; height: 20px; object-fit: contain; }
   .account { grid-area: account; display: flex; align-items: center; padding: 0; margin: 0; }
   .themeToggle { margin: 0; }
   .accountToggle { width: 44px; min-height: 44px; justify-content: center; border-radius: 50%; }
@@ -146,7 +173,7 @@
   .header { align-items: start; min-height: 0; padding-block: .75rem 0; }
   .header[aria-hidden=true] { display: none; }
   .breadcrumbs { flex-basis: 100%; }
-  .content { padding-block: 1.125rem max(3rem, env(safe-area-inset-bottom)); }
+  .content { padding-block: 1.125rem calc(1rem + var(--workspace-nav-clearance)); }
   .toolbar { width: 100%; margin: 0; }
   .toolbar > button, .toolbar > a { min-height: 44px; white-space: normal; }
   .publicationStatus { min-height: 30px; padding-inline: .625rem; }
@@ -171,13 +198,9 @@
   .desktopInspector { display: none; }
 }
 @media (max-width: 420px) {
-  .navItem { column-gap: .25rem; }
   .stepPatient { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px; width: 100%; text-align: start; }
   .stepPatient > span:last-child { justify-self: start; }
   .toolbar:has(.publicationStatus) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .toolbar:has(.publicationStatus) > button { min-width: 0; }
   .toolbar .publicationStatus { grid-column: 1 / -1; justify-self: start; }
-}
-@media (max-width: 360px) {
-  .navItem > :is(svg, .icon) { display: none; }
 }

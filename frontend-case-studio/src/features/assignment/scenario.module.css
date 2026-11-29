@@ -99,7 +99,7 @@
   font-weight: 650;
 }
 .nav button[aria-current] svg { color: var(--link); }
-.sectionPicker { display: none; }
+.phoneLabel { display: none; }
 
 .scroll {
   min-width: 0;
@@ -200,13 +200,25 @@
     height: calc(var(--studio-viewport-height, 100dvh) - 2 * var(--scenario-gutter));
   }
   .layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
-  .nav { display: none; }
-  .sectionPicker {
-    display: block;
-    padding: .5rem .875rem;
-    border-bottom: 1px solid var(--border);
-    background: var(--card);
+  .nav {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: .25rem;
+    padding: .375rem .5rem;
+    border-inline-end: 0;
+    border-block-end: 1px solid var(--border);
   }
+  .nav button {
+    flex-direction: column;
+    justify-content: center;
+    gap: .25rem;
+    min-height: 44px;
+    padding: .25rem .125rem;
+    font-size: .75rem;
+    line-height: 1.2;
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
+  .nav button:focus-visible { outline-offset: -2px; }
   .header, .footer { padding: .625rem .875rem; }
   .contextTitle { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
   .header button, .footer button { min-width: 44px; min-height: 44px; }
@@ -214,6 +226,10 @@
   .panelTitle { font-size: 1.5rem; }
   .fieldPair { grid-template-columns: minmax(0, 1fr); }
   .header .iconTile { display: none; }
+}
+@media (max-width: 420px) {
+  .sectionLabel { display: none; }
+  .phoneLabel { display: inline; }
 }
 @media (max-width: 25rem) {
   .casePicker { grid-template-columns: minmax(0, 1fr); }

@@ -36,7 +36,7 @@ export function WorkspaceShell({ pathname, resumeCourseHref, account, onSignOut,
       <a className={styles.skipLink} href="#studio-content">Skip to workspace</a>
       <aside className={styles.sidebar} aria-label="Case Studio sidebar">
         <div className={styles.brand}><StudioWordmark /></div>
-        <SidebarNav>
+        <SidebarNav className={styles.navigation}>
           {destinations.map(({ name, href, icon }) =>
             <Button key={name} asChild variant="ghost" className={styles.navItem}>
               <WorkspaceLink href={href} allowNavigation={allowNavigation}
