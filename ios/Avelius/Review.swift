@@ -379,7 +379,7 @@ struct ReviewView: View {
           .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.secondary)
       }
       let count = result.objectives.filter { $0.status == "demonstrated" }.count
-      let total = result.objectives.filter { $0.status != "cannot_assess" }.count
+      let total = result.objectives.count
       let unit = encounter.step.isExam ? "criteria" : "objectives"
       Text("\(count) of \(total) \(unit) fully demonstrated").font(.subheadline).foregroundStyle(
         Theme.secondary)
@@ -486,7 +486,7 @@ struct ReviewView: View {
         VStack(alignment: .leading, spacing: 12) {
           Text("How the score is calculated").font(.headline)
           Text(
-            "Each demonstrated objective earns 1 point, partly demonstrated earns ½, and not observed earns 0. Unassessable objectives are excluded."
+            "Each demonstrated objective earns 1 point, partly demonstrated earns ½, and not observed earns 0. Unassessable objectives are excluded from the score."
           )
           .foregroundStyle(Theme.secondary)
           let assessable = review.objectives.filter { $0.status != "cannot_assess" }
