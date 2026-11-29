@@ -6,13 +6,12 @@ import { builderHref, Chip, WorkspaceIcon, WorkspaceLink, type NavigationGuard }
 import styles from "./workspace.module.css"
 
 export function PathsCatalogue({ paths, error, onRetry, allowNavigation }: {
-  paths: PathSummary[] | null; error?: string; onRetry: () => void; allowNavigation?: NavigationGuard
+  paths: PathSummary[]; error?: string; onRetry: () => void; allowNavigation?: NavigationGuard
 }) {
   const icons = ["path-chat", "path-document", "path-idea"] as const
   return <section aria-labelledby="paths-title">
     <h1 id="paths-title" className={styles.pageTitle}>Courses</h1>
     {error ? <div role="alert" className={styles.notice}>{error}<Button variant="outline" onClick={onRetry}>Retry</Button></div>
-    : !paths ? <p role="status" className={styles.notice}>Loading courses…</p>
     : !paths.length ? <p className={styles.notice}>No courses are assigned to this workspace.</p>
     : <div className={styles.catalogue} role="table" aria-label="Authorized courses">
       <div className={styles.tableHeader} role="row">

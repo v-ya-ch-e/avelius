@@ -116,6 +116,7 @@ For example, an exam author can define three criteria for inviting the concern, 
 - Use the available workspace width for the toolbar, catalogue, builder and character grid with consistent side gutters. Give the sidebar a distinct surface and a divider that follows its position at narrower widths.
 - Keep the dark palette as the default and offer a persistent **Light theme** toggle in the sidebar and on the sign-in screen. In both themes, use readable text, distinct selected states and visible form controls.
 - Animate workspace and step changes, menus, sheets and dialogs with short transitions. Honor the browser’s reduced-motion preference and keep keyboard focus attached to the active view.
+- On reload, show a startup indicator until Studio verifies the tab’s credential. Leave the sidebar mounted when switching routes and show placeholders inside the destination workspace during a slow read. Use a short transition into the loaded content.
 
 Use page 06 at its 1440 px reference width for visual comparison. The shell uses dark navy surfaces, rounded raised panels, Google Sans, muted blue primary actions and restrained mint state cues. Use the page’s shadcn primary, outline and ghost button patterns. Preserve sponsor and product naming. The editing sheet is about 682 px wide at reference size. **Publish this course?** is a compact centered confirmation. [Desktop reference](https://www.figma.com/design/zoIt026PZw6BPAA2iw7O7y/Avelius-Design-System?node-id=113-4)
 

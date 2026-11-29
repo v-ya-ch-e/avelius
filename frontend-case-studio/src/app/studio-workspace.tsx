@@ -8,18 +8,19 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
-import { WorkspaceShell, builderHref } from "@/features/workspace"
+import { WorkspacePage, builderHref } from "@/features/workspace"
 import { StudioError } from "@/lib/api"
 import type { PathDraft } from "@/lib/contracts"
 import { useStudio } from "./studio-session"
 
-export function StudioWorkspace({ toolbar, onAddCharacter, ...props }: ComponentProps<typeof WorkspaceShell> & {
+export function StudioWorkspace({ location, toolbar, onAddCharacter, ...props }: ComponentProps<typeof WorkspacePage> & {
+  location: "paths" | "builder" | "characters" | "attempts"
   onAddCharacter?: () => void
 }) {
-  const addAction = props.location === "paths" ? <CreateCourseAction /> : onAddCharacter && (
+  const addAction = location === "paths" ? <CreateCourseAction /> : onAddCharacter && (
     <Button variant="outline" onClick={onAddCharacter}><UserPlus aria-hidden="true" />Add character</Button>
   )
-  return <WorkspaceShell {...props} toolbar={addAction ? <>{toolbar}{addAction}</> : toolbar} />
+  return <WorkspacePage {...props} toolbar={addAction ? <>{toolbar}{addAction}</> : toolbar} />
 }
 
 function CreateCourseAction() {

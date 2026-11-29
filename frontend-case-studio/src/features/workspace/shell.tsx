@@ -1,6 +1,6 @@
 "use client"
 
-import type { ReactNode } from "react"
+import { ViewTransition, type ReactNode } from "react"
 import { ChevronUp, CircleUserRound, LogOut } from "lucide-react"
 import { DropdownMenu } from "radix-ui"
 import { Badge } from "@/components/ui/badge"
@@ -10,18 +10,16 @@ import { SidebarNav } from "@/components/ui/sidebar"
 import { WorkspaceIcon, WorkspaceLink, type NavigationGuard } from "./shared"
 import styles from "./workspace.module.css"
 
-type Location = "paths" | "builder" | "characters" | "attempts"
 type Props = {
-  location: Location
+  pathname: string | null
   displayName: string
-  toolbar?: ReactNode
   onSignOut: () => void
   allowNavigation?: NavigationGuard
   children: ReactNode
 }
 
-export function WorkspaceShell({ location, displayName, toolbar, onSignOut, allowNavigation, children }: Props) {
-  const primary = location === "characters" ? "Characters" : "Courses"
+export function WorkspaceShell({ pathname, displayName, onSignOut, allowNavigation, children }: Props) {
+  const primary = pathname?.replace(/\/$/, "") === "/characters" ? "Characters" : "Courses"
 
   return (
     <div className={styles.shell}>
@@ -62,12 +60,25 @@ export function WorkspaceShell({ location, displayName, toolbar, onSignOut, allo
           </DropdownMenu.Root>
         </div>
       </aside>
-      <div className={styles.mainColumn}>
-        {toolbar && <header className={styles.header}><div className={styles.toolbar}>{toolbar}</div></header>}
-        <main className={styles.content} id="studio-content" tabIndex={-1} data-studio-enter>{children}</main>
-      </div>
+      <ViewTransition key={pathname} name="studio-workspace" default="none" share="studio-route">
+        <div className={styles.mainColumn}>{children}</div>
+      </ViewTransition>
     </div>
   )
+}
+
+export function WorkspacePage({ toolbar, loading, children }: {
+  toolbar?: ReactNode
+  loading?: boolean
+  children: ReactNode
+}) {
+  return <>
+    {toolbar ? <header className={styles.header}><div className={styles.toolbar}>{toolbar}</div></header>
+      : <div className={styles.header} aria-hidden="true" />}
+    <main className={styles.content} id="studio-content" tabIndex={-1} data-studio-enter={!loading || undefined}>
+      {children}
+    </main>
+  </>
 }
 
 export function BuilderToolbar({ status, onPublish, busy }: {

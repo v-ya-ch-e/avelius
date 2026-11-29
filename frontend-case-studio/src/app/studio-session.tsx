@@ -7,8 +7,10 @@ import { StudioThemeToggle } from "@/components/studio-theme"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { WorkspaceShell } from "@/features/workspace/shell"
 import { openStudio, StudioError, type StudioApi } from "@/lib/api"
 import type { Character, DraftView, PathDraft, Workspace } from "@/lib/contracts"
+import { StudioStartup } from "./workspace-loading"
 
 export type StepEdits = { opened: DraftView; pending: PathDraft; stepId: string }
 type Pending =
@@ -42,6 +44,7 @@ export function StudioSession({ children }: { children: ReactNode }) {
   const pathname = usePathname()
   const [accessGeneration, setAccessGeneration] = useState(0)
   const [session, setSession] = useState<Identity | null>(null)
+  const [restoring, setRestoring] = useState(true)
   const [pending, remember] = useState<Pending | null>(null)
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
@@ -148,9 +151,11 @@ export function StudioSession({ children }: { children: ReactNode }) {
   }, [])
   useEffect(() => {
     let disposed = false
-    queueMicrotask(() => {
+    queueMicrotask(async () => {
+      if (disposed) return
       const token = storedCredential()
-      if (!disposed && token) void enter(token)
+      if (token) await enter(token)
+      if (!disposed) setRestoring(false)
     })
     return () => { disposed = true }
   }, [enter])
@@ -191,8 +196,12 @@ export function StudioSession({ children }: { children: ReactNode }) {
       )}
       {session ? (
         <Context.Provider key={accessGeneration} value={{ ...session, signOut, pending, remember, recordPath }}>
-          {children}
+          <WorkspaceShell pathname={pathname} displayName={session.workspace.display_name} onSignOut={signOut}>
+            {children}
+          </WorkspaceShell>
         </Context.Provider>
+      ) : restoring ? (
+        <StudioStartup />
       ) : (
         <div className="min-h-dvh bg-background">
           <header className="flex min-h-16 flex-wrap items-center gap-3 border-b bg-sidebar px-4 py-2 sm:gap-6 sm:px-6">

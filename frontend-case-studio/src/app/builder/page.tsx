@@ -1,8 +1,9 @@
 import { Suspense } from "react"
 import { BuilderRoute } from "./builder-route"
+import { WorkspaceLoadingPage } from "../workspace-loading"
 export default function Page() {
   return (
-    <Suspense fallback={<p role="status">Loading workspace…</p>}>
+    <Suspense fallback={<WorkspaceLoadingPage message="Loading course…" layout="builder" />}>
       <BuilderRoute />
     </Suspense>
   )

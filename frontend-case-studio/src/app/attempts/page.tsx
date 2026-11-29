@@ -1,8 +1,9 @@
 import { Suspense } from "react"
 import { AttemptsRoute } from "./attempts-route"
+import { WorkspaceLoadingPage } from "../workspace-loading"
 export default function Page() {
   return (
-    <Suspense fallback={<p role="status">Loading evidence…</p>}>
+    <Suspense fallback={<WorkspaceLoadingPage message="Loading evidence…" />}>
       <AttemptsRoute />
     </Suspense>
   )

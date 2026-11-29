@@ -10,7 +10,7 @@ import { StudioWorkspace } from "../studio-workspace"
 import { useStudio } from "../studio-session"
 import { Feedback } from "../workspace-entry"
 export function AttemptsRoute() {
-  const { workspace, api, signOut } = useStudio(),
+  const { workspace, api } = useStudio(),
     params = useSearchParams(),
     router = useRouter()
   const path = params.get("path"),
@@ -19,11 +19,9 @@ export function AttemptsRoute() {
   return (
     <StudioWorkspace
       location="attempts"
-      displayName={workspace.display_name}
       toolbar={authorized && path && <Button asChild variant="outline">
         <Link href={builderHref(path, step)}><ArrowLeft aria-hidden="true" />Back to course</Link>
       </Button>}
-      onSignOut={signOut}
     >
       {path && step && authorized ? (
         <Evidence

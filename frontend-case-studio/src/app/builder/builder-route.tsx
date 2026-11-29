@@ -10,36 +10,22 @@ import { StudioWorkspace } from "../studio-workspace"
 import { useStudioRead, StudioError } from "@/lib/api"
 import type { Assets, Character, DraftView, FieldIssue, PathDraft } from "@/lib/contracts"
 import { useStudio, type StepEdits } from "../studio-session"
-import { Catalogues, Feedback } from "../workspace-entry"
+import { Feedback } from "../workspace-entry"
+import { WorkspaceLoadingPage } from "../workspace-loading"
 
 export function BuilderRoute() {
   const pathId = useSearchParams().get("path")
-  const { api, workspace, signOut } = useStudio()
+  const { api, workspace } = useStudio()
   const read = useStudioRead(pathId ? JSON.stringify([workspace.educator_id, pathId]) : null, (s) =>
-    api.draft(pathId!, s),
+    Promise.all([api.draft(pathId!, s), api.characters(s), api.assets(s)]),
   )
-  if (!pathId || read.state !== "ready")
-    return (
-      <StudioWorkspace location="builder" displayName={workspace.display_name} onSignOut={signOut}>
-        <Feedback
-          message={!pathId ? "Choose a course." : (read.error?.message ?? "Loading saved course…")}
-          back={!pathId || !!read.error}
-          retry={read.error ? read.reload : undefined}
-        />
-      </StudioWorkspace>
-    )
-  return (
-    <Catalogues api={api}>
-      {(characters, assets) => (
-        <BuilderScreen
-          key={read.data.path_id}
-          initial={read.data}
-          characters={characters}
-          assets={assets}
-        />
-      )}
-    </Catalogues>
-  )
+  if (!pathId || read.state === "error") return <StudioWorkspace location="builder">
+    <Feedback message={read.error?.message ?? "Choose a course."} retry={read.error ? read.reload : undefined} back />
+  </StudioWorkspace>
+  if (read.state !== "ready") return <WorkspaceLoadingPage message="Loading course…" layout="builder" />
+
+  const [initial, characters, assets] = read.data
+  return <BuilderScreen key={initial.path_id} initial={initial} characters={characters} assets={assets} />
 }
 
 type Overlay =
@@ -61,7 +47,7 @@ function BuilderScreen({
   characters: Character[]
   assets: Assets
 }) {
-  const { api, workspace, signOut, pending, remember } = useStudio()
+  const { api, pending, remember } = useStudio()
   const router = useRouter(),
     params = useSearchParams()
   const [saved, setSaved] = useState(initial)
@@ -179,8 +165,6 @@ function BuilderScreen({
   return (
     <StudioWorkspace
       location="builder"
-      displayName={workspace.display_name}
-      onSignOut={signOut}
       toolbar={
         <BuilderToolbar
           status={status}

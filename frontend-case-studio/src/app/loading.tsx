@@ -1,3 +1,5 @@
+import { WorkspaceLoadingPage } from "./workspace-loading"
+
 export default function Loading() {
-  return <p className="p-8 text-muted-foreground" role="status">Opening Case Studio…</p>
+  return <WorkspaceLoadingPage message="Loading workspace…" />
 }

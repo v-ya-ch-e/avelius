@@ -2,26 +2,23 @@
 
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { useCallback, useEffect, useState, type ReactNode } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { StudioWorkspace } from "./studio-workspace"
-import { useStudioRead, type StudioApi } from "@/lib/api"
+import { useStudioRead } from "@/lib/api"
 import { CharacterGrid, CharacterSettings, newCharacter } from "@/features/characters"
 import { PathsCatalogue, builderHref } from "@/features/workspace"
 import type { Assets, Character } from "@/lib/contracts"
 import { useStudio } from "./studio-session"
+import { WorkspaceLoading, WorkspaceLoadingPage } from "./workspace-loading"
 
 export function WorkspaceEntry() {
-  const { workspace } = useStudio()
+  const { workspace: { current_path_id: currentPathId } } = useStudio()
   const router = useRouter()
   useEffect(() => {
-    router.replace(workspace.current_path_id ? builderHref(workspace.current_path_id) : "/paths/")
-  }, [router, workspace])
-  return (
-    <p role="status" className="p-8">
-      Opening workspace…
-    </p>
-  )
+    router.replace(currentPathId ? builderHref(currentPathId) : "/paths/")
+  }, [router, currentPathId])
+  return <WorkspaceLoadingPage message="Opening workspace…" />
 }
 export function Feedback({
   message,
@@ -49,55 +46,41 @@ export function Feedback({
   )
 }
 export function PathsRoute() {
-  const { api, workspace, signOut } = useStudio()
+  const { api, workspace } = useStudio()
   const paths = useStudioRead(workspace.educator_id, (s) => api.workspace(s))
+  const loading = paths.state === "loading"
   return (
-    <StudioWorkspace location="paths" displayName={workspace.display_name} onSignOut={signOut}>
-      <PathsCatalogue
-        paths={paths.data?.paths ?? null}
-        error={paths.error?.message}
-        onRetry={paths.reload}
-      />
+    <StudioWorkspace location="paths" loading={loading}>
+      {loading ? <WorkspaceLoading message="Loading courses…" /> : <PathsCatalogue
+        paths={paths.data?.paths ?? []} error={paths.error?.message} onRetry={paths.reload}
+      />}
     </StudioWorkspace>
   )
 }
-export function Catalogues({
-  api,
-  children,
-}: {
-  api: StudioApi
-  children: (characters: Character[], assets: Assets) => ReactNode
-}) {
-  const { workspace } = useStudio()
-  const read = useStudioRead(workspace.educator_id, (s) => Promise.all([api.characters(s), api.assets(s)]))
-  if (read.state === "error") return <Feedback message={read.error.message} retry={read.reload} />
-  if (read.state !== "ready") return <Feedback message="Loading character catalogue…" />
-  return children(read.data[0], read.data[1])
-}
 export function CharactersRoute() {
-  const { api, workspace, signOut } = useStudio()
-  const [catalogue, setCatalogue] = useState(0)
+  const { api, workspace } = useStudio()
+  const read = useStudioRead(workspace.educator_id, (s) => Promise.all([api.characters(s), api.assets(s)]))
   const [focusId, setFocusId] = useState<string>()
   const [add, setAdd] = useState(0)
   const [notice, setNotice] = useState("")
   return (
     <StudioWorkspace
       location="characters"
-      displayName={workspace.display_name}
-      onSignOut={signOut}
-      onAddCharacter={() => {
+      loading={read.state === "loading"}
+      onAddCharacter={read.state === "ready" ? () => {
         setAdd((n) => n + 1)
         setNotice("")
-      }}
+      } : undefined}
     >
       <p role="status" className="text-mint">
         {notice}
       </p>
-      <Catalogues key={catalogue} api={api}>
-        {(characters, assets) => (
+      {read.state === "error" ? <Feedback message={read.error.message} retry={read.reload} />
+        : read.state !== "ready" ? <WorkspaceLoading message="Loading characters…" layout="cards" />
+        : (
           <CharactersScreen
-            characters={characters}
-            assets={assets}
+            characters={read.data[0]}
+            assets={read.data[1]}
             add={add}
             focusId={focusId}
             onCloseAdd={() => setAdd(0)}
@@ -105,11 +88,10 @@ export function CharactersRoute() {
               setFocusId(id)
               setNotice("Character saved.")
               setAdd(0)
-              setCatalogue((n) => n + 1)
+              read.reload()
             }}
           />
         )}
-      </Catalogues>
     </StudioWorkspace>
   )
 }
