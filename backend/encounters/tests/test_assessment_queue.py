@@ -389,10 +389,6 @@ def test_retry_recovers_partial_review_on_same_attempt_and_revision(attempt, mon
         body = json.loads(request.content)
         payload = json.loads(body["input"])
         assert not payload["complete"] and len(payload["turns"]) == 26
-        if body["text"]["format"]["name"] == "call_recap":
-            part = {"type": "output_text", "text": json.dumps({"text": None, "evidence": []})}
-            return httpx.Response(200, json={"status": "completed", "output": [{"type": "message", "content": [part]}]})
-
         def cite(index):
             turn = payload["turns"][index]
             return {"turn_id": turn["id"], "speaker": turn["speaker"], "quote": turn["text"]}

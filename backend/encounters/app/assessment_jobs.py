@@ -1,6 +1,6 @@
 """Coalesced path observations and revision-fenced, higher-priority final assessments."""
 import os
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import timedelta
 from hashlib import sha256
 from uuid import UUID, uuid4
@@ -218,17 +218,6 @@ def prepare(lease, clock):
         if eligible and not _reserve(session, attempt, job, now):
             session.delete(job)
             return None
-        if (not observing and os.getenv("AVELIUS_REVIEW_MODE") == "openai"
-                and {turn["speaker"] for turn in eligible} == {"student", "patient"}):
-            try:
-                # Roll back both optional reservations if either limit is reached.
-                with session.begin_nested():
-                    _reserve_allowance(session, attempt, now, observing=False, requests=1)
-            except AssessmentError as exc:
-                if str(exc) != "review_budget":
-                    raise
-            else:
-                sample = replace(sample, recap_allowed=True)
         return sample
 
 
@@ -256,15 +245,13 @@ def finish(lease, clock, *, content=None, error=None, observed_revision=None):
         elif error:
             attempt.review_status, attempt.review_reason = "failed", error
         else:
-            recap_verified = False
             if isinstance(content, AssessmentResult):
                 from .stream_evidence import store_disclosures
 
                 store_disclosures(session, attempt, content.disclosures)
-                recap_verified = content.recap_verified
                 content = content.review
             session.execute(insert(PathReview).values(attempt_id=attempt.id, revision=job.revision,
-                content=content, recap_verified=recap_verified).on_conflict_do_nothing())
+                content=content).on_conflict_do_nothing())
             attempt.review_status, attempt.review_reason = "available", None
         return True
 

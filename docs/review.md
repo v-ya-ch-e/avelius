@@ -20,9 +20,9 @@ New publications limit the encoded patient facts and disclosure rules to 192 KiB
 
 ### Call recap and next step
 
-When both speakers have verified dialogue and the global and per-subject daily budgets admit a third request, the worker asks the pinned model for a brief recap of what the learner explored and how the patient responded. That request uses only the verified transcript and its completeness. The server checks exact supporting excerpts from both speakers, and the second final assessment request must confirm that the recap is supported by the dialogue before publication.
+The server builds the recap locally from substantive verified excerpts. It selects evidence from the evaluated transcript revision and identifies partial coverage, one-sided dialogue or unavailable dialogue. The two final provider requests cover assessment and verification. Previously approved recaps remain readable on their evaluated revision when their citations still match the saved transcript.
 
-If the recap request is skipped, fails or yields an unsupported summary, the server uses substantive verified excerpts. It applies the same fallback to earlier v2 reviews without an approved recap. The recap indicates partial coverage when the transcript is incomplete and identifies one-sided or unavailable dialogue. A partially demonstrated or missed objective supplies one next step. When none of the practice objectives can be scored, the review offers a published objective as a focus for a future attempt.
+A partially demonstrated or missed objective supplies one next step. When none of the practice objectives can be scored, the review offers a published objective as a focus for a future attempt.
 
 ### Evidence and retries
 

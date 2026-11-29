@@ -96,7 +96,7 @@ def test_review_withholds_a_judgment_if_the_two_checks_find_different_opportunit
         assert selected.results[0].status == "demonstrated"
     choices = iter([first, second])
     monkeypatch.setattr(assessment, "_responses", lambda *_args: next(choices))
-    selected, _, _ = assessment._adjudicate(data.payload(), None, "fictional")
+    selected, _ = assessment._adjudicate(data.payload(), None, "fictional")
     assert selected.results[0].status == "cannot_assess"
 
 
@@ -112,7 +112,7 @@ def test_review_preserves_supported_partial_credit_when_only_strength_differs(mo
     outcomes = iter([first, second])
     monkeypatch.setattr(assessment, "_responses", lambda *_args: next(outcomes))
     payload = data.payload()
-    selected, _, _ = assessment._adjudicate(payload, None, "fictional")
+    selected, _ = assessment._adjudicate(payload, None, "fictional")
     review = build_review(data, payload, selected)
     assert review["assessable_count"] == 1 and review["score_percent"] == 50
     assert review["objectives"][0]["status"] == "partly_demonstrated"
@@ -151,7 +151,7 @@ def test_partial_follow_up_review_keeps_observed_explanation_and_teach_back(monk
     monkeypatch.setattr(assessment, "_responses", lambda *_args: next(responses))
 
     payload = data.payload()
-    selection, findings, _ = assessment._adjudicate(payload, None, "fictional")
+    selection, findings = assessment._adjudicate(payload, None, "fictional")
     review = build_review(data, payload, selection, findings)
     explanation, teach_back = review["objectives"]
     assert explanation["status"] == "demonstrated"
