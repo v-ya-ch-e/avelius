@@ -40,9 +40,8 @@
 .builderPanel [data-slot=card-header], .builderPanel [data-slot=card-content] { padding-inline: clamp(12px, 1.4vw, 20px); }
 .stepHeader { min-height: 32px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .stepHeader h2 { font-weight: 600; }
-.steps { display: grid; gap: 8px; }
-.stepRow { justify-content: flex-start; width: 100%; min-height: 64px; text-align: left; white-space: normal; }
-.stepRow[aria-pressed=true] { border-color: var(--ring); background: var(--accent); }
+.stepRow { justify-content: flex-start; width: 100%; min-width: 0; min-height: 60px; padding-inline-start: 4px; text-align: left; white-space: normal; }
+.stepRow:hover { background: transparent; }
 .stepRow[aria-disabled=true] { cursor: default; }
 .stepRow > .icon:last-child, .rowChevron { transition: transform 180ms var(--studio-ease); }
 .stepRow:not([aria-disabled=true]):is(:hover, :focus-visible) > .icon:last-child,
@@ -56,7 +55,7 @@
 .inspector { display: grid; gap: 16px; }
 .stepOverview { display: grid; gap: 10px; }
 .inspector h3 { font-size: clamp(1.25rem, 1.65vw, 1.55rem); line-height: 1.25; font-weight: 500; overflow-wrap: anywhere; }
-.objectives { border-radius: var(--radius-md); padding: 12px; background: var(--accent); transition: background-color 180ms var(--studio-ease); }
+.objectives { border-block-start: 1px solid var(--border); padding-block-start: 14px; }
 .objectives h4 { display: flex; gap: 10px; align-items: center; font-size: .9rem; font-weight: 600; color: var(--foreground); }
 .objectives p, .objectives ul { margin-top: 8px; font-size: .94rem; }
 .objectives ul { padding-inline-start: 1.25rem; list-style: disc; }

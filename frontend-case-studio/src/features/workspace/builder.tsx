@@ -118,7 +118,7 @@ export function CourseBuilder({ saved, characters, selectedLessonId, selectedSte
   return <section aria-labelledby="builder-title">
     <h1 id="builder-title" className={styles.pageTitle}>{saved.draft.title}</h1>
     <div className={styles.builder}>
-      <Card className={styles.builderPanel}>
+      <Card className={`${styles.builderPanel} border-0 shadow-none`}>
         <CardHeader className={styles.stepHeader}>
           <h2>Lessons</h2>
           <Button id="add-lesson" size="sm" variant="outline" onClick={() => openLesson()} disabled={locked || lessons.length >= 32}>
@@ -141,12 +141,12 @@ export function CourseBuilder({ saved, characters, selectedLessonId, selectedSte
             const nextStep = isDestination ? practice[position.index] ?? members.find(step => step.mode === "exam") : undefined
             return <section key={lesson.id} className={lessonStyles.lesson} aria-labelledby={`lesson-${lesson.id}`}
               data-sort-lesson={lesson.id} data-drop-before={nextLesson?.id === lesson.id || undefined}
-              data-selected-lesson={selectedLessonId === lesson.id && !selected || undefined}
               data-drag-source={active?.item.kind === "lesson" && active.item.id === lesson.id || undefined}>
-              <div className={lessonStyles.header} data-sort-anchor>
+              <div className={lessonStyles.header} data-sort-anchor
+                data-selected={selectedLessonId === lesson.id && !selected || undefined}>
                 <div className={lessonStyles.lessonTitle}>
                   {lessons.length > 1 && <Button type="button" variant="ghost" size="icon" className={lessonStyles.handle}
-                    aria-label={`Reorder lesson: ${lesson.title}`} {...handle({ kind: "lesson", id: lesson.id })}>
+                    title="Reorder lesson" aria-label={`Reorder lesson: ${lesson.title}`} {...handle({ kind: "lesson", id: lesson.id })}>
                     <GripVertical aria-hidden="true" />
                   </Button>}
                   <div className="min-w-0">
@@ -161,7 +161,7 @@ export function CourseBuilder({ saved, characters, selectedLessonId, selectedSte
                   </div>
                 </div>
                 <div className={lessonStyles.actions}>
-                  <Button id={`add-step-${lesson.id}`} size="sm" variant="outline" onClick={() => onAdd(lesson.id)}
+                  <Button id={`add-step-${lesson.id}`} size="sm" variant="ghost" onClick={() => onAdd(lesson.id)}
                     disabled={locked || steps.length >= 32} aria-label={`Add step to ${lesson.title}`}>
                     <WorkspaceIcon name="plus" />Add step
                   </Button>
@@ -183,19 +183,20 @@ export function CourseBuilder({ saved, characters, selectedLessonId, selectedSte
                   </DropdownMenu.Root>
                 </div>
               </div>
-              {lesson.description && <p className="whitespace-pre-wrap wrap-anywhere text-sm text-muted-foreground">{lesson.description}</p>}
-              {(members.length > 0 || isDestination) && <ol className={`${styles.steps} ${lessonStyles.stepList}`}
+              {lesson.description && <p className={lessonStyles.description}>{lesson.description}</p>}
+              {(members.length > 0 || isDestination) && <ol className={lessonStyles.stepList}
                 data-drop-end={isDestination && !nextStep || undefined}>
                 {members.map((step, order) => <li key={step.id} className={lessonStyles.step}
                   data-sort-step={step.mode === "practice" ? step.id : undefined}
+                  data-selected={step.id === selected?.id || undefined}
                   data-drop-before={nextStep?.id === step.id || undefined}
                   data-drag-source={active?.item.kind === "step" && active.item.id === step.id || undefined}>
                   {step.mode === "practice" && canReorderStep &&
                     <Button type="button" variant="ghost" size="icon" className={lessonStyles.handle}
-                      aria-label={`Reorder step: ${step.title}`} {...handle({ kind: "step", id: step.id })}>
+                      title="Reorder practice step" aria-label={`Reorder step: ${step.title}`} {...handle({ kind: "step", id: step.id })}>
                       <GripVertical aria-hidden="true" />
                     </Button>}
-                  <Button type="button" variant="outline" className={styles.stepRow}
+                  <Button type="button" variant="ghost" className={styles.stepRow}
                     aria-disabled={locked || undefined} aria-pressed={step.id === selected?.id}
                     onClick={() => { if (!locked) onSelect(step.id) }}>
                     <span aria-hidden="true" className={styles.ordinal} data-exam={step.mode === "exam"}>{step.mode === "practice" ? order + 1 : "E"}</span>
@@ -212,7 +213,7 @@ export function CourseBuilder({ saved, characters, selectedLessonId, selectedSte
           })}
         </CardContent>
       </Card>
-      <Card className={styles.builderPanel}>
+      <Card className={`${styles.builderPanel} border-0 shadow-none`}>
         <CardHeader className={styles.stepHeader}>
           <h2>{activeLesson && !selected ? "Lesson details" : "Step details"}</h2>
         </CardHeader>

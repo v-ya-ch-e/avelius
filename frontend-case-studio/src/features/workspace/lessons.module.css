@@ -1,17 +1,43 @@
-.list { display: grid; gap: 14px; }
-.lesson { min-width: 0; display: grid; gap: 12px; border: 1px solid var(--border); border-radius: 12px; padding: 12px; }
+.list { display: grid; gap: 16px; }
+.lesson { min-width: 0; display: grid; gap: 8px; }
+.lesson + .lesson { border-block-start: 1px solid var(--border); padding-block-start: 15px; }
 .header, .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.header { justify-content: space-between; }
+.header { position: relative; justify-content: space-between; padding: 4px 6px; border-radius: var(--radius-md); }
 .header h3 { font-weight: 600; overflow-wrap: anywhere; }
 .header p { font-size: .81rem; color: var(--muted-foreground); }
-.lessonTitle, .step { display: flex; gap: 4px; align-items: center; min-width: 0; }
-.step > button:last-child { flex: 1; min-width: 0; width: auto; }
+.lessonTitle { display: flex; flex: 1 1 10rem; gap: 4px; align-items: center; min-width: 0; }
+.actions { margin-inline-start: auto; }
+.description, .stepList { margin-inline-start: clamp(12px, 2.3vw, 28px); }
+.description { padding-inline: 6px; color: var(--muted-foreground); font-size: .875rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.stepList { display: grid; gap: 6px; }
+.step {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr);
+  align-items: center;
+  padding-inline-start: 6px;
+  border-radius: var(--radius-md);
+}
+.step > button:last-child { grid-column: 2; }
+.step:not([data-selected]):has(> button:not([aria-disabled=true]):hover) {
+  background: color-mix(in srgb, var(--accent), var(--surface) 45%);
+}
+.header[data-selected], .step[data-selected] { background: var(--accent); }
+.header[data-selected]::after, .step[data-selected]::after {
+  content: "";
+  position: absolute;
+  inset-block: 8px;
+  inset-inline-start: 0;
+  width: 3px;
+  border-radius: 999px;
+  background: var(--ring);
+  pointer-events: none;
+}
 .handle { color: var(--muted-foreground); cursor: grab; touch-action: none; user-select: none; }
-.handle[data-grabbed] { color: var(--foreground); cursor: grabbing; background: var(--accent); }
+.handle:hover, .handle:focus-visible, .handle[data-grabbed] { color: var(--foreground); background: var(--card); }
+.handle[data-grabbed] { cursor: grabbing; }
 
 .list, .lesson, .stepList, .step { position: relative; }
-.lesson, .step { transition: opacity 160ms var(--studio-ease); }
-.lesson[data-selected-lesson] { border-color: var(--ring); }
+.lesson, .step { transition: opacity 160ms var(--studio-ease), background-color 160ms var(--studio-ease); }
 .lesson[data-drag-source], .step[data-drag-source] { opacity: .56; }
 .list[data-drop-end]::after, .stepList[data-drop-end]::after,
 .lesson[data-drop-before]::before, .step[data-drop-before]::before {
@@ -23,10 +49,12 @@
   background: var(--ring);
   pointer-events: none;
 }
-.lesson[data-drop-before]::before, .step[data-drop-before]::before { top: -6px; inset-inline: 0; }
+.lesson[data-drop-before]::before { top: -9px; inset-inline: 0; }
+.step[data-drop-before]::before { top: -4px; inset-inline: 0; }
 .list[data-drop-end]::after { bottom: -8px; inset-inline: clamp(12px, 1.4vw, 20px); }
 .stepList[data-drop-end]::after { bottom: -5px; inset-inline: 0; }
 .stepList[data-drop-end]:empty { min-height: 8px; }
+.stepList[data-drop-end]:empty::after { bottom: auto; top: 2px; }
 .dragGhost {
   position: fixed;
   z-index: 60;
