@@ -57,8 +57,9 @@ def refresh(http, token, op):
 def test_studio_cookie_is_persistent_role_bound_and_revocable(client, person):
     http, _ = client
     register = "/v2/auth/studio/register"
-    for headers in ({}, {"Origin": ORIGIN}, {**STUDIO, "Origin": "https://elsewhere.example.invalid"}):
-        assert http.post(register, json=person, headers=headers).status_code == 403
+    for headers in ({}, {"Origin": ORIGIN}, {**STUDIO, "Origin": "null"}, {**STUDIO, "Origin": "https://elsewhere.example.invalid"}):
+        denied = http.post(register, json=person, headers=headers)
+        assert denied.status_code == 403 and denied.json()["error"]["code"] == "csrf_rejected"
     created = http.post(register, json=person, headers=STUDIO)
     assert created.status_code == 201
     account = created.json()["account"]
@@ -74,6 +75,8 @@ def test_studio_cookie_is_persistent_role_bound_and_revocable(client, person):
     restarted = TestClient(app, base_url=ORIGIN, cookies={STUDIO_COOKIE: old})
     assert restarted.get("/v2/auth/studio/session").json()["account"] == account
     login = {"email": person["email"].upper(), "password": PASSWORD}
+    denied = http.post("/v2/auth/studio/login", json=login, headers={**STUDIO, "Origin": "null"})
+    assert denied.status_code == 403 and denied.json()["error"]["code"] == "csrf_rejected"
     assert http.post("/v2/auth/learner/login", json=login).json()["error"]["code"] == "invalid_credentials"
     duplicate = http.post("/v2/auth/learner/register", json={**person, "email": person["email"].lower()})
     assert duplicate.status_code == 409 and duplicate.json()["error"]["code"] == "email_unavailable"

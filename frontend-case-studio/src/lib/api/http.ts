@@ -28,7 +28,9 @@ export class StudioError extends Error {
     readonly status: number, readonly code = "request_failed", readonly fields: FieldIssue[] = [],
     readonly currentRevision?: number, readonly retryAt?: number, message?: string,
   ) {
-    super(message ?? messages[status] ?? "The request could not be completed.");
+    super(message ?? (code === "csrf_rejected"
+      ? "Your browser could not confirm the Case Studio address. Open Case Studio directly in your browser and try again."
+      : messages[status] ?? "The request could not be completed."));
     this.name = "StudioError";
   }
 }
@@ -91,15 +93,17 @@ export class StudioTransport {
     this.#retryAt.delete(key);
     const timeout = AbortSignal.timeout(20000);
     const combined = AbortSignal.any([this.#lifetime.signal, timeout, ...(signal ? [signal] : [])]);
+    const studioWrite = !this.#legacyToken && method !== "GET";
     try {
       combined.throwIfAborted();
       const response = await fetch(path, {
         method, mode: "same-origin", redirect: "error", cache: "no-store",
         credentials: this.#legacyToken ? "omit" : "same-origin",
-        referrerPolicy: "no-referrer", signal: combined,
+        // WebKit serializes Origin as null on same-origin writes with no-referrer.
+        referrerPolicy: studioWrite ? "strict-origin" : "no-referrer", signal: combined,
         headers: {
           ...(this.#legacyToken ? { Authorization: "Bearer " + this.#legacyToken }
-            : method === "GET" ? {} : { "X-Avelius-Studio": "1" }),
+            : studioWrite ? { "X-Avelius-Studio": "1" } : {}),
           ...(body === undefined ? {} : { "Content-Type": "application/json" }),
           ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
         },
@@ -118,7 +122,7 @@ export class StudioTransport {
           retryAt = Date.now() + (Number.isFinite(seconds) && seconds > 0 ? seconds : 1) * 1000;
           this.#retryAt.set(key, retryAt);
         }
-        if ((response.status === 401 || response.status === 403) && this.options.onAccessLost) {
+        if ((response.status === 401 || (response.status === 403 && error?.code !== "csrf_rejected")) && this.options.onAccessLost) {
           this.close();
           this.options.onAccessLost(response.status);
         }
