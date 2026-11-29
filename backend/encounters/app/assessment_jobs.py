@@ -11,7 +11,8 @@ from sqlalchemy.dialects.postgresql import insert
 
 from avelius_contracts.access import SafeError
 from avelius_contracts import v2
-from .assessment import AssessmentError, Sample, assess
+from . import live_progress
+from .assessment import AssessmentError, Sample, assess, observe
 from .attempts_v2 import assessment_detail, current_review, get_attempt, incomplete_exam, not_found
 from .db import transaction, utcnow
 from .models_v2 import PathAttempt, PathJob, PathObservation, PathReview, PathWorkerState, TranscriptSnapshot
@@ -19,6 +20,8 @@ from .product_access import ProductAccess, user_auth
 
 router = APIRouter()
 MAX_TRIES = 4
+OBSERVATION_TRIES = 2
+OBSERVATION_DELAY = timedelta(seconds=1)
 
 
 @dataclass(frozen=True)
@@ -46,31 +49,43 @@ def _cap(name, default, maximum):
 def changed(session, attempt):
     """Called under the parent lock, in the transaction that changes evidence or ends a call."""
     ended = attempt.phase == "ended"
-    stale = PathJob.revision != attempt.transcript_revision
+    stale = (PathJob.kind == "review") & (PathJob.revision != attempt.transcript_revision)
     if ended:
         stale = or_(stale, PathJob.kind == "observe")
     session.execute(delete(PathJob).where(PathJob.attempt_id == attempt.id, stale))
-    session.execute(delete(PathObservation).where(PathObservation.attempt_id == attempt.id,
-                                                  PathObservation.revision != attempt.transcript_revision))
+    if not ended:
+        if (live_progress.enabled(attempt) and attempt.transcript_revision
+                and live_progress.snapshot_turns(session, attempt)
+                != live_progress.snapshot_turns(session, attempt, attempt.transcript_revision - 1)):
+            _queue_observation(session, attempt, utcnow())
+        return
+
+    session.execute(delete(PathObservation).where(PathObservation.attempt_id == attempt.id))
     if incomplete_exam(attempt):
         session.execute(delete(PathJob).where(PathJob.attempt_id == attempt.id))
         attempt.review_status, attempt.review_reason = "unavailable", "exam_incomplete"
         return
-    completed_exam = ended and attempt.pin["brief"]["mode"] == "exam"
+    completed_exam = attempt.pin["brief"]["mode"] == "exam"
     if not attempt.transcript_revision and not completed_exam:
-        if ended:
-            attempt.review_status, attempt.review_reason = "unavailable", "no_usable_transcript"
+        attempt.review_status, attempt.review_reason = "unavailable", "no_usable_transcript"
         return
-    if ended:
-        if current_review(session, attempt) is not None:
-            return
-        attempt.review_status, attempt.review_reason = "preparing", None
+    if current_review(session, attempt) is not None:
+        return
+    attempt.review_status, attempt.review_reason = "preparing", None
     # The API queues work even when a worker is unavailable. Only workers reserve provider usage.
-    now = utcnow()
-    statement = insert(PathJob).values(attempt_id=attempt.id, kind="review" if ended else "observe",
+    statement = insert(PathJob).values(attempt_id=attempt.id, kind="review",
                         revision=attempt.transcript_revision, tries=0,
-                        run_after=now if ended else now + timedelta(seconds=2))
+                        run_after=utcnow())
     session.execute(statement.on_conflict_do_nothing())
+
+
+def _queue_observation(session, attempt, now):
+    # A fixed delay coalesces nearby turns without moving the deadline as speech continues.
+    if session.scalar(select(PathJob.revision).where(PathJob.attempt_id == attempt.id,
+                                                       PathJob.kind == "observe").limit(1)) is None:
+        statement = insert(PathJob).values(attempt_id=attempt.id, kind="observe",
+                    revision=attempt.transcript_revision, tries=0, run_after=now + OBSERVATION_DELAY)
+        session.execute(statement.on_conflict_do_nothing())
 
 
 @router.post("/v2/attempts/{attempt_id}/review/retry")
@@ -87,10 +102,13 @@ def retry_review(attempt_id: UUID, access: ProductAccess = Depends(user_auth)) -
         return assessment_detail(session, attempt)
 
 
-def claim(now):
+def claim(now, kind=None):
     with transaction() as session:
         query = select(PathJob).where(PathJob.run_after <= now,
-            or_(PathJob.lease_id.is_(None), PathJob.lease_until <= now)).order_by(
+            or_(PathJob.lease_id.is_(None), PathJob.lease_until <= now))
+        if kind is not None:
+            query = query.where(PathJob.kind == kind)
+        query = query.order_by(
             case((PathJob.kind == "review", 0), else_=1), PathJob.run_after, PathJob.attempt_id
             ).limit(1).with_for_update(skip_locked=True)
         job = session.scalar(query)
@@ -109,34 +127,39 @@ def _locked(session, lease, clock):
         session.delete(job)
         attempt.review_status, attempt.review_reason = "unavailable", "exam_incomplete"
         return None, None
-    if attempt.transcript_revision != lease.revision or (lease.kind == "review") != (attempt.phase == "ended"):
+    valid = (attempt.phase == "ended" and attempt.transcript_revision == lease.revision
+             if lease.kind == "review" else live_progress.enabled(attempt))
+    if not valid:
         session.delete(job)
         return None, None
     return attempt, job
 
 
 def _reserve(session, attempt, job, now):
-    if job.kind == "observe":
-        if attempt.observation_calls >= _cap("AVELIUS_OBSERVATIONS_PER_CALL", 2, 16):
-            return False
+    observing = job.kind == "observe"
+    if observing and attempt.observation_calls >= _cap("AVELIUS_OBSERVATIONS_PER_CALL", 16, 32):
+        return False
+    if os.getenv("AVELIUS_REVIEW_MODE") == "openai":
+        daily_setting = "AVELIUS_LIVE_REVIEW_DAILY_REQUESTS" if observing else "AVELIUS_REVIEW_DAILY_REQUESTS"
+        subject_setting = f"{daily_setting}_PER_SUBJECT"
+        unlimited = not observing and os.getenv(daily_setting) == "unlimited"
+        limit = None if unlimited else _cap(daily_setting, 0, 100000)
+        key = f"responses:{now.date()}" + (":observe" if observing else "")
+        requests = 1 if observing else 2
+        _reserve_responses(session, key, limit, now, requests)
+        if subject_setting in os.environ:
+            subject_key = f"{key}:{sha256(attempt.owner_sub.encode()).hexdigest()}"
+            _reserve_responses(session, subject_key, _cap(subject_setting, 0, 100000), now, requests)
+    if observing:
         attempt.observation_calls += 1
-    if os.getenv("AVELIUS_REVIEW_MODE") != "openai":
-        return True
-    unlimited = os.getenv("AVELIUS_REVIEW_DAILY_REQUESTS") == "unlimited"
-    limit = None if unlimited else _cap("AVELIUS_REVIEW_DAILY_REQUESTS", 0, 100000)
-    key = f"responses:{now.date()}"
-    _reserve_responses(session, key, limit, now)
-    if "AVELIUS_REVIEW_DAILY_REQUESTS_PER_SUBJECT" in os.environ:
-        subject_key = f"{key}:{sha256(attempt.owner_sub.encode()).hexdigest()}"
-        _reserve_responses(session, subject_key, _cap("AVELIUS_REVIEW_DAILY_REQUESTS_PER_SUBJECT", 0, 100000), now)
     return True
 
 
-def _reserve_responses(session, key, limit, now):
-    allowance = insert(PathWorkerState).values(key=key, count=2, updated_at=now)
-    if (limit is not None and limit < 2) or session.scalar(allowance.on_conflict_do_update(
-            index_elements=["key"], set_={"count": PathWorkerState.count + 2, "updated_at": now},
-            where=None if limit is None else PathWorkerState.count + 2 <= limit).returning(PathWorkerState.count)) is None:
+def _reserve_responses(session, key, limit, now, requests):
+    allowance = insert(PathWorkerState).values(key=key, count=requests, updated_at=now)
+    if (limit is not None and limit < requests) or session.scalar(allowance.on_conflict_do_update(
+            index_elements=["key"], set_={"count": PathWorkerState.count + requests, "updated_at": now},
+            where=None if limit is None else PathWorkerState.count + requests <= limit).returning(PathWorkerState.count)) is None:
         raise AssessmentError("review_budget")
 
 
@@ -145,61 +168,85 @@ def prepare(lease, clock):
         attempt, job = _locked(session, lease, clock)
         if job is None:
             return None
-        if job.tries > MAX_TRIES:
+        observing = job.kind == "observe"
+        if job.tries > (OBSERVATION_TRIES if observing else MAX_TRIES):
             raise AssessmentError("review_attempts_exhausted")
-        snapshot = session.get(TranscriptSnapshot, (attempt.id, job.revision))
-        if snapshot is None and job.revision != 0:
+        revision = attempt.transcript_revision if observing else job.revision
+        snapshot = session.get(TranscriptSnapshot, (attempt.id, revision))
+        if snapshot is None and revision != 0:
             raise AssessmentError("transcript_unavailable")
         turns = snapshot.turns if snapshot else []
         from .stream_evidence import disclosures
 
         pin = attempt.pin
-        sample = Sample(attempt.id, job.revision, pin["assessment"]["objectives"], turns,
+        objectives = pin["assessment"]["objectives"]
+        if observing:
+            objectives = live_progress.remaining_objectives(session, attempt)
+            if not objectives:
+                session.delete(job)
+                return None
+        sample = Sample(attempt.id, revision, objectives, turns,
                         pin["brief"]["mode"], attempt.transcript_status == "complete",
                         tuple(pin["assessment"]["case_context"]), pin["reviewer_policy_version"],
                         tuple(disclosures(pin, turns)))
         # No-evidence results are derived locally and consume no provider allowance.
-        if sample.assessable_turns() and not _reserve(session, attempt, job, clock()):
+        eligible = sample.assessable_turns()
+        if observing and not any(turn["speaker"] == "student" for turn in eligible):
+            session.delete(job)
+            return None
+        if eligible and not _reserve(session, attempt, job, clock()):
             session.delete(job)
             return None
         return sample
 
 
-def finish(lease, clock, *, content=None, error=None):
+def finish(lease, clock, *, content=None, error=None, observed_revision=None):
     with transaction() as session:
         attempt, job = _locked(session, lease, clock)
         if job is None:
             return False
-        if error and job.tries < MAX_TRIES and error in {"review_timeout", "review_rate_limit",
+        observing = job.kind == "observe"
+        if error and job.tries < (OBSERVATION_TRIES if observing else MAX_TRIES) and error in {"review_timeout", "review_rate_limit",
                                                          "invalid_review", "analysis_failed"}:
             job.lease_id = job.lease_until = None
             job.run_after = clock() + timedelta(seconds=2 ** job.tries)
             return True
-        if error:
-            if job.kind == "review":
-                attempt.review_status, attempt.review_reason = "failed", error
-        else:
-            table = PathReview if job.kind == "review" else PathObservation
-            session.execute(insert(table).values(attempt_id=attempt.id, revision=job.revision,
-                                                content=content).on_conflict_do_nothing())
-            if job.kind == "review":
-                attempt.review_status, attempt.review_reason = "available", None
         session.delete(job)
+        if observing:
+            if observed_revision is not None:
+                source = live_progress.snapshot_turns(session, attempt, observed_revision)
+                current = (source if observed_revision == attempt.transcript_revision
+                           else live_progress.snapshot_turns(session, attempt))
+                if not error:
+                    live_progress.save_observation(session, attempt, source, current, content)
+                if source != current:
+                    _queue_observation(session, attempt, clock())
+        elif error:
+            attempt.review_status, attempt.review_reason = "failed", error
+        else:
+            session.execute(insert(PathReview).values(attempt_id=attempt.id, revision=job.revision,
+                                                      content=content).on_conflict_do_nothing())
+            attempt.review_status, attempt.review_reason = "available", None
         return True
 
 
-def run_once(clock=utcnow, reviewer=assess):
-    lease = claim(clock())
+def run_once(clock=utcnow, reviewer=assess, observer=observe, *, kind=None):
+    lease = claim(clock(), kind)
     if lease is None:
         return False
+    observed_revision = None
     try:
         sample = prepare(lease, clock)
         if sample is not None:
-            content = reviewer(sample)
-            finish(lease, clock, content=content)
+            if lease.kind == "observe":
+                observed_revision = sample.revision
+                content = observer(sample)
+            else:
+                content = reviewer(sample)
+            finish(lease, clock, content=content, observed_revision=observed_revision)
     except AssessmentError as exc:
-        finish(lease, clock, error=str(exc))
+        finish(lease, clock, error=str(exc), observed_revision=observed_revision)
     except Exception:
         # Provider payloads and errors may contain private dialogue.
-        finish(lease, clock, error="analysis_failed")
+        finish(lease, clock, error="analysis_failed", observed_revision=observed_revision)
     return True

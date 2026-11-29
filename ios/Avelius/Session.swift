@@ -736,7 +736,7 @@ enum LearnerAccountState: Equatable {
         defaults.removeObject(forKey: operation)
         if dismissedStart || !isCurrent(source, generation: generation) {
           if record.phase != "ended" {
-            rememberEnd(record.id, reason: "interrupted", source: source)
+            setPendingEnd(record.id, reason: "interrupted", source: source)
             await flushEnds()
           }
           return
@@ -748,7 +748,7 @@ enum LearnerAccountState: Equatable {
           destination = .review(encounter)
           return
         }
-        rememberEnd(record.id, reason: "interrupted")
+        setPendingEnd(record.id, reason: "interrupted")
         voice = Voice()
         destination = .call(encounter)
         await voice.connect(api: source, encounter: encounter)
@@ -783,8 +783,19 @@ enum LearnerAccountState: Equatable {
       await voice.connect(api: api, encounter: encounter, continuing: previous)
     }
   }
-  func finish(_ encounter: Encounter, interrupted: Bool = false) {
-    guard !closing else { return }
+  func recoverCompletedPractice(_ encounter: Encounter) async {
+    let source = api
+    let generation = identityGeneration
+    guard let result = try? await source.fetch("attempts/" + encounter.id, AttemptDetail.self),
+      !Task.isCancelled, isCurrent(source, generation: generation), result.attempt.completedObjectives
+    else { return }
+    finish(encounter, completedByServer: true)
+  }
+
+  func finish(_ encounter: Encounter, interrupted: Bool = false, completedByServer: Bool = false) {
+    guard !closing, case .call(let current) = destination, current.id == encounter.id,
+      !completedByServer || encounter.supportsLiveProgress
+    else { return }
     if encounter.isPreview {
       guard let i = previewCalls.firstIndex(where: { $0.id == encounter.id }),
         var run = previewCalls[i].previewRun,
@@ -803,19 +814,21 @@ enum LearnerAccountState: Equatable {
     startJob?.cancel()
     let active = voice
     active.silence()
-    rememberEnd(encounter.id, reason: interrupted ? "interrupted" : "ended_by_student")
+    setPendingEnd(encounter.id, reason: completedByServer ? nil : interrupted ? "interrupted" : "ended_by_student")
     if accountState == .expired { preserveReview(encounter) }
     destination = .review(encounter)
     Task {
       async let shutdown: Void = active.stop()
-      // Allow the connected receipt to reach the server before a very short call ends.
-      try? await Task.sleep(for: .milliseconds(250))
-      await flushEnds()
+      if !completedByServer {
+        // Allow the connected receipt to reach the server before a very short call ends.
+        try? await Task.sleep(for: .milliseconds(250))
+        await flushEnds()
+      }
       await shutdown
       closing = false
     }
   }
-  private func rememberEnd(_ id: String, reason: String, source: API? = nil) {
+  private func setPendingEnd(_ id: String, reason: String?, source: API? = nil) {
     let owner = source ?? api
     guard owner.subject != nil else { return }
     let key = "end." + owner.accountStorageScope

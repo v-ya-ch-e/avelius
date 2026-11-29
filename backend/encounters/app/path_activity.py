@@ -107,7 +107,8 @@ def inspect_attempt(path_id: UUID, step_id: UUID, publication_id: UUID, attempt_
 
 # Evaluate the cohort and its revision-matching review under a single PostgreSQL statement snapshot.
 GROUPS = text("""
-    SELECT a.phase, a.outcome, a.review_status, a.transcript_status,
+    SELECT a.phase, CASE WHEN a.auto_completed THEN 'objectives_completed' ELSE a.outcome END AS outcome,
+           a.review_status, a.transcript_status,
            (a.mode = 'exam' AND a.phase = 'ended' AND a.outcome <> 'ended_by_student') AS incomplete_exam,
            scores.by_objective, count(*) AS size
       FROM path_attempts a
@@ -118,7 +119,7 @@ GROUPS = text("""
         FROM jsonb_array_elements(r.content->'objectives') item) scores ON true
      WHERE a.path_id = :path AND a.step_id = :step AND a.publication_id = :pub
            AND a.mode IN ('practice','exam')
-     GROUP BY a.mode,a.phase,a.outcome,a.review_status,a.transcript_status,scores.by_objective
+     GROUP BY a.mode,a.phase,a.outcome,a.auto_completed,a.review_status,a.transcript_status,scores.by_objective
 """)
 
 
@@ -128,7 +129,8 @@ def stats(path_id: UUID, step_id: UUID, publication_id: UUID, access: ProductAcc
     assessment = cases_client.step_assessment(path_id, publication_id, step_id)
     objectives = [Coverage(objective_id=o.id, label=o.public_focus, demonstrated=0, assessable=0,
                            cannot_assess=0, awaiting_or_failed_review=0) for o in assessment.objectives]
-    totals = dict(attempt_count=0, in_progress=0, ended_by_student=0, interrupted=0, failed_to_start=0)
+    totals = dict(attempt_count=0, in_progress=0, ended_by_student=0, objectives_completed=0,
+                  interrupted=0, failed_to_start=0)
     with transaction() as session:
         for group in session.execute(GROUPS, {"path": path_id, "step": step_id, "pub": publication_id}):
             totals["attempt_count"] += group.size

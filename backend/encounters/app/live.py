@@ -38,6 +38,9 @@ class LivePeer:
         self.failed = False
         self.cutoff_events = set()
         self.cutoff_writer = None
+        self.farewell_event = None
+        self.farewell_writer = None
+        self.farewell_applied_at = None
 
     async def configure(self, card, history, replay):
         messages = []
@@ -81,8 +84,9 @@ class LivePeer:
     async def monitor(self):
         while True:
             event = await self.primary.receive()
+            self.record_farewell_ack(event)
             if event["type"] == "error":
-                if self.cutoff_rejection(event):
+                if self.optional_rejection(event):
                     continue
                 if not self.failed:
                     log.warning("Live provider check: session command rejected (%s)", rejected(event))
@@ -103,17 +107,25 @@ class LivePeer:
     async def receive(self):
         while not self.failed and not self.reader.done():
             event = await self.reflected.receive()
-            if not self.cutoff_rejection(event):
+            self.record_farewell_ack(event)
+            if not self.optional_rejection(event):
                 self.terminal(event)
                 return event
         raise MediaFault("Live session ended")
 
-    def cutoff_rejection(self, event):
+    def optional_rejection(self, event):
         if event["type"] != "error":
             return False
         error = event.get("error")
         key = error.get("client_event_id") if isinstance(error, dict) else None
-        return isinstance(key, str) and key in self.cutoff_events
+        return isinstance(key, str) and (key in self.cutoff_events or key == self.farewell_event)
+
+    def record_farewell_ack(self, event):
+        if (self.farewell_event and self.farewell_applied_at is None and event["type"] == "session.commentary.appended"
+                and event.get("client_event_id") == self.farewell_event):
+            offset = event.get("end_ms")
+            if type(offset) is int and 0 <= offset <= 3_600_000:
+                self.farewell_applied_at = offset
 
     async def send(self, event):
         if event["type"] != "session.thinking.append":
@@ -131,12 +143,29 @@ class LivePeer:
         except (TimeoutError, OSError, WebSocketException, MediaFault):
             log.warning("Live cutoff context could not be sent")
 
+    def offer_farewell(self, event_id):
+        if self.closing or self.farewell_writer is not None:
+            return False
+        self.farewell_event = event_id
+        self.farewell_writer = asyncio.create_task(self.send_farewell(event_id))
+        return True
+
+    async def send_farewell(self, event_id):
+        try:
+            await self.primary.send({"type": "session.commentary.append", "delegation_id": None,
+                                     "event_id": event_id, "content":
+                                     "When there is a natural pause, thank the caller briefly as the patient. "
+                                     "Finish with 'Goodbye.' Give the caller room to respond."})
+        except (TimeoutError, OSError, WebSocketException, MediaFault):
+            log.warning("Live farewell context could not be sent")
+
     async def request_close(self):
         if not self.closing and not self.confirmed and self.reader and not self.reader.done():
             self.closing = True
-            if self.cutoff_writer:
-                self.cutoff_writer.cancel()
-                await asyncio.gather(self.cutoff_writer, return_exceptions=True)
+            writers = [task for task in (self.cutoff_writer, self.farewell_writer) if task]
+            for task in writers:
+                task.cancel()
+            await asyncio.gather(*writers, return_exceptions=True)
             await self.send({"type": "session.close"})
 
     async def finish(self):
@@ -146,7 +175,7 @@ class LivePeer:
                 async with asyncio.timeout(2):
                     await asyncio.shield(self.reader)
         finally:
-            tasks = [task for task in (self.reader, self.cutoff_writer) if task]
+            tasks = [task for task in (self.reader, self.cutoff_writer, self.farewell_writer) if task]
             for task in tasks:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)

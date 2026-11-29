@@ -1,5 +1,9 @@
+import asyncio
+import base64
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import asynccontextmanager
 from datetime import timedelta
+from types import SimpleNamespace
 from uuid import uuid4
 
 import jwt
@@ -239,6 +243,76 @@ def test_fixture_media_entry_point_ends_on_same_revision(path_call):
     snapshot = client.get(url+"/transcript", params={"revision":detail["transcript_revision"]}, headers=headers).json()
     assert detail["transcript_status"] == "complete" and detail["outcome"] == "ended_by_student"
     assert snapshot["attempt_id"] == aid and [t["speaker"] for t in snapshot["turns"]] == ["student","patient"]
+
+
+def test_live_practice_auto_end_waits_for_the_played_farewell(path_call, monkeypatch):
+    from app import live, live_progress, practice_wrapup, realtime
+
+    client, _, _ = path_call
+    headers, _, aid = make_call(path_call)
+    url = f"/v2/attempts/{aid}"
+    monkeypatch.setattr(live_progress, "all_demonstrated", lambda _session, attempt: attempt.transcript_revision > 0)
+    monkeypatch.setattr(practice_wrapup, "REPLY_SECONDS", 0)
+    monkeypatch.setenv("AVELIUS_VOICE_MAX_SECONDS", "8")
+    commands = []
+
+    @asynccontextmanager
+    async def pretend_live(_binding):
+        primary, reflected = asyncio.Queue(), asyncio.Queue()
+
+        async def send(event):
+            commands.append(event["type"])
+            if event["type"] == "session.commentary.append":
+                await primary.put({"type": "session.commentary.appended", "client_event_id": event["event_id"],
+                                   "end_ms": 900})
+                await reflected.put({"type": "session.output_audio.delta", "start_ms": 950, "end_ms": 970,
+                                     "delta": base64.b64encode(b"\x00\x10" * 480).decode()})
+                await reflected.put({"type": "session.output_transcript.delta", "event_id": "farewell-words",
+                                     "start_ms": 950, "end_ms": 970, "delta": "Thank you. Goodbye."})
+            elif event["type"] == "session.close":
+                terminal = {"type": "session.closed", "session": {"id": "live-test"}}
+                await primary.put(terminal)
+                await reflected.put(terminal)
+
+        peer = live.LivePeer(SimpleNamespace(send=send, receive=primary.get), None, None)
+
+        async def configure(*_args):
+            peer.session_id = "live-test"
+            peer.reflected = SimpleNamespace(receive=reflected.get)
+            peer.reader = asyncio.create_task(peer.monitor())
+            await reflected.put({"type": "session.input_transcript.delta", "event_id": "learner-words",
+                                 "start_ms": 100, "end_ms": 850, "delta": "Can you tell me about your day?"})
+            return peer.session_id
+
+        peer.configure = configure
+        try:
+            yield peer, realtime.LIVE_MODEL
+        finally:
+            await peer.finish()
+
+    monkeypatch.setattr(realtime, "open_peer", pretend_live)
+    assert client.post(url + "/end", headers=headers, json={"reason": "objectives_completed"}).status_code == 422
+    admission = client.post(url + "/join?live_progress=true", headers=headers).json()
+    with client.websocket_connect(admission["media_path"], subprotocols=[admission["transport"]]) as socket:
+        socket.send_json({"type": "admit", "ticket": admission["ticket"]})
+        assert socket.receive_json() == {"type": "ready", "epoch": 1}
+        assert socket.receive_json()["speaker"] == "student"
+        assert socket.receive_json()["type"] == "audio"
+        end = socket.receive_json()
+        assert end["type"] == "audio_end"
+        assert client.get(url, headers=headers).json()["attempt"]["phase"] == "active"
+        socket.send_json({"type": "played", "turn_id": end["turn_id"], "samples": end["samples"]})
+        assert socket.receive_json()["speaker"] == "patient"
+        assert socket.receive_json() == {"type": "state", "state": "objectives_completed"}
+    attempt = client.get(url, headers=headers).json()["attempt"]
+    assert (attempt["outcome"], attempt["transcript_status"], attempt["review_status"]) == (
+        "objectives_completed", "complete", "preparing")
+    repeated = client.post(url + "/end", headers=headers, json={"reason": "ended_by_student"}).json()
+    assert (repeated["outcome"], repeated["ended_at"]) == (attempt["outcome"], attempt["ended_at"])
+    turns = client.get(url + "/transcript", headers=headers).json()["turns"]
+    assert turns[-1]["delivery"] == "played" and turns[-1]["text"] == "Thank you. Goodbye."
+    assert commands.count("session.commentary.append") == 1 and commands.count("session.close") == 1
+
 
 def test_next_step_requires_passing_current_review(path_call):
     client, sub, pin = path_call

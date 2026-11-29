@@ -21,8 +21,11 @@ Join issues a one-use ticket. Connect to the returned relative media path on the
 | Server | `{"type":"caption","turn_id":"<uuid>","speaker":"patient","text":"Hello."}` | Safe final caption. Learner captions use speaker `student`. |
 | Client/server | `{"type":"ping"}` / `{"type":"pong"}` | Send a heartbeat every ten seconds while the microphone is silent. |
 | Server | `{"type":"state","state":"interrupted"}` or `ended` | Stop local capture and playback, then read the persisted attempt. |
+| Server | `{"type":"state","state":"objectives_completed"}` | For an opted-in practice, stop capture and playback and open the persisted attempt summary. |
 
 The relay limits client messages to 8 KiB, upstream messages to 1 MiB and upstream buffering to eight WebSocket frames. A blocked socket write has a two-second deadline. Client inactivity expires after 30 seconds. Device clients resample capture and output themselves. Count source samples actually rendered, independently of the device sample rate or queued output. Report cutoff when muting output, changing audio routes, or interrupting. On End, stop capture and playback locally and use the idempotent HTTP End endpoint.
+
+The practice-only `live_progress=true` HTTP Join option is scoped to the one-use ticket. Reissue that option on reconnect. The server sends at most one private farewell cue, waits for an acknowledged cue, identifies a fully played post-cue farewell and leaves a two-second reply window. A short farewell reply can still complete the attempt. A follow-up question, cutoff, failed cue or detach during wrap-up leaves the call to its ordinary End or interruption handling. A provider acknowledgment alone does not establish device playback. [Live server controls](https://developers.openai.com/api/docs/guides/voice-server-controls)
 
 The in-process media tests use fictional data and verify the relay contract. Verify model entitlement, assigned voices, device playback, route changes, recovery, latency and remote closure separately on a physical iPhone. Record those observations with the [manual checks](smoke.md).
 

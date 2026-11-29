@@ -51,6 +51,13 @@ private final class CourseProtocol: URLProtocol {
           """)
       case "/v2/paths/" + Fixture.unpublished:
         (status, body) = (404, "{}")
+      case "/v2/attempts/" + Fixture.step + "/live-progress":
+        precondition(request.httpMethod == "GET" && url.query == nil)
+        (status, body) = (200, """
+          {"revision":4,"objectives":[
+            {"id":"\(Fixture.first)","label":"Welcome the patient","status":"partly_demonstrated"},
+            {"id":"\(Fixture.second)","label":"Welcome the patient","status":"pending"}]}
+          """)
       default:
         preconditionFailure("Unexpected course request: \(url.path)")
       }
@@ -190,7 +197,7 @@ private final class AccountProtocol: URLProtocol {
     verifyCallInterruption()
     try await verifyLegacyAccess()
     try await verifyAccountAccess()
-    print("Learner course access and session recovery checks passed.")
+    print("Learner course access, session recovery and practice progress checks passed.")
   }
 
   private static func verifyRegistrationPasswordRequirements() {
@@ -273,6 +280,18 @@ private final class AccountProtocol: URLProtocol {
     precondition(course?.steps.first?.title == "Greeting a patient")
     precondition(course?.steps.first?.status == "completed")
     precondition(course?.steps.first?.portraitKey == "avatar-01-v1")
+    let progress = try await secondCourse.liveProgress(for: Fixture.step)
+    let goal = progress.objectives[0]
+    precondition(goal.status == .partlyDemonstrated)
+    precondition(progress.changes(since: nil).map(\.id) == [Fixture.first])
+    precondition(progress.changes(since: progress).isEmpty)
+    let other = progress.objectives[1]
+    let complete = PracticeObjective(id: other.id, label: other.label, status: .demonstrated)
+    let updated = PracticeProgress(revision: progress.revision, objectives: [goal, complete])
+    precondition(updated.changes(since: progress).map(\.id) == [Fixture.second])
+    let correction = PracticeProgress(revision: progress.revision + 1, objectives: [goal, other])
+    precondition(correction.changes(since: updated).map(\.status) == [.pending])
+    precondition(updated.changes(since: correction).isEmpty)
 
     do {
       _ = try await api.withAccess(single).courseCatalogue()

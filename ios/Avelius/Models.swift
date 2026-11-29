@@ -107,11 +107,32 @@ struct Attempt: Decodable, Identifiable {
   let id, patientName, phase, transcriptStatus, reviewStatus: String
   let durationMs, transcriptRevision: Int
   let outcome, reviewReason: String?
+  var completedObjectives: Bool { phase == "ended" && outcome == "objectives_completed" }
 }
 struct AttemptDetail: Decodable {
   let attempt: Attempt
   let review: Assessment?
   let passed: Bool?
+}
+struct PracticeProgress: Decodable {
+  let revision: Int
+  let objectives: [PracticeObjective]
+
+  func changes(since previous: PracticeProgress?) -> [PracticeObjective] {
+    guard revision >= (previous?.revision ?? 0) else { return [] }
+    return objectives.filter { objective in
+      let oldStatus = previous?.objectives.first(where: { $0.id == objective.id })?.status
+      return objective.status != (oldStatus ?? .pending)
+    }
+  }
+}
+struct PracticeObjective: Decodable, Identifiable {
+  enum Status: String, Decodable {
+    case pending, partlyDemonstrated = "partly_demonstrated", demonstrated
+  }
+
+  let id, label: String
+  let status: Status
 }
 struct Transcript: Decodable {
   let revision: Int
@@ -181,6 +202,7 @@ struct Encounter: Codable {
   var isPreview = false
   var previewRun: PreviewRun?
   var isReplay: Bool { parent != nil }
+  var supportsLiveProgress: Bool { !isPreview && !isReplay && !step.isExam && !step.objectives.isEmpty }
   var heading: String { isReplay ? "Replay call" : step.isExam ? "Exam call" : "Practice call" }
 }
 struct PreviewRun: Codable {

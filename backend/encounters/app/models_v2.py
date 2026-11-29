@@ -50,6 +50,8 @@ class PathAttempt(Base):
     provider_id: Mapped[str | None]
     media_epoch: Mapped[int] = mapped_column(default=0)
     detached: Mapped[bool] = mapped_column(default=False)
+    live_progress: Mapped[bool] = mapped_column(default=False)
+    auto_completed: Mapped[bool] = mapped_column(default=False)
 
 
 class StreamItem(Base):

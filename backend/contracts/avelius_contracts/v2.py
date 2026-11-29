@@ -276,7 +276,7 @@ class Attempt(v1.AttemptTimestamps):
     patient_name: Label
     duration_ms: Offset
     phase: Literal["joining", "active", "ended"]
-    outcome: Literal["ended_by_student", "interrupted", "failed_to_start"] | None
+    outcome: Literal["ended_by_student", "objectives_completed", "interrupted", "failed_to_start"] | None
     closure: Literal["not_opened", "open", "closing", "confirmed", "unconfirmed"]
     transcript_status: Literal["pending", "complete", "partial", "unavailable"]
     transcript_revision: Offset
@@ -331,6 +331,7 @@ class Stats(Wire):
     attempt_count: Offset
     in_progress: Offset
     ended_by_student: Offset
+    objectives_completed: Offset = 0
     interrupted: Offset
     failed_to_start: Offset
     objectives: list[v1.Coverage]

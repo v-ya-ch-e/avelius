@@ -3,9 +3,12 @@ import {useEffect, useEffectEvent, useRef, useState} from "react";
 import {Button} from "@/components/ui/button";
 import {Badge} from "@/components/ui/badge";
 import {StudioError, type EvidenceScope, type StudioApi} from "@/lib/api";
-import type {Detail, Transcript} from "@/lib/contracts";
+import type {Attempt, Detail, Transcript} from "@/lib/contracts";
 
 export const words = (value:string) => value.replaceAll("_"," ");
+export function callOutcome({outcome, phase}:Pick<Attempt,"outcome"|"phase">) {
+  return outcome === "objectives_completed" ? "Ended after objectives were met" : words(outcome ?? phase);
+}
 export type EvidenceApi = Pick<StudioApi,"publications"|"stats"|"attempts"|"detail"|"transcript"|"retryReview">;
 type Turn = Transcript["turns"][number];
 type Citation = {turn_id:string;quote:string};
@@ -151,7 +154,7 @@ export function AttemptEvidence({api, scope, attemptId, publicationNumber, onCha
         <p className="text-sm text-muted-foreground capitalize">{attempt.mode} · {clock(attempt.duration_ms)}</p></div>
       <dl className="grid gap-x-5 gap-y-3 sm:grid-cols-2 xl:grid-cols-3">
         {Object.entries({
-          "Call outcome":attempt.outcome ? words(attempt.outcome) : words(attempt.phase),
+          "Call outcome":callOutcome(attempt),
           "Transcript completeness":attempt.transcript_status, "Review status":words(attempt.review_status),
           "Attempt ID":attempt.id, "Publication ID":pin.publication_id, "Step ID":pin.step_id,
           "Case ID":pin.case_id,"Case revision":pin.case_revision,"Character ID":pin.character_id,

@@ -71,6 +71,9 @@ verify_serving() {
   if [[ -f compose.yaml ]]; then
     local probe_id=00000000-0000-0000-0000-000000000001
     protected=(/v2/studio/paths "/v2/paths/$probe_id" "/v2/paths/$probe_id/progress?publication_id=$probe_id")
+    if [[ -f Caddyfile ]] && grep -q 'live-progress' Caddyfile; then
+      protected+=("/v2/attempts/$probe_id/live-progress")
+    fi
     private="/internal/v2/paths/$probe_id/steps/$probe_id/resolve"
     body=$("${request[@]}" --fail "https://$host/builder/") || return 1
     chunk=$(echo "$body" | sed -n 's/.*src="\(\/_next\/static\/[^"]*\.js\)".*/\1/p' | head -1)

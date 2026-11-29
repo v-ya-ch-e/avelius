@@ -8,6 +8,7 @@ from pathlib import Path
 RUNTIME = Path(__file__).resolve().parents[1] / "deploy" / "release-runtime.sh"
 PROBE_ID = "00000000-0000-0000-0000-000000000001"
 PROGRESS = f"/v2/paths/{PROBE_ID}/progress?publication_id={PROBE_ID}"
+LIVE_PROGRESS = f"/v2/attempts/{PROBE_ID}/live-progress"
 VERIFY = """
 source "$1"
 curl() {
@@ -40,13 +41,14 @@ verify_serving
 
 
 class ReleaseRoutes(unittest.TestCase):
-    def run_probe(self, manifest, missing="", accounts=False):
+    def run_probe(self, manifest, missing="", accounts=False, live_progress=False):
         with tempfile.TemporaryDirectory() as work:
             root = Path(work)
             (root / "runtime.env").write_text(f"PUBLIC_HOST=example.invalid\nAVELIUS_ACCOUNTS_ENABLED={int(accounts)}\n")
             (root / manifest).touch()
-            if accounts:
-                (root / "Caddyfile").write_text("/join-config.json\n")
+            if accounts or live_progress:
+                (root / "Caddyfile").write_text(("/join-config.json\n" if accounts else "") +
+                                                ("live-progress\n" if live_progress else ""))
             result = subprocess.run(
                 ["bash", "-c", VERIFY, "verify", str(RUNTIME)], cwd=work,
                 env=dict(os.environ, MISSING=missing), check=False, timeout=5)
@@ -64,6 +66,11 @@ class ReleaseRoutes(unittest.TestCase):
         status, routes = self.run_probe("compose.yaml", missing=PROGRESS)
         self.assertNotEqual(status, 0)
         self.assertEqual(routes[-1], PROGRESS)
+
+    def test_live_progress_is_required_when_the_proxy_exposes_it(self):
+        status, routes = self.run_probe("compose.yaml", missing=LIVE_PROGRESS, live_progress=True)
+        self.assertNotEqual(status, 0)
+        self.assertEqual(routes[-1], LIVE_PROGRESS)
 
     def test_api_only_predecessor_uses_its_release_routes(self):
         status, routes = self.run_probe("api.compose.yaml")

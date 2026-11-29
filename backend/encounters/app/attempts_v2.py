@@ -78,6 +78,8 @@ def project(attempt):
         "created_at", "started_at", "ended_at", "phase", "outcome", "closure", "transcript_status",
         "transcript_revision", "review_status", "review_reason",
     )}
+    if attempt.auto_completed:
+        fields["outcome"] = "objectives_completed"
     if incomplete_exam(attempt):
         fields.update(review_status="unavailable", review_reason="exam_incomplete")
     brief = attempt.pin["brief"]
@@ -214,15 +216,16 @@ def _expired(attempt, now):
     return now >= attempt.last_activity_at + seconds("IDLE_TIMEOUT_SECONDS", 60)
 
 
-def _ticket(attempt):
+def _ticket(attempt, live_progress=False):
     secret = os.getenv("JOIN_ENCRYPTION_KEY", "")
     if len(secret) < 32:
         raise SafeError(503, "voice_unavailable", "Call connection is unavailable.")
-    message = f"avelius.media.v2:{attempt.id}:{attempt.ticket_nonce}".encode()
+    scope = "avelius.media.v2:live-progress" if live_progress else "avelius.media.v2"
+    message = f"{scope}:{attempt.id}:{attempt.ticket_nonce}".encode()
     return hmac.new(secret.encode(), message, hashlib.sha256).hexdigest()
 
 
-def _issue(attempt_id, access, can_resume):
+def _issue(attempt_id, access, can_resume, live_progress):
     with transaction() as session:
         attempt, _ = get_attempt(session, attempt_id, access, owner_only=True, lock=True)
         require_admissions(attempt.pin["provider_config_version"])
@@ -238,13 +241,15 @@ def _issue(attempt_id, access, can_resume):
                 attempt.ticket_nonce = uuid4()
                 attempt.ticket_expires_at = now + timedelta(seconds=15)
             return v2.Join(transport="avelius.media.v2", media_path=f"/v2/attempts/{attempt.id}/media",
-                           ticket=_ticket(attempt), expires_at=attempt.ticket_expires_at.astimezone(UTC))
+                           ticket=_ticket(attempt, live_progress and attempt.mode == "practice"),
+                           expires_at=attempt.ticket_expires_at.astimezone(UTC))
     raise SafeError(409, "call_ended", "The call has ended.")
 
 
 @router.post("/v2/attempts/{attempt_id}/join")
-def join(attempt_id: UUID, request: Request, access: ProductAccess = Depends(user_auth)) -> v2.Join:
-    return _issue(attempt_id, access, getattr(request.app.state, "can_resume", lambda _: False))
+def join(attempt_id: UUID, request: Request, access: ProductAccess = Depends(user_auth),
+         live_progress: bool = False) -> v2.Join:
+    return _issue(attempt_id, access, getattr(request.app.state, "can_resume", lambda _: False), live_progress)
 
 
 def _check_capacity(session, owner, now, *, consume):
@@ -302,6 +307,7 @@ class RelayBinding:
     mode: str
     provider_config_version: str = "realtime-en-v1"
     attempt_mode: str = "practice"
+    live_progress: bool = False
 
 
 def redeem(attempt_id, ticket, can_resume=None):
@@ -312,7 +318,10 @@ def redeem(attempt_id, ticket, can_resume=None):
         now = utcnow()
         if (attempt is None or attempt.phase == "ended" or _expired(attempt, now)
                 or attempt.ticket_nonce is None or attempt.ticket_expires_at <= now
-                or not isinstance(ticket, str) or not ticket.isascii() or not hmac.compare_digest(_ticket(attempt), ticket)):
+                or not isinstance(ticket, str) or not ticket.isascii()):
+            raise SafeError(401, "invalid_admission", "Media admission is unavailable.")
+        live_progress = attempt.mode == "practice" and hmac.compare_digest(_ticket(attempt, True), ticket)
+        if not live_progress and not hmac.compare_digest(_ticket(attempt), ticket):
             raise SafeError(401, "invalid_admission", "Media admission is unavailable.")
         require_admissions(attempt.pin["provider_config_version"])
         reconnect = attempt.binding_intent_at is not None
@@ -323,10 +332,12 @@ def redeem(attempt_id, ticket, can_resume=None):
             attempt.binding_intent_at = now
         attempt.media_epoch += 1
         attempt.detached = False
+        attempt.live_progress = live_progress
         attempt.ticket_nonce = attempt.ticket_expires_at = None
         pin = v2.Bundle.model_validate(attempt.pin)
         return RelayBinding(attempt.id, attempt.media_epoch, pin.actor.model_dump(mode="json"), attempt.replay_history,
-                            reconnect, pin.case_id, pin.brief.mode, pin.provider_config_version, attempt.mode)
+                            reconnect, pin.case_id, pin.brief.mode, pin.provider_config_version, attempt.mode,
+                            attempt.live_progress)
 
 
 def mark_open(attempt_id, epoch, provider_id):
@@ -356,6 +367,38 @@ def is_open(attempt_id, epoch):
             return False
         if now - attempt.last_activity_at > timedelta(seconds=4):
             attempt.last_activity_at = now
+        return True
+
+
+def _active_practice(attempt, epoch):
+    return (attempt is not None and attempt.phase == "active" and attempt.media_epoch == epoch
+            and not attempt.detached and attempt.live_progress and attempt.mode == "practice")
+
+
+def objectives_ready(attempt_id, epoch):
+    from .live_progress import all_demonstrated
+
+    with transaction() as session:
+        attempt = session.get(PathAttempt, attempt_id, with_for_update=True)
+        return _active_practice(attempt, epoch) and all_demonstrated(session, attempt)
+
+
+def finish_objectives(attempt_id, epoch, farewell_id, farewell_text):
+    """Recheck the evidence and commit the same terminal transition as a manual End."""
+    from .live_progress import all_demonstrated
+
+    with transaction() as session:
+        attempt = session.get(PathAttempt, attempt_id, with_for_update=True)
+        if not _active_practice(attempt, epoch) or not all_demonstrated(session, attempt):
+            return False
+        snapshot = session.get(TranscriptSnapshot, (attempt.id, attempt.transcript_revision))
+        played = next((turn for turn in reversed(snapshot.turns) if turn["speaker"] == "patient"), None)
+        if (not played or played["id"] != str(farewell_id) or played["text"] != farewell_text
+                or played["delivery"] != "played" or played["finality"] != "final"):
+            return False
+        # Keep the established successful terminal category readable on rollback.
+        attempt.auto_completed = True
+        _finish(session, attempt, "ended_by_student", utcnow())
         return True
 
 

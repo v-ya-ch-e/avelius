@@ -64,7 +64,7 @@ export const attemptSchema = z.object({
   parent_attempt_id: id.nullable(), mode: z.enum(["practice", "exam", "preview", "replay"]),
   patient_name: label, created_at: z.iso.datetime({offset:true}), started_at: z.string().nullable(),
   ended_at: z.string().nullable(), duration_ms: count, phase: z.enum(["joining", "active", "ended"]),
-  outcome: z.enum(["ended_by_student", "interrupted", "failed_to_start"]).nullable(),
+  outcome: z.enum(["ended_by_student", "objectives_completed", "interrupted", "failed_to_start"]).nullable(),
   closure: z.enum(["not_opened", "open", "closing", "confirmed", "unconfirmed"]),
   transcript_status: z.enum(["pending", "complete", "partial", "unavailable"]), transcript_revision: count,
   review_status: z.enum(["not_started", "preparing", "available", "failed", "unavailable"]),
@@ -108,7 +108,7 @@ export const assignmentSchema = z.object({
 export type AssignmentReview = z.infer<typeof assignmentSchema>;
 export const statsSchema = z.object({
   path_id: id, publication_id: id, step_id: id, attempt_count: count, in_progress: count,
-  ended_by_student: count, interrupted: count, failed_to_start: count,
+  ended_by_student: count, objectives_completed: count.default(0), interrupted: count, failed_to_start: count,
   objectives: z.array(z.object({objective_id: id, label: line, demonstrated: count, assessable: count,
     cannot_assess: count, awaiting_or_failed_review: count})),
 });

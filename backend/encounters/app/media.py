@@ -8,12 +8,14 @@ from uuid import UUID
 
 from avelius_contracts.access import SafeError
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from sqlalchemy.exc import SQLAlchemyError
 
 from . import attempts_v2, realtime
 from .media_protocol import ADMISSION_TIMEOUT, IDLE_TIMEOUT, PROTOCOL, SEND_TIMEOUT, MediaFault, parse_frame
 from .media_stream import Stream
 from .live import LivePeer
 from .live_stream import LiveStream
+from .practice_wrapup import PracticeWrapUp, QUIET_SECONDS
 
 log = logging.getLogger(__name__)
 router = APIRouter()
@@ -56,6 +58,7 @@ class Call:
         self.evidence = asyncio.Queue(maxsize=128)
         self.tasks = []
         self.supervisor = None
+        self.wrapup = None
 
     def observe(self, event_key, item_key, version, turn, evidence):
         try:
@@ -94,7 +97,37 @@ class Call:
                 raise MediaFault("Reconnect expired")
             opened = await asyncio.to_thread(attempts_v2.is_open, self.id, epoch)
             if not opened and self.epoch == epoch:
-                return
+                return "ended"
+            if isinstance(self.stream, LiveStream) and self.stream.track_learner_speech:
+                try:
+                    if await self.finish_practice(epoch):
+                        return "objectives_completed"
+                except SQLAlchemyError:
+                    # The optional progress feature must not drop an otherwise healthy call.
+                    log.warning("Practice wrap-up storage unavailable")
+
+    async def finish_practice(self, epoch):
+        if self.wrapup is None and (self.socket is None or not self.can_offer_farewell()
+                                    or self.peer.farewell_event
+                                    or not await asyncio.to_thread(attempts_v2.objectives_ready, self.id, epoch)):
+            return False
+        async with self.lock:
+            if self.socket is None or self.epoch != epoch or not self.stream.track_learner_speech:
+                return False
+            now = time.monotonic()
+            if self.wrapup is None:
+                if self.can_offer_farewell() and self.peer.offer_farewell(f"farewell-{self.id}"):
+                    self.wrapup = PracticeWrapUp(now, self.stream.output_end)
+                return False
+            candidate = self.wrapup.confirmed(self.stream, now)
+            if candidate is None:
+                return False
+            return await asyncio.to_thread(attempts_v2.finish_objectives, self.id, epoch, *candidate)
+
+    def can_offer_farewell(self):
+        output = self.stream.output
+        return ((output is None or output.played or output.stopped)
+                and time.monotonic() - self.stream.last_learner_speech >= QUIET_SECONDS)
 
     def start(self):
         self.tasks = [asyncio.create_task(fn()) for fn in (self.upstream, self.watch, self.persist)]
@@ -110,7 +143,7 @@ class Call:
                         # MediaFault contains only our static descriptions. Other exceptions can contain payloads.
                         log.warning("Media stopped in %s: %s", stage,
                                     str(error) if isinstance(error, MediaFault) else type(error).__name__)
-            await self.close("ended" if ended else "interrupted")
+            await self.close(self.tasks[1].result() if ended else "interrupted")
         finally:
             # A failed writer or upstream reader can contain sensitive exception data.
             await asyncio.gather(*self.tasks, return_exceptions=True)
@@ -129,7 +162,7 @@ class Call:
             with suppress(Exception):
                 await self.emit({"type": "state", "state": reason})
                 if self.socket:
-                    await self.socket.close(code=1000 if reason == "ended" else 1011)
+                    await self.socket.close(code=1011 if reason == "interrupted" else 1000)
             self.socket = None
             if isinstance(self.stream, LiveStream):
                 with suppress(Exception):
@@ -161,6 +194,8 @@ class Call:
             self.detached_until = None
             self.stream.sequence = 0
             self.stream.detached = False
+            if isinstance(self.stream, LiveStream):
+                self.stream.track_learner_speech = binding.live_progress
             await send(socket, {"type": "ready", "epoch": self.epoch})
 
     async def detach(self, socket):
@@ -169,6 +204,7 @@ class Call:
                 return
             self.socket = None
             self.stream.detached = True
+            self.wrapup = None
             await self.stream.stop_pending(detach=True)
             # Drain the old epoch's observation queue before issuing another ticket.
             async with asyncio.timeout(3):

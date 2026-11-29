@@ -5,7 +5,7 @@ import {Label} from "@/components/ui/label";
 import {SelectField} from "@/components/ui/select-field";
 import {useStudioRead, type StudioError, type EvidenceScope} from "@/lib/api";
 import type {Publication} from "@/lib/contracts";
-import {AttemptEvidence, type EvidenceApi, words} from "./attempt";
+import {AttemptEvidence, callOutcome, type EvidenceApi, words} from "./attempt";
 
 const coverageColumns = {
   demonstrated: "Demonstrated",
@@ -75,7 +75,8 @@ function Cohort({api,publication,stepId,attemptId,onSelect}:{
       {stats.error ? <ReadFailure error={stats.error} retry={stats.reload}/> : !stats.data ? <p role="status">Loading activity…</p> : <>
         <dl className="my-4 flex flex-wrap gap-x-7 gap-y-2">
           {Object.entries({"Recorded attempts":stats.data.attempt_count,"In progress":stats.data.in_progress,
-            "Ended by learner":stats.data.ended_by_student,"Interrupted":stats.data.interrupted,"Failed to start":stats.data.failed_to_start})
+            "Ended by learner":stats.data.ended_by_student,"Ended automatically":stats.data.objectives_completed,
+            "Interrupted":stats.data.interrupted,"Failed to start":stats.data.failed_to_start})
             .map(([label,count])=><div key={label}><dt className="text-sm text-muted-foreground">{label}</dt><dd className="text-xl">{count}</dd></div>)}
         </dl>
         {stats.data.objectives.length>0 && <>
@@ -108,7 +109,7 @@ function Cohort({api,publication,stepId,attemptId,onSelect}:{
             onClick={()=>onSelect(a.id)} className="flex w-full flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-lg border bg-card p-3 text-left transition-colors hover:bg-accent aria-pressed:border-mint max-[711px]:wrap-anywhere">
             <span><span className="block font-medium">{a.patient_name}</span>
               <span className="text-sm text-muted-foreground">{new Date(a.created_at).toLocaleString()} · {a.mode}</span></span>
-            <span className="text-sm">{words(a.outcome ?? a.phase)} · {words(a.review_status)}</span>
+            <span className="text-sm">{callOutcome(a)} · {words(a.review_status)}</span>
           </button>
         </li>)}</ul>
         {(cursors.length>1 || page.data.next_cursor!==null) &&

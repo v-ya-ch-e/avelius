@@ -8,6 +8,8 @@ Use fictional content and separate educator and learner grants for one path. Run
 4. Open the debrief while it prepares. Match the publication, assignment, attempt and transcript revision in Studio and on iPhone. Verify that the review cites heard turns and the attempt still uses its original publication. Replay a moment and return to the original review. Relaunch and verify the server’s progress.
 5. Finish the final exam. Verify that the learner sees its criteria only after ending the connected call. See the [application acceptance checks](../plans_and_specs/APP_SPEC.md#acceptance-checks) for disclosure, partial evidence and accessibility cases.
 
+For live practice, use a published fictional case with partial and full criteria. Notice when the banner appears relative to the supporting exchange, and confirm that VoiceOver announces it and the controls remain visible at larger text sizes. Demonstrate all goals and let the patient finish the audible farewell. Confirm the same attempt opens in the summary and Studio records an automatic end. Repeat and interrupt the farewell, ask a follow-up, and drop the connection before playback completes. Check that these paths keep manual End or connection recovery available. Record observed marking latency and whether the provider generated the farewell after the cue.
+
 Record the device, publication and attempt IDs, transcript revision, end-of-speech to audible reply and interruption to silence. Keep physical-device observations separate from scripted fixture results.
 
 ## Accounts and enrollment

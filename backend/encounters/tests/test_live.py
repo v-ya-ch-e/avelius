@@ -10,6 +10,7 @@ from websockets.asyncio.server import serve
 from app import live, realtime
 from app.live_stream import LiveStream
 from app.media_protocol import Audio, MediaFault, Receipt
+from app.practice_wrapup import PracticeWrapUp
 
 
 @pytest.mark.parametrize("command_error,replay", [(False, False), (True, True)])
@@ -108,6 +109,33 @@ def test_reflected_terminal_must_identify_the_bound_session():
         assert not peer.confirmed
     assert peer.terminal({"type": "session.closed", "session": {"id": "bound"}})
     assert peer.confirmed
+
+
+def test_practice_farewell_needs_audible_goodbye_and_time_to_respond():
+    peer = live.LivePeer(None, None, None)
+    peer.farewell_event = "farewell"
+    item = SimpleNamespace(start_ms=200, turn_id=uuid4(), played=False, stopped=False,
+                           text="Thank you. Goodbye.")
+    stream = SimpleNamespace(peer=peer, output=item, last_learner_speech=1.0, student=None)
+    wrapup = PracticeWrapUp(2.0, 180)
+    assert wrapup.confirmed(stream, 3.0) is None
+    peer.record_farewell_ack({"type": "session.commentary.appended", "client_event_id": "other", "end_ms": 190})
+    assert peer.farewell_applied_at is None
+    peer.record_farewell_ack({"type": "session.commentary.appended", "client_event_id": "farewell", "end_ms": 190})
+    assert wrapup.confirmed(stream, 4.0) is None
+    item.played = True
+    item.text = "What should I do before I say goodbye?"
+    assert wrapup.confirmed(stream, 5.0) is None
+    item.text = "Thank you. Goodbye."
+    assert wrapup.confirmed(stream, 6.0) is None
+    assert wrapup.confirmed(stream, 7.0) is None
+    stream.last_learner_speech = 7.0
+    stream.student = SimpleNamespace(start_ms=240, text="What else should I know?")
+    assert wrapup.confirmed(stream, 8.1) is None
+    stream.student.text = "Thanks, goodbye!"
+    assert wrapup.confirmed(stream, 8.1) == (item.turn_id, item.text)
+    item.stopped = True
+    assert wrapup.confirmed(stream, 9.0) is None
 
 
 def test_timestamped_playout_correction_and_caption_isolation():

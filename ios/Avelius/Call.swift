@@ -1,6 +1,42 @@
 import AVFAudio
 import SwiftUI
 
+private struct PracticeNotice: Identifiable {
+  let id = UUID()
+  let objective: PracticeObjective
+  let otherCount: Int
+
+  var otherUpdates: String? {
+    otherCount == 0 ? nil : otherCount == 1 ? "1 more task updated" : "\(otherCount) more tasks updated"
+  }
+}
+
+private extension PracticeObjective.Status {
+  var label: String {
+    switch self {
+    case .pending: "Awaiting evidence"
+    case .partlyDemonstrated: "Partly demonstrated"
+    case .demonstrated: "Demonstrated"
+    }
+  }
+
+  var icon: String {
+    switch self {
+    case .pending: "circle"
+    case .partlyDemonstrated: "circle.lefthalf.filled"
+    case .demonstrated: "checkmark.circle.fill"
+    }
+  }
+
+  var tint: Color {
+    switch self {
+    case .pending: Theme.muted
+    case .partlyDemonstrated: Theme.color("assessmentBlue")
+    case .demonstrated: Theme.mint
+    }
+  }
+}
+
 struct CallView: View {
   @EnvironmentObject var session: Session
   let encounter: Encounter
@@ -14,12 +50,23 @@ struct CallView: View {
   private var micMuted: Bool { encounter.isPreview ? sampleMuted : voice.muted }
   private var showCaptions: Bool { encounter.isPreview ? sampleCaptions : captions }
   @State private var checkedGoals = Set<Int>()
+  @State private var liveProgress: PracticeProgress?
+  @State private var liveProgressUnavailable = false
+  @State private var liveProgressPaused = false
+  @State private var practiceNotice: PracticeNotice?
   @State private var details = false
   @State private var ending = false
   @State private var width: CGFloat = 0
   @Environment(\.layoutDirection) private var direction
   @Environment(\.scenePhase) private var phase
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+  private var showsLiveChecklist: Bool { encounter.supportsLiveProgress && !liveProgressUnavailable }
+  private var progressConnection: ObjectIdentifier? {
+    guard phase == .active, showsLiveChecklist, voice.connected else { return nil }
+    return ObjectIdentifier(voice)
+  }
+
   var body: some View {
     VStack(spacing: 12) {
       ZStack {
@@ -28,6 +75,9 @@ struct CallView: View {
           Spacer()
           IconControl(symbol: "info.circle", label: "Call details") { details = true }
         }
+      }
+      if let practiceNotice, !voice.interrupted {
+        noticeBanner(practiceNotice).transition(.opacity)
       }
       ScrollView {
         VStack(spacing: 12) {
@@ -156,6 +206,29 @@ struct CallView: View {
       )
       .animation(reduceMotion ? nil : .smooth(duration: 0.2), value: showCaptions)
       .animation(reduceMotion ? nil : .smooth(duration: 0.2), value: micMuted)
+      .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: practiceNotice?.id)
+      .task(id: progressConnection) {
+        guard progressConnection != nil else { return }
+        await pollVisible({ try await refreshLiveProgress() }) { error in
+          if (error as? ClientError)?.status == 404 && liveProgress == nil {
+            liveProgressUnavailable = true
+          } else {
+            liveProgressPaused = true
+          }
+        }
+      }
+      .task(id: practiceNotice?.id) {
+        guard practiceNotice != nil else { return }
+        do { try await Task.sleep(for: .seconds(5)) } catch { return }
+        practiceNotice = nil
+      }
+      .task(id: voice.interrupted ? ObjectIdentifier(voice) : nil) {
+        guard voice.interrupted, encounter.supportsLiveProgress else { return }
+        await session.recoverCompletedPractice(encounter)
+      }
+      .onChange(of: voice.objectivesCompleted, initial: true) { _, completed in
+        if completed { session.finish(encounter, completedByServer: true) }
+      }
       .onDisappear { if encounter.isPreview { sampleSpeech.stop() } }
       .onChange(of: phase) { _, state in
         if state != .active && encounter.isPreview { sampleSpeech.stop() }
@@ -217,7 +290,7 @@ struct CallView: View {
               Text(encounter.step.callBrief).font(.subheadline).foregroundStyle(Theme.secondary)
             }.panel()
             if !encounter.step.isExam && !encounter.step.objectives.isEmpty {
-              practiceChecklist
+              if showsLiveChecklist { liveChecklist } else { practiceChecklist }
             }
             Text("Call settings").font(.headline)
             VStack(alignment: .leading, spacing: 12) {
@@ -238,6 +311,76 @@ struct CallView: View {
         }
       }
   }
+
+  private func refreshLiveProgress() async throws {
+    let next = try await session.api.liveProgress(for: encounter.id)
+    try Task.checkCancellation()
+    guard next.revision >= (liveProgress?.revision ?? 0) else { return }
+    let changes = next.changes(since: liveProgress)
+    liveProgress = next
+    liveProgressPaused = false
+    guard let goal = changes.first(where: { $0.status == .demonstrated }) ?? changes.first else { return }
+    let notice = PracticeNotice(objective: goal, otherCount: changes.count - 1)
+    practiceNotice = notice
+    let announcement = [goal.label, goal.status.label, notice.otherUpdates].compactMap { $0 }.joined(separator: ". ")
+    AccessibilityNotification.Announcement(announcement).post()
+  }
+
+  private func noticeBanner(_ notice: PracticeNotice) -> some View {
+    let goal = notice.objective
+    return HStack(alignment: .top, spacing: 10) {
+      Image(systemName: goal.status.icon)
+        .font(.title3.weight(.semibold)).foregroundStyle(goal.status.tint)
+        .padding(8).background(goal.status.tint.opacity(0.12), in: Circle())
+        .accessibilityHidden(true)
+      VStack(alignment: .leading, spacing: 3) {
+        Text(goal.status.label).font(.caption.weight(.semibold)).foregroundStyle(goal.status.tint)
+        Text(goal.label).font(.subheadline.weight(.semibold))
+        if let otherUpdates = notice.otherUpdates {
+          Text(otherUpdates).font(.caption).foregroundStyle(Theme.secondary)
+        }
+      }.fixedSize(horizontal: false, vertical: true)
+    }.panel(inset: 12).accessibilityElement(children: .combine)
+  }
+
+  private var liveChecklist: some View {
+    let objectives = liveProgress?.objectives ?? []
+    return VStack(alignment: .leading, spacing: 8) {
+      HStack {
+        Text("Practice tasks").font(.headline)
+        Spacer()
+        if liveProgress != nil {
+          Text("\(objectives.filter { $0.status == .demonstrated }.count) of \(objectives.count)")
+            .font(.subheadline.monospacedDigit()).foregroundStyle(Theme.secondary)
+        }
+      }
+      if voice.interrupted || liveProgressPaused {
+        Text("Live updates paused").font(.subheadline).foregroundStyle(Theme.secondary)
+      }
+      if liveProgress == nil {
+        ForEach(Array(encounter.step.objectives.enumerated()), id: \.offset) { _, title in
+          Text(title).padding(.vertical, 6)
+        }
+      } else {
+        VStack(spacing: 0) {
+          ForEach(objectives) { goal in
+            if goal.id != objectives.first?.id { Divider() }
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+              Image(systemName: goal.status.icon).foregroundStyle(goal.status.tint)
+                .accessibilityHidden(true)
+              VStack(alignment: .leading, spacing: 4) {
+                Text(goal.label).fixedSize(horizontal: false, vertical: true)
+                Text(goal.status.label).font(.caption).foregroundStyle(goal.status.tint)
+              }
+            }.padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)
+              .accessibilityElement(children: .ignore)
+              .accessibilityLabel(goal.label).accessibilityValue(goal.status.label)
+          }
+        }
+      }
+    }.panel()
+  }
+
   private var practiceChecklist: some View {
     VStack(alignment: .leading, spacing: 8) {
       HStack {

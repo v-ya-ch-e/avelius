@@ -14,6 +14,8 @@ The owner sends `POST /v2/attempts/{id}/join` with their bearer. The response in
 
 The owner sends `{"reason":"ended_by_student"}` or `{"reason":"interrupted"}` to `POST /v2/attempts/{id}/end`. Repeating End preserves the first terminal timestamp and outcome. Read `GET /v2/attempts/{id}` for the current attempt and its review. Only the owner and an educator scoped to the path can inspect the attempt. Upstream closure and transcript completeness have their own status fields. The normal release rollback leaves this additive schema in place so compatible readers continue to serve earlier evidence.
 
+The server can end an opted-in practice with `objectives_completed` after verified farewell playback. It records the end once and grades the same attempt after closure. Course progress counts both manual and automatic successful ends. Studio counts `objectives_completed` separately from `ended_by_student`. A step still requires a qualifying final score.
+
 ## Learn progress and educator inspection
 
 A learner opens `GET /v2/paths/{path}/progress?publication_id=P` for the published step order and activity under their verified subject. Each step reports how many calls connected, how many ended by the learner, interrupted calls, failed starts, the most recently created attempt, the current joining or active attempt and the latest finished connected attempt. The last field includes interrupted calls for review. A new publication has zero counts. Opening a review and replaying a moment leave learner progress unchanged. The server reports `completed` and `can_start` for each step, and `passed` for the current reviewed attempt. [Progress and eligibility](v2-contract.md)

@@ -4,7 +4,7 @@ from fastapi import FastAPI
 from avelius_contracts.access import install
 
 from .db import check_database
-from . import archive, assessment_jobs, attempts_v2, media, path_activity, path_replay, stream_evidence
+from . import archive, assessment_jobs, attempts_v2, live_progress, media, path_activity, path_replay, stream_evidence
 
 
 @asynccontextmanager
@@ -24,6 +24,7 @@ app.include_router(attempts_v2.router)
 app.include_router(media.router)
 app.include_router(stream_evidence.router)
 app.include_router(assessment_jobs.router)
+app.include_router(live_progress.router)
 app.include_router(path_activity.router)
 app.include_router(path_replay.router)
 

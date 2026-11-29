@@ -25,7 +25,7 @@ www.{$PUBLIC_HOST} {
 
 		@archive path_regexp ^/v1/attempts/[^/]+(/transcript)?$
 		reverse_proxy @archive encounters:8000
-		@encountersV2 path_regexp encounters ^/v2/(attempts(/[^/]+(/(join|end|media|transcript|review/retry|replays))?)?|paths/[^/]+/progress|studio/paths/[^/]+/steps/[^/]+/(attempts(/[^/]+)?|stats))$
+		@encountersV2 path_regexp encounters ^/v2/(attempts(/[^/]+(/(join|end|media|transcript|review/retry|replays|live-progress))?)?|paths/[^/]+/progress|studio/paths/[^/]+/steps/[^/]+/(attempts(/[^/]+)?|stats))$
 		reverse_proxy @encountersV2 encounters:8000
 		@accountInput {
 			method POST

@@ -49,13 +49,14 @@ struct Caption: Identifiable {
   private let noise = LineNoise()
   private var attempt = ""
   private var accepting = false
-  private var connected = false
   private var noiseEnabled = false
   let output = PatientOutput()
   @Published private(set) var captions: [Caption] = []
   @Published private(set) var interruption: CallInterruption?
   @Published private(set) var muted = false
   @Published private(set) var started: Date?
+  @Published private(set) var connected = false
+  @Published private(set) var objectivesCompleted = false
   var interrupted: Bool { interruption != nil }
 
   func connect(api: API, encounter: Encounter, continuing previous: Voice? = nil) async {
@@ -66,9 +67,10 @@ struct Caption: Identifiable {
     noiseEnabled = previous?.noiseEnabled ?? noiseEnabled
     started = previous?.started
     let start = started ?? Date()
+    let progressQuery = encounter.supportsLiveProgress ? "?live_progress=true" : ""
     do {
       let credential = try await api.fetch(
-        "attempts/" + attempt + "/join", JoinCredential.self, method: "POST")
+        "attempts/" + attempt + "/join" + progressQuery, JoinCredential.self, method: "POST")
       try Task.checkCancellation()
       let media = LiveMedia(output: output)
       relay = media
@@ -83,9 +85,14 @@ struct Caption: Identifiable {
         }
       }
       media.disconnected = { [weak self] interruption in self?.connectionFailed(interruption) }
+      media.objectivesCompleted = { [weak self] in
+        guard let self, self.accepting, encounter.supportsLiveProgress else { return }
+        self.silence()
+        self.objectivesCompleted = true
+      }
       try await media.connect(credential, attempt: attempt)
       try Task.checkCancellation()
-      guard !interrupted else { return }
+      guard accepting else { return }
       connected = true
       started = started ?? Date()
       noise.setEnabled(noiseEnabled)

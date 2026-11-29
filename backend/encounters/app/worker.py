@@ -2,6 +2,7 @@ import logging
 import sys
 import time
 from pathlib import Path
+from threading import Thread
 
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -11,9 +12,23 @@ log = logging.getLogger(__name__)
 HEARTBEAT = Path("/tmp/avelius-worker-heartbeat")
 
 
+def run_observations():
+    from .assessment_jobs import run_once
+
+    while True:
+        try:
+            if run_once(kind="observe"):
+                continue
+        except SQLAlchemyError:
+            log.warning("Temporary database failure during live assessment")
+        time.sleep(0.25)
+
+
 def run():
     from . import assessment_jobs, attempts_v2, retention
 
+    # Keep the single live observer independent of slower two-pass final reviews.
+    Thread(target=run_observations, name="live-observer", daemon=True).start()
     next_expiry = next_purge = 0.0
     while True:
         now = time.monotonic()
@@ -25,7 +40,7 @@ def run():
                 retention.maintain()
                 next_purge = now + 30
             HEARTBEAT.touch(mode=0o600)
-            if assessment_jobs.run_once():
+            if assessment_jobs.run_once(kind="review"):
                 continue
         except SQLAlchemyError:
             # Roll back through app.db.transaction and retry without logging query parameters.

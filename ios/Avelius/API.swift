@@ -498,6 +498,9 @@ struct API {
     }
     return d
   }()
+  func liveProgress(for attempt: String) async throws -> PracticeProgress {
+    try await fetch("attempts/" + attempt + "/live-progress", PracticeProgress.self)
+  }
   func fetch<T: Decodable>(
     _ route: String, _ type: T.Type, method: String = "GET", body: [String: Any]? = nil,
     key: String? = nil, retryAfterRefresh: Bool = false

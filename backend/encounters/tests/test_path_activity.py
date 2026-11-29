@@ -45,7 +45,8 @@ def test_publication_scoped_progress_studio_and_current_revision(monkeypatch):
 
     try:
         with transaction() as session:
-            parent = make(session, outcome="ended_by_student", review_status="available", transcript_revision=1)
+            parent = make(session, outcome="ended_by_student", live_progress=True, auto_completed=True,
+                          review_status="available", transcript_revision=1)
             make(session, owner=other, outcome="interrupted", review_status="preparing", transcript_revision=2)
             active = make(session)
             failure = make(session, outcome="failed_to_start", started=False, transcript_status="unavailable")
@@ -62,6 +63,7 @@ def test_publication_scoped_progress_studio_and_current_revision(monkeypatch):
                 return res.json()
             cohort = stats()
             assert (cohort["attempt_count"], cohort["in_progress"], cohort["failed_to_start"], cohort["interrupted"]) == (4,1,1,1)
+            assert cohort["objectives_completed"] == 1 and cohort["ended_by_student"] == 0
             first = cohort["objectives"][0]
             assert (first["assessable"],first["demonstrated"],first["cannot_assess"],first["awaiting_or_failed_review"]) == (1,1,1,2)
             empty = stats(another_pub)

@@ -39,6 +39,24 @@ it("round-trips a draft edit using the format returned by the serving backend", 
   });
 });
 
+it("reads automatically completed practice attempts and accepts older activity responses", async () => {
+  const attempt = { ...completed.attempt, outcome: "objectives_completed" };
+  const { path_id, step_id } = attempt;
+  const publication_id = publication.publication_id;
+  const scope = { pathId: path_id, stepId: step_id, publicationId: publication_id };
+  const stats = { path_id, step_id, publication_id, attempt_count: 1, in_progress: 0,
+    ended_by_student: 0, interrupted: 0, failed_to_start: 0, objectives: [] };
+  send.mockResolvedValueOnce(ok({ items: [attempt], next_cursor: null }))
+    .mockResolvedValueOnce(ok({ ...completed, attempt }))
+    .mockResolvedValueOnce(ok({ ...stats, objectives_completed: 1 }))
+    .mockResolvedValueOnce(ok({ ...stats, ended_by_student: 1 }));
+
+  await expect(api.attempts(scope)).resolves.toMatchObject({ items: [attempt] });
+  await expect(api.detail(scope, attempt.id)).resolves.toMatchObject({ attempt, passed: true });
+  await expect(api.stats(scope)).resolves.toMatchObject({ objectives_completed: 1, ended_by_student: 0 });
+  await expect(api.stats(scope)).resolves.toMatchObject({ objectives_completed: 0, ended_by_student: 1 });
+});
+
 describe("educator session", () => {
   it("makes an authenticated same-origin non-cacheable request before returning the workspace", () => {
     expect(send.mock.calls[0][0]).toBe("/v2/studio/paths");

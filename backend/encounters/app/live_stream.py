@@ -17,6 +17,8 @@ class LiveStream(Stream):
         self.last_audible_end = 0
         self.learner_started = False
         self.onset_samples = 0
+        self.track_learner_speech = False
+        self.last_learner_speech = float("-inf")
         self.silent_opening_end = 0
         self.student = None
         self.student_end = 0
@@ -24,7 +26,7 @@ class LiveStream(Stream):
         self.fragments = []
 
     async def microphone(self, frame):
-        if not self.learner_started:
+        if not self.learner_started or self.track_learner_speech:
             pcm = pcm_bytes(frame.pcm, FRAME_BYTES)
             for pos in range(0, len(pcm), 960):
                 chunk = pcm[pos:pos + 960]
@@ -34,7 +36,7 @@ class LiveStream(Stream):
                 self.onset_samples = self.onset_samples + n if energy >= n * 100 ** 2 else 0
                 if self.onset_samples >= SAMPLE_RATE * 60 // 1000:
                     self.learner_started = True
-                    break
+                    self.last_learner_speech = time.monotonic()
         await self.peer.send({"type": "session.input_audio.append", "audio": frame.pcm})
 
     async def provider(self, event):

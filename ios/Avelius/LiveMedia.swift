@@ -30,6 +30,7 @@ import Foundation
   }
   var caption: (String, String, String) -> Void = { _, _, _ in }
   var disconnected: (CallInterruption) -> Void = { _ in }
+  var objectivesCompleted: () -> Void = {}
   private struct Segment {
     let start: Int64, offset: Int, length: Int
   }
@@ -310,6 +311,11 @@ import Foundation
       }
     case "state":
       let state = message["state"] as? String
+      if state == "objectives_completed" {
+        close()
+        objectivesCompleted()
+        return
+      }
       lost(state == "interrupted" || state == "ended" ? .callEnded : .connectionLost)
     case "pong": break
     default: throw ClientError(message: "Unsupported voice message.")

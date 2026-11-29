@@ -14,14 +14,19 @@ from app.models_v2 import PathAttempt, PathObservation, PathReview, TranscriptSn
 def attempt(monkeypatch, request):
     monkeypatch.setenv("AVELIUS_REVIEW_MODE", "fixture")
     pin = example_v2("bundle")
-    if hasattr(request, "param"):
-        pin["reviewer_policy_version"] = request.param
+    settings = getattr(request, "param", {})
+    if isinstance(settings, str):
+        settings = {"reviewer_policy_version": settings}
+    pin["reviewer_policy_version"] = settings.get("reviewer_policy_version", pin["reviewer_policy_version"])
+    if "objective_count" in settings:
+        pin["assessment"]["objectives"] = pin["assessment"]["objectives"][:settings["objective_count"]]
+        pin["brief"]["objectives"] = pin["brief"]["objectives"][:settings["objective_count"]]
     now, aid = utcnow(), uuid4()
     with transaction() as session:
         session.add(PathAttempt(id=aid, owner_sub=str(uuid4()), start_key=uuid4(), pin=pin, mode="practice",
             path_id=UUID(pin["path_id"]), publication_id=UUID(pin["publication_id"]), step_id=UUID(pin["step_id"]),
             draft_revision=pin["draft_revision"], phase="active", created_at=now, started_at=now,
-            transcript_status="complete"))
+            transcript_status="complete", live_progress=True))
     try:
         yield aid
     finally:
@@ -92,6 +97,111 @@ def test_observation_cap_preserves_final(attempt, monkeypatch):
         assert session.get(PathObservation, (attempt, 1)) is None
         assert session.get(PathReview, (attempt, 1))
         assert session.get(PathAttempt, attempt).observation_calls == 0
+
+
+@pytest.mark.parametrize("attempt", [{"objective_count": 1}], indirect=True)
+def test_live_progress_keeps_evidence_across_appends_and_retracts_corrections(attempt):
+    from fastapi.testclient import TestClient
+
+    from app import live_progress
+    from app.main import app
+    from test_path_attempts import path_token
+
+    def turn(text, start_ms, speaker="student", delivery="captured"):
+        return {"id": str(uuid4()), "speaker": speaker, "text": text, "delivery": delivery,
+                "start_ms": start_ms, "finality": "final", "verified_prefix_chars": len(text)}
+
+    with transaction() as session:
+        row = session.get(PathAttempt, attempt)
+        obj = row.pin["assessment"]["objectives"][0]
+        owner, path_id = row.owner_sub, row.path_id
+    headers = path_token(owner, paths=[path_id])
+    route = f"/v2/attempts/{attempt}/live-progress"
+    partial = turn("Is your routine the same every day?", 0)
+    missed = turn("", 1200, "patient", "partial")
+    heard = turn("My shifts change.", 1400, "patient", "played")
+    full = turn("Walk me through a normal working week.", 2400)
+    clock = lambda: utcnow() + timedelta(seconds=3)
+
+    with TestClient(app) as client:
+        def result(revision, status):
+            assert client.get(route, headers=headers).raise_for_status().json() == {
+                "revision": revision, "objectives": [{"id": obj["id"], "label": obj["public_focus"], "status": status}]}
+
+        assert client.get(route, headers=path_token("peer", paths=[path_id])).status_code == 404
+        assert client.get(route, headers=path_token("educator", "educator", [path_id])).status_code == 404
+        result(0, "pending")
+        change(attempt, turns=[partial])
+        change(attempt, turns=[partial, missed])
+        assert queue.claim(clock(), "review") is None
+        lease = queue.claim(clock(), "observe")
+        # Unplayed output is ignored and does not replace the fixed coalescing deadline.
+        sample = queue.prepare(lease, clock)
+        assert lease.revision == 1 and sample.revision == 2
+        assert sample.assessable_turns()[0]["id"] == partial["id"] and len(sample.assessable_turns()) == 1
+        change(attempt, turns=[partial, missed, heard])
+        queue.finish(lease, clock, content=queue.observe(sample), observed_revision=sample.revision)
+        result(3, "partly_demonstrated")
+
+        change(attempt, turns=[partial, missed, heard, full])
+        assert queue.run_once(lambda: clock() + queue.OBSERVATION_DELAY)
+        result(4, "demonstrated")
+        with transaction() as session:
+            assert live_progress.all_demonstrated(session, session.get(PathAttempt, attempt, with_for_update=True))
+
+        corrected = {**partial, "text": "Hello.", "verified_prefix_chars": 6}
+        change(attempt, turns=[corrected, missed, heard, full])
+        result(5, "pending")
+        with transaction() as session:
+            assert not live_progress.all_demonstrated(session, session.get(PathAttempt, attempt, with_for_update=True))
+        assert queue.run_once(clock)
+        result(5, "demonstrated")
+        change(attempt, ended=True, correction=False)
+        assert client.get(route, headers=headers).status_code == 404
+        assert queue.run_once(clock, kind="review")
+        assert client.get(route.rsplit("/", 1)[0], headers=headers).json()["review"]["score_percent"] == 100
+
+
+@pytest.mark.parametrize("attempt", [{"reviewer_policy_version": "communication-v2/gpt-6.2-astra"}], indirect=True)
+def test_live_observer_uses_luna_and_validates_confirmed_speech(attempt, monkeypatch):
+    import json
+
+    import httpx
+
+    monkeypatch.setenv("AVELIUS_REVIEW_MODE", "openai")
+    monkeypatch.setenv("AVELIUS_REVIEW_MODELS", "gpt-6-luna,gpt-6.2-astra")
+    monkeypatch.setenv("AVELIUS_OPENAI_PROJECT_VERIFIED", "1")
+    monkeypatch.setenv("OPENAI_REVIEW_API_KEY", "fictional-tests-only")
+    change(attempt)
+    clock = lambda: utcnow() + timedelta(seconds=3)
+    lease = queue.claim(clock())
+    monkeypatch.setenv("AVELIUS_LIVE_REVIEW_DAILY_REQUESTS", "100000")
+    monkeypatch.setenv("AVELIUS_REVIEW_DAILY_REQUESTS", "0")
+    sample = queue.prepare(lease, clock)
+    request_count = 0
+
+    def respond(request):
+        nonlocal request_count
+        request_count += 1
+        body = json.loads(request.content)
+        assert body["model"] == "gpt-6-luna" and body["reasoning"] == {"effort": "low"}
+        assert body["store"] is False and body["text"]["format"]["name"] == "live_objective_evidence"
+        payload = json.loads(body["input"])
+        turn = payload["turns"][0]
+        citation = {"speaker": turn["speaker"], "quote": turn["text"], "turn_id": turn["id"]}
+        results = [dict(objective_id=obj["id"], status="demonstrated", action=citation,
+                        opportunity=None, confirmation=None) for obj in payload["objectives"]]
+        results[1]["confirmation"] = {"speaker": "patient", "quote": "Usually", "turn_id": str(uuid4())}
+        results[2]["action"] = {**citation, "quote": "This was never said."}
+        payload = {"results": results}
+        if "disclosures" in body["text"]["format"]["schema"]["properties"]:
+            payload["disclosures"] = []
+        part = {"type": "output_text", "text": json.dumps(payload)}
+        return httpx.Response(200, json={"status": "completed", "output": [{"type": "message", "content": [part]}]})
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        results = queue.observe(sample, client)
+    assert request_count == 1 and [result["objective_id"] for result in results] == [sample.objectives[0]["id"]]
 
 
 def test_unlimited_review_budget_counts_reserved_requests(attempt, monkeypatch):
