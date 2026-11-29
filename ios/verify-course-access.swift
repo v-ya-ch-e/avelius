@@ -226,10 +226,19 @@ private final class AccountProtocol: URLProtocol {
     verifyRegistrationPasswordRequirements()
     try verifyPortraitAssets()
     verifyCallInterruption()
+    verifyCaptionOrdering()
     try await verifyLegacyAccess()
     try await verifyReconnect()
     try await verifyAccountAccess()
     print("Learner course access, session recovery and practice progress checks passed.")
+  }
+
+  private static func verifyCaptionOrdering() {
+    var captions = [Caption(id: "patient", speaker: "patient", text: "I can do that.", start: 6_000)]
+    Caption.receive(Caption(id: "learner", speaker: "student", text: "Would", start: 2_000), in: &captions)
+    Caption.receive(Caption(id: "learner", speaker: "student", text: "Would that work?", start: 8_000), in: &captions)
+    precondition(captions.map(\.id) == ["learner", "patient"])
+    precondition(captions.first?.text == "Would that work?" && captions.first?.start == 2_000)
   }
 
   private static func verifyRegistrationPasswordRequirements() {

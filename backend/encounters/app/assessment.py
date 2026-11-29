@@ -20,6 +20,7 @@ from .recap import conversation_recap, practice_focus
 Status = Literal["demonstrated", "partly_demonstrated", "not_observed", "cannot_assess"]
 REASONING_EFFORTS = {"gpt-6-luna": "medium", "gpt-6.2-astra": "low"}
 LIVE_OBSERVER_MODEL = "gpt-6-luna"
+POSITIVE_STATUSES = {"demonstrated", "partly_demonstrated"}
 
 
 class AssessmentError(Exception):
@@ -86,7 +87,7 @@ class Sample:
     def assessable_turns(self):
         return assessable_turns(self.turns)
 
-    def payload(self):
+    def payload(self, *, live=False):
         # Authoring and transcript storage bound this input. Include every verified
         # turn so a late action can still count and the complete flag stays meaningful.
         turns = self.assessable_turns()
@@ -95,8 +96,9 @@ class Sample:
         rubric = [{key: objective[key] for key in ("id", "public_focus", "demonstrated",
                    "partly_demonstrated", "opportunity")} | {"fact_ids": objective.get("fact_ids", [])}
                   for objective in self.objectives]
-        rules, omitted = bounded_disclosure_rules(
-            self.actor_facts, {fact for objective in rubric for fact in objective["fact_ids"]})
+        referenced_facts = {fact for objective in rubric for fact in objective["fact_ids"]}
+        facts = (fact for fact in self.actor_facts if not live or fact["id"] in referenced_facts)
+        rules, omitted = bounded_disclosure_rules(facts, referenced_facts)
         return {"attempt_id": str(self.attempt_id), "revision": self.revision,
                 "objectives": rubric, "turns": turns, "case_context": self.case_context,
                 "actor_fact_rules": rules, "omitted_actor_fact_ids": omitted,
@@ -125,6 +127,9 @@ learner action meeting this assignment's criterion. A patient volunteering or re
 fact early cannot prove that the student elicited it. For a summary, check that the prior
 heard account supports its details. For clarification or teach-back, examine the surrounding
 turns and the authored opportunity. Cite the earlier patient opportunity when required.
+Adjacent same-speaker turns can carry fragments of one thought. Read them in context,
+and cite exact words from one verified turn at a time. In partial transcripts, retain positive
+credit when the authors' criteria can be verified from the available dialogue.
 For not_observed require a genuine patient opportunity followed by a student response and
 complete evidence. If the input's complete flag is false, do not use not_observed.
 Use cannot_assess with null citations if the evidence is insufficient.
@@ -151,7 +156,9 @@ For each result copy a short exact excerpt and the turn ID of the learner's acti
 earlier patient excerpt as the opportunity when the criterion or meaning depends on it.
 If a later patient reply is needed to establish the criterion, cite it as confirmation.
 Use null for unused citations. Use only the evidence for a given objective, including the
-authored opportunity. A patient's unsolicited disclosure is not a learner action. An
+authored opportunity. Adjacent same-speaker turns can be fragments of one thought. Read
+them together and cite the exact words within each cited verified turn. An unsolicited
+patient disclosure is not a learner action. An
 attempt to elicit a fact already volunteered by the patient does not earn elicitation
 credit. Wait for evidence of any required follow-up before awarding full credit.
 Never infer clinical facts or return a grade, recap, advice, hidden facts or criteria."""
@@ -275,8 +282,10 @@ def _adjudicate(payload, client, model, *, recap_allowed=False):
     # or a student can repeat a number that the patient already volunteered.
     proposed = {"results": [result.model_dump() for result in first_results]}
     check_instructions = instructions + """
-Independently check the proposed actions and opportunities against the original turns.
-Return your own judgments, disclosure findings and exact citations. Withhold unsupported credit."""
+Independently verify each proposed judgment against the original turns and the authored criteria.
+If the proposed action and opportunity support credit, keep those citation turn IDs even when
+another exchange illustrates the same objective. Return the level supported by that exchange.
+Withhold credit for an unsupported exchange. Check patient disclosures independently."""
     recap = _propose_recap(payload, client, model) if recap_allowed else None
     if recap:
         proposed["recap"] = recap.model_dump()
@@ -293,13 +302,16 @@ statements that rely on unplayed dialogue. Do not repeat or rewrite the recap.""
     second_results = _validated_selection(payload, second)
     out = []
     for result, check in zip(first_results, second_results, strict=True):
-        if (result.status == check.status
-                and (result.action and result.action.turn_id) == (check.action and check.action.turn_id)
+        if ((result.action and result.action.turn_id) == (check.action and check.action.turn_id)
                 and (result.opportunity and result.opportunity.turn_id)
                 == (check.opportunity and check.opportunity.turn_id)):
-            out.append(check)
-        else:
-            out.append(cannot_assess(result.objective_id))
+            if result.status == check.status:
+                out.append(check)
+                continue
+            if {result.status, check.status} == POSITIVE_STATUSES:
+                out.append(result if result.status == "partly_demonstrated" else check)
+                continue
+        out.append(cannot_assess(result.objective_id))
     rules, turns = payload["actor_fact_rules"], payload["turns"]
     findings = agreed_findings(validated_findings(rules, turns, first.disclosures),
                                validated_findings(rules, turns, second.disclosures))
@@ -342,7 +354,7 @@ def evaluate(sample, client=None):
 
 
 def observe(sample, client=None):
-    payload = sample.payload()
+    payload = sample.payload(live=True)
     payload["complete"] = False
     if not any(turn["speaker"] == "student" for turn in payload["turns"]):
         return []
@@ -374,7 +386,7 @@ def observe(sample, client=None):
     for judgment in selections:
         objective_id = judgment.objective_id
         if (objective_id not in objectives or counts[objective_id] != 1
-                or judgment.status not in {"demonstrated", "partly_demonstrated"}):
+                or judgment.status not in POSITIVE_STATUSES):
             continue
         try:
             evidence = _judgment_evidence(judgment, turns, positions, False)

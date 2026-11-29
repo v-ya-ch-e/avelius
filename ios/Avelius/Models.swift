@@ -143,6 +143,20 @@ struct Transcript: Decodable {
   let revision: Int
   let turns: [SpokenTurn]
 }
+struct Caption: Identifiable {
+  let id, speaker: String
+  var text: String
+  let start: Int
+
+  static func receive(_ caption: Caption, in captions: inout [Caption]) {
+    if let index = captions.firstIndex(where: { $0.id == caption.id }) {
+      captions[index].text = caption.text
+    } else {
+      let index = captions.firstIndex { ($0.start, $0.id) > (caption.start, caption.id) }
+      captions.insert(caption, at: index ?? captions.endIndex)
+    }
+  }
+}
 struct SpokenTurn: Decodable, Identifiable {
   let id, speaker, text, finality, delivery: String
   let startMs: Int

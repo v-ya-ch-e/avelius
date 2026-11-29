@@ -116,6 +116,7 @@ def test_worker_applies_authored_disclosure_rules_and_keeps_findings_private(pat
                     interrupted=False, verified_prefix_chars=len(raw["text"]))
         assert stream_evidence.record(aid, provider, issued.epoch, key, key, 1, turn, proof if i == 1 else None)
     client.post(href + "/end", headers=headers, json={"reason": "ended_by_student"}).raise_for_status()
+    attempts_v2.mark_closed(aid, issued.epoch, confirmed=True)
     for setting, value in {"AVELIUS_REVIEW_MODE": "openai", "AVELIUS_REVIEW_MODELS": "test-model",
                            "OPENAI_REVIEW_API_KEY": "fictional", "AVELIUS_OPENAI_PROJECT_VERIFIED": "1",
                            "AVELIUS_REVIEW_DAILY_REQUESTS": "unlimited"}.items():

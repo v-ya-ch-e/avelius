@@ -12,6 +12,8 @@ For live practice, use a published fictional case with partial and full criteria
 
 Record the device, publication and attempt IDs, transcript revision, end-of-speech to audible reply and interruption to silence. Keep physical-device observations separate from scripted fixture results.
 
+For a hesitant patient, ask a complete proposal in several short speech fragments with natural pauses. Check that the learner wording stays together in captions and the transcript, and the patient responds with a concrete concern, a relevant clarification or an answer. Verify that an intervening patient response separates the next learner turn. Exercise one partial and one full authored action. Confirm that live progress, final score and Studio evidence use the same attempt and that a call with insufficient evidence has no numeric rating.
+
 ## Accounts and enrollment
 
 Use an isolated HTTPS deployment with fictional accounts and a signed build for the same host. In Studio, register two educators. Create the first course with one account and verify the other cannot see its draft, characters, invitation or evidence. Close all browser processes and reopen the same profile. Check the restored builder and watch a second tab when signing out. Check that the original cookie is rejected after logout.

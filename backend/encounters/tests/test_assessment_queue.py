@@ -65,6 +65,48 @@ def test_superseded_observation_and_late_correction(attempt):
         assert queue.current_review(session, row).score_percent is None
 
 
+def test_final_review_waits_for_media_and_uses_late_transcript(attempt):
+    from app import attempts_v2
+
+    epoch = 1
+    change(attempt, words="Hello.")
+    with transaction() as session:
+        row = session.get(PathAttempt, attempt, with_for_update=True)
+        row.provider_id, row.media_epoch = "fixture-draining", epoch
+        row.closure, row.binding_intent_at = "open", row.started_at
+        attempts_v2._finish(session, row, "interrupted", utcnow())
+    assert queue.claim(utcnow(), "review") is None
+
+    change(attempt, words="Walk me through a normal working week.")
+    assert queue.claim(utcnow(), "review") is None
+    attempts_v2.mark_closed(attempt, epoch, confirmed=False)
+
+    assert queue.run_once(kind="review")
+    with transaction() as session:
+        row = session.get(PathAttempt, attempt)
+        result = queue.current_review(session, row)
+        assert result.transcript_revision == 2 and result.score_percent == 100
+        assert row.outcome == "interrupted" and row.closure == "unconfirmed"
+
+
+def test_final_review_does_not_wait_forever_for_lost_media(attempt):
+    from app import attempts_v2
+
+    with transaction() as session:
+        row = session.get(PathAttempt, attempt, with_for_update=True)
+        row.provider_id, row.media_epoch = "fixture-lost", 1
+        row.closure, row.binding_intent_at = "open", row.started_at
+        attempts_v2._finish(session, row, "interrupted", utcnow())
+        assert row.review_status == "preparing"
+
+    assert queue.claim(utcnow(), "review") is None
+    assert queue.run_once(lambda: utcnow() + queue.MEDIA_SETTLE_GRACE, kind="review")
+    with transaction() as session:
+        row = session.get(PathAttempt, attempt)
+        assert row.review_status == "unavailable" and row.review_reason == "no_usable_transcript"
+        assert row.closure == "closing"
+
+
 def test_expired_worker_and_refusal_retry(attempt):
     change(attempt, ended=True)
     clock = lambda: utcnow() + queue.LEASE_TIME + timedelta(seconds=1)
@@ -95,6 +137,32 @@ def test_observation_cap_preserves_final(attempt, monkeypatch):
         assert session.get(PathObservation, (attempt, 1)) is None
         assert session.get(PathReview, (attempt, 1))
         assert session.get(PathAttempt, attempt).observation_calls == 0
+
+
+def test_live_jobs_wait_for_provisional_changes_to_settle(attempt):
+    def turn(text, start_ms, finality):
+        return {"id": str(uuid4()), "speaker": "student", "text": text, "delivery": "captured",
+                "start_ms": start_ms, "finality": finality, "verified_prefix_chars": len(text)}
+
+    earlier = turn("Hello.", 0, "final")
+    question = turn("Walk me through a normal working week.", 1700, "final")
+    clock = lambda: utcnow() + timedelta(seconds=5)
+    change(attempt, turns=[earlier, question])
+    assert queue.run_once(clock, kind="observe")
+
+    provisional = {**question, "finality": "provisional"}
+    change(attempt, turns=[earlier, provisional])
+    assert not queue.run_once(clock, kind="observe")
+    revised_text = "Is your routine the same every day?"
+    corrected = {**question, "text": revised_text, "verified_prefix_chars": len(revised_text)}
+    change(attempt, turns=[earlier, corrected])
+    assert queue.run_once(clock, kind="observe")
+    with transaction() as session:
+        row = session.get(PathAttempt, attempt)
+        assert row.observation_calls == 2
+        assert row.transcript_revision == 3
+        marks = session.get(PathObservation, (attempt, 3)).content["marks"]
+        assert [mark["status"] for mark in marks.values()] == ["partly_demonstrated"]
 
 
 @pytest.mark.parametrize("attempt", [{"objective_count": 1}], indirect=True)

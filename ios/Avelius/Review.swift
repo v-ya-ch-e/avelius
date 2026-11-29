@@ -378,11 +378,13 @@ struct ReviewView: View {
               systemImage: passed ? "checkmark.circle.fill" : "flag")
           .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.secondary)
       }
-      let count = result.objectives.filter { $0.status == "demonstrated" }.count
-      let total = result.objectives.count
-      let unit = encounter.step.isExam ? "criteria" : "objectives"
-      Text("\(count) of \(total) \(unit) fully demonstrated").font(.subheadline).foregroundStyle(
-        Theme.secondary)
+      if result.rating != nil {
+        let count = result.objectives.filter { $0.status == "demonstrated" }.count
+        let total = result.objectives.count
+        let unit = encounter.step.isExam ? "criteria" : "objectives"
+        Text("\(count) of \(total) \(unit) fully demonstrated").font(.subheadline).foregroundStyle(
+          Theme.secondary)
+      }
       if !result.objectives.isEmpty {
         HStack(spacing: 3) {
           ForEach(result.objectives) { o in Capsule().fill(resultColor(o.status)).frame(height: 9) }
@@ -409,7 +411,7 @@ struct ReviewView: View {
       ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
       : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
     return scores {
-      Text(result.rating?.label ?? "Objective evidence").font(.title.bold())
+      Text(result.rating?.label ?? "Not enough evidence to score").font(.title.bold())
         .frame(maxWidth: .infinity, alignment: .leading)
       if let rating = result.rating {
         VStack(alignment: typeSize.isAccessibilitySize ? .leading : .trailing, spacing: 1) {
@@ -471,7 +473,7 @@ struct ReviewView: View {
         Button("Show full transcript") { evidenceTurn = nil }
       } else {
         if !encounter.isPreview && !receivedTranscript && !visibleTurns.isEmpty {
-          Text("On-device captions · awaiting transcript").font(.footnote).foregroundStyle(
+          Text("Live captions · awaiting transcript").font(.footnote).foregroundStyle(
             Theme.muted)
         }
         ForEach(visibleTurns) { turn in turnView(turn) }

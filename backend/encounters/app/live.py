@@ -3,6 +3,8 @@ import asyncio
 import hashlib
 import logging
 import os
+import re
+import time
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
 
 from websockets.asyncio.client import connect
@@ -14,6 +16,24 @@ from .realtime import LIVE_MODEL, SocketPeer, session_settings
 
 URL = "wss://api.openai.com/v1/live/sessions"
 log = logging.getLogger(__name__)
+HOLDING_REPLY = re.compile(
+    r"(?:(?:i'm |i am )?(?:just |still )?thinking(?: (?:it|that) through)?"
+    r"|(?:let me|i need to) think(?: (?:it|that) through)?"
+    r"|(?:give me|i need) (?:a moment|a second)(?: to think)?)"
+)
+CONVERSATION_REPAIR = (
+    "Give the caller a useful patient-side response to their last complete question or proposal. "
+    "If unsure, say what concerns you or ask one specific question that would help you decide. "
+    "Keep your character and disclosure boundaries. Give a brief response and leave room for the caller."
+)
+MAX_CLIENT_DELEGATIONS = 32
+DELEGATION_LIFETIME_SECONDS = 8
+REPLY_AFTER_CUE_SECONDS = 2
+
+
+def holding_reply(text):
+    normalized = " ".join(re.sub(r"[^\w'\s]", " ", text.lower().replace("’", "'")).split())
+    return HOLDING_REPLY.fullmatch(normalized) is not None
 
 
 def rejected(event):
@@ -41,6 +61,14 @@ class LivePeer:
         self.farewell_event = None
         self.farewell_writer = None
         self.farewell_applied_at = None
+        self.repair_event = None
+        self.repair_writer = None
+        self.repair_cued_at = float("-inf")
+        self.delegation_ids = set()
+        self.delegation_events = set()
+        self.latest_delegation = None
+        self.latest_delegation_offset = -1
+        self.delegation_writer = None
 
     async def configure(self, card, history, replay):
         messages = []
@@ -85,7 +113,9 @@ class LivePeer:
         while True:
             event = await self.primary.receive()
             self.record_farewell_ack(event)
-            if event["type"] == "error":
+            if event["type"] == "session.delegation.created":
+                self.record_delegation(event)
+            elif event["type"] == "error":
                 if self.optional_rejection(event):
                     continue
                 if not self.failed:
@@ -108,6 +138,9 @@ class LivePeer:
         while not self.failed and not self.reader.done():
             event = await self.reflected.receive()
             self.record_farewell_ack(event)
+            if event["type"] == "session.delegation.created":
+                self.record_delegation(event)
+                continue
             if not self.optional_rejection(event):
                 self.terminal(event)
                 return event
@@ -118,7 +151,8 @@ class LivePeer:
             return False
         error = event.get("error")
         key = error.get("client_event_id") if isinstance(error, dict) else None
-        return isinstance(key, str) and (key in self.cutoff_events or key == self.farewell_event)
+        return isinstance(key, str) and (key in self.cutoff_events or key in self.delegation_events
+                                         or key in (self.farewell_event, self.repair_event))
 
     def record_farewell_ack(self, event):
         if (self.farewell_event and self.farewell_applied_at is None and event["type"] == "session.commentary.appended"
@@ -126,6 +160,55 @@ class LivePeer:
             offset = event.get("end_ms")
             if type(offset) is int and 0 <= offset <= 3_600_000:
                 self.farewell_applied_at = offset
+
+    def record_delegation(self, event):
+        metadata = event.get("delegation")
+        offset = event.get("offset_ms")
+        if (self.closing or self.failed or not isinstance(metadata, dict) or metadata.get("target") != "client"
+                or metadata.get("type") != "delegation" or metadata.get("response_id") is not None
+                or type(offset) is not int or not 0 <= offset <= 3_600_000):
+            return
+        try:
+            identifier(event.get("event_id"))
+            delegation = identifier(metadata.get("id"))
+        except MediaFault:
+            return
+        if (delegation in self.delegation_ids or len(self.delegation_ids) >= MAX_CLIENT_DELEGATIONS
+                or offset < self.latest_delegation_offset):
+            return
+        self.delegation_ids.add(delegation)
+        self.latest_delegation_offset = offset
+        self.latest_delegation = (delegation, offset, time.monotonic() + DELEGATION_LIFETIME_SECONDS)
+        if self.delegation_writer is None or self.delegation_writer.done():
+            # The provider cancels its scheduled acknowledgments when any context append arrives.
+            # Silence this delegation without sending learner words or claiming work is in progress.
+            self.send_delegation_context("session.thinking.append", delegation, "quiet", "")
+
+    def pending_delegation(self):
+        if self.latest_delegation and time.monotonic() >= self.latest_delegation[2]:
+            self.latest_delegation = None
+        return self.latest_delegation
+
+    def offer_pending_delegation(self, learner_start_ms, patient):
+        pending = self.pending_delegation()
+        if (pending is None or self.closing or self.failed or self.farewell_event is not None
+                or (self.delegation_writer and not self.delegation_writer.done())
+                or (self.repair_writer and not self.repair_writer.done())):
+            return False
+        delegation, offset, _ = pending
+        self.latest_delegation = None
+        if learner_start_ms > offset or (patient and patient.start_ms >= offset and patient.played
+                                       and patient.text.strip() and not holding_reply(patient.text)):
+            return False
+        self.repair_cued_at = time.monotonic()
+        self.send_delegation_context("session.commentary.append", delegation, "resolve", CONVERSATION_REPAIR)
+        return True
+
+    def send_delegation_context(self, kind, delegation, prefix, content):
+        event_id = f"{prefix}-{delegation}"
+        self.delegation_events.add(event_id)
+        event = {"type": kind, "delegation_id": delegation, "event_id": event_id, "content": content}
+        self.delegation_writer = asyncio.create_task(self.send_optional_context(event, "delegation"))
 
     async def send(self, event):
         if event["type"] != "session.thinking.append":
@@ -144,25 +227,42 @@ class LivePeer:
             log.warning("Live cutoff context could not be sent")
 
     def offer_farewell(self, event_id):
-        if self.closing or self.farewell_writer is not None:
+        if (self.closing or self.farewell_writer is not None or self.pending_delegation() is not None
+                or (self.delegation_writer and not self.delegation_writer.done())
+                or time.monotonic() - self.repair_cued_at < REPLY_AFTER_CUE_SECONDS
+                or (self.repair_writer and not self.repair_writer.done())):
             return False
         self.farewell_event = event_id
-        self.farewell_writer = asyncio.create_task(self.send_farewell(event_id))
+        self.farewell_writer = asyncio.create_task(self.send_commentary(
+            event_id, "When there is a natural pause, thank the caller briefly as the patient. "
+            "Finish with 'Goodbye.' Give the caller room to respond.", "farewell"))
         return True
 
-    async def send_farewell(self, event_id):
+    def offer_conversation_repair(self, event_id, text):
+        if (self.closing or self.failed or self.repair_event is not None or self.farewell_event is not None
+                or self.pending_delegation() is not None or (self.delegation_writer and not self.delegation_writer.done())
+                or not holding_reply(text)):
+            return False
+        self.repair_event = event_id
+        self.repair_cued_at = time.monotonic()
+        self.repair_writer = asyncio.create_task(self.send_commentary(event_id, CONVERSATION_REPAIR, "conversation repair"))
+        return True
+
+    async def send_commentary(self, event_id, content, name):
+        await self.send_optional_context({"type": "session.commentary.append", "delegation_id": None,
+                                          "event_id": event_id, "content": content}, name)
+
+    async def send_optional_context(self, event, name):
         try:
-            await self.primary.send({"type": "session.commentary.append", "delegation_id": None,
-                                     "event_id": event_id, "content":
-                                     "When there is a natural pause, thank the caller briefly as the patient. "
-                                     "Finish with 'Goodbye.' Give the caller room to respond."})
+            await self.primary.send(event)
         except (TimeoutError, OSError, WebSocketException, MediaFault):
-            log.warning("Live farewell context could not be sent")
+            log.warning("Live %s context could not be sent", name)
 
     async def request_close(self):
         if not self.closing and not self.confirmed and self.reader and not self.reader.done():
             self.closing = True
-            writers = [task for task in (self.cutoff_writer, self.farewell_writer) if task]
+            writers = [task for task in (self.cutoff_writer, self.farewell_writer, self.repair_writer,
+                                         self.delegation_writer) if task]
             for task in writers:
                 task.cancel()
             await asyncio.gather(*writers, return_exceptions=True)
@@ -175,7 +275,8 @@ class LivePeer:
                 async with asyncio.timeout(2):
                     await asyncio.shield(self.reader)
         finally:
-            tasks = [task for task in (self.reader, self.cutoff_writer, self.farewell_writer) if task]
+            tasks = [task for task in (self.reader, self.cutoff_writer, self.farewell_writer, self.repair_writer,
+                                       self.delegation_writer) if task]
             for task in tasks:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)

@@ -12,7 +12,7 @@ from sqlalchemy.dialects.postgresql import insert
 from avelius_contracts.access import SafeError
 from avelius_contracts import v2
 from . import live_progress
-from .assessment import AssessmentError, AssessmentResult, Sample, evaluate, observe
+from .assessment import AssessmentError, AssessmentResult, Sample, assessable_turns, evaluate, observe
 from .attempts_v2 import assessment_detail, current_review, get_attempt, incomplete_exam, not_found
 from .db import transaction, utcnow
 from .models_v2 import PathAttempt, PathJob, PathObservation, PathReview, PathWorkerState, TranscriptSnapshot
@@ -22,6 +22,7 @@ router = APIRouter()
 MAX_TRIES = 4
 OBSERVATION_TRIES = 2
 OBSERVATION_DELAY = timedelta(seconds=1)
+MEDIA_SETTLE_GRACE = timedelta(seconds=16)
 
 
 @dataclass(frozen=True)
@@ -54,10 +55,11 @@ def changed(session, attempt):
         stale = or_(stale, PathJob.kind == "observe")
     session.execute(delete(PathJob).where(PathJob.attempt_id == attempt.id, stale))
     if not ended:
-        if (live_progress.enabled(attempt) and attempt.transcript_revision
-                and live_progress.snapshot_turns(session, attempt)
-                != live_progress.snapshot_turns(session, attempt, attempt.transcript_revision - 1)):
-            _queue_observation(session, attempt, utcnow())
+        if live_progress.enabled(attempt) and attempt.transcript_revision:
+            current = live_progress.snapshot_turns(session, attempt)
+            previous = live_progress.snapshot_turns(session, attempt, attempt.transcript_revision - 1)
+            if _new_evidence(previous, current):
+                _queue_observation(session, attempt, utcnow())
         return
 
     session.execute(delete(PathObservation).where(PathObservation.attempt_id == attempt.id))
@@ -65,18 +67,27 @@ def changed(session, attempt):
         session.execute(delete(PathJob).where(PathJob.attempt_id == attempt.id))
         attempt.review_status, attempt.review_reason = "unavailable", "exam_incomplete"
         return
-    completed_exam = attempt.pin["brief"]["mode"] == "exam"
-    if not attempt.transcript_revision and not completed_exam:
+    waiting_for_media = attempt.closure == "closing"
+    if not _has_review_input(attempt) and not waiting_for_media:
+        session.execute(delete(PathJob).where(PathJob.attempt_id == attempt.id, PathJob.kind == "review"))
         attempt.review_status, attempt.review_reason = "unavailable", "no_usable_transcript"
         return
     if current_review(session, attempt) is not None:
         return
     attempt.review_status, attempt.review_reason = "preparing", None
     # The API queues work even when a worker is unavailable. Only workers reserve provider usage.
+    now = utcnow()
+    run_after = max(now, attempt.ended_at + MEDIA_SETTLE_GRACE) if waiting_for_media else now
     statement = insert(PathJob).values(attempt_id=attempt.id, kind="review",
                         revision=attempt.transcript_revision, tries=0,
-                        run_after=utcnow())
-    session.execute(statement.on_conflict_do_nothing())
+                        run_after=run_after)
+    session.execute(statement.on_conflict_do_update(
+        index_elements=["attempt_id", "kind", "revision"], set_={"run_after": statement.excluded.run_after},
+        where=(PathJob.tries == 0) & (PathJob.run_after > statement.excluded.run_after)))
+
+
+def _has_review_input(attempt):
+    return attempt.transcript_revision > 0 or attempt.pin["brief"]["mode"] == "exam"
 
 
 def _queue_observation(session, attempt, now):
@@ -86,6 +97,13 @@ def _queue_observation(session, attempt, now):
         statement = insert(PathJob).values(attempt_id=attempt.id, kind="observe",
                     revision=attempt.transcript_revision, tries=0, run_after=now + OBSERVATION_DELAY)
         session.execute(statement.on_conflict_do_nothing())
+
+
+def _new_evidence(previous, current):
+    # Removing eligibility immediately retracts any affected mark. Wait for
+    # the new words to settle before spending a check on a mutable turn.
+    by_id = {turn["id"]: turn for turn in previous}
+    return any(by_id.get(turn["id"]) != turn for turn in current)
 
 
 @router.post("/v2/attempts/{attempt_id}/review/retry")
@@ -174,6 +192,10 @@ def prepare(lease, clock):
         observing = job.kind == "observe"
         if job.tries > (OBSERVATION_TRIES if observing else MAX_TRIES):
             raise AssessmentError("review_attempts_exhausted")
+        if not observing and not _has_review_input(attempt):
+            attempt.review_status, attempt.review_reason = "unavailable", "no_usable_transcript"
+            session.delete(job)
+            return None
         revision = attempt.transcript_revision if observing else job.revision
         snapshot = session.get(TranscriptSnapshot, (attempt.id, revision))
         if snapshot is None and revision != 0:
@@ -181,9 +203,10 @@ def prepare(lease, clock):
         turns = snapshot.turns if snapshot else []
         pin = attempt.pin
         objectives = pin["assessment"]["objectives"]
+        eligible = assessable_turns(turns)
         if observing:
-            objectives = live_progress.remaining_objectives(session, attempt)
-            if not objectives:
+            objectives = live_progress.remaining_objectives(session, attempt, eligible)
+            if not objectives or not any(turn["speaker"] == "student" for turn in eligible):
                 session.delete(job)
                 return None
         sample = Sample(attempt.id, revision, objectives, turns,
@@ -191,10 +214,6 @@ def prepare(lease, clock):
                         tuple(pin["assessment"]["case_context"]), pin["reviewer_policy_version"],
                         tuple(pin["actor"]["facts"]))
         # No-evidence results are derived locally and consume no provider allowance.
-        eligible = sample.assessable_turns()
-        if observing and not any(turn["speaker"] == "student" for turn in eligible):
-            session.delete(job)
-            return None
         now = clock()
         if eligible and not _reserve(session, attempt, job, now):
             session.delete(job)
@@ -232,7 +251,7 @@ def finish(lease, clock, *, content=None, error=None, observed_revision=None):
                            else live_progress.snapshot_turns(session, attempt))
                 if not error:
                     live_progress.save_observation(session, attempt, source, current, content)
-                if source != current:
+                if _new_evidence(source, current):
                     _queue_observation(session, attempt, clock())
         elif error:
             attempt.review_status, attempt.review_reason = "failed", error

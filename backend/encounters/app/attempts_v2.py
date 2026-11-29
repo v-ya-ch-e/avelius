@@ -453,7 +453,10 @@ def mark_closed(attempt_id, epoch, confirmed):
         if attempt and attempt.media_epoch == epoch and attempt.binding_intent_at:
             _finish(session, attempt, "interrupted", utcnow())
             if attempt.closure != "confirmed":
+                waiting_for_media = attempt.closure == "closing" and attempt.review_status == "preparing"
                 attempt.closure = "confirmed" if confirmed else "unconfirmed"
+                if waiting_for_media:
+                    settle_review(session, attempt)
 
 
 def mark_lost(attempt_id, epoch):

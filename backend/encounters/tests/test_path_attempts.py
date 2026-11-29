@@ -246,29 +246,58 @@ def test_fixture_media_entry_point_ends_on_same_revision(path_call):
 
 
 def test_live_practice_auto_end_waits_for_the_played_farewell(path_call, monkeypatch):
-    from app import live, live_progress, practice_wrapup, realtime
+    from time import monotonic, sleep
+    from app import assessment_jobs, live, practice_wrapup, realtime
 
-    client, _, _ = path_call
+    client, _, bundle = path_call
+    resolve = cases_client.resolve_step
+
+    def single_objective(*args):
+        pin = resolve(*args)
+        return pin.model_copy(update={
+            "brief": pin.brief.model_copy(update={"objectives": pin.brief.objectives[:1]}),
+            "assessment": pin.assessment.model_copy(update={"objectives": pin.assessment.objectives[:1]}),
+        })
+
+    monkeypatch.setattr(cases_client, "resolve_step", single_objective)
+    monkeypatch.setenv("AVELIUS_REVIEW_MODE", "fixture")
     headers, _, aid = make_call(path_call)
     url = f"/v2/attempts/{aid}"
-    monkeypatch.setattr(live_progress, "all_demonstrated", lambda _session, attempt: attempt.transcript_revision > 0)
     monkeypatch.setattr(practice_wrapup, "REPLY_SECONDS", 0)
-    monkeypatch.setenv("AVELIUS_VOICE_MAX_SECONDS", "8")
+    monkeypatch.setenv("AVELIUS_VOICE_MAX_SECONDS", "15")
     commands = []
+
+    def wait_for_objective(status):
+        deadline = monotonic() + 5
+        while monotonic() < deadline:
+            assessment_jobs.run_once(lambda: now() + timedelta(seconds=2), kind="observe")
+            progress = client.get(url + "/live-progress", headers=headers)
+            if progress.json().get("objectives", [{}])[0].get("status") == status:
+                return
+            sleep(0.05)
+        pytest.fail(f"Live objective did not reach {status}")
 
     @asynccontextmanager
     async def pretend_live(_binding):
         primary, reflected = asyncio.Queue(), asyncio.Queue()
 
+        async def words(event_id, start, end, text, speaker="input"):
+            await reflected.put({"type": f"session.{speaker}_transcript.delta", "event_id": event_id,
+                                 "start_ms": start, "end_ms": end, "delta": text})
+
+        async def patient_reply(event_id, start, text):
+            await reflected.put({"type": "session.output_audio.delta", "start_ms": start, "end_ms": start + 20,
+                                 "delta": base64.b64encode(b"\x00\x10" * 480).decode()})
+            await words(event_id, start, start + 20, text, "output")
+
         async def send(event):
             commands.append(event["type"])
-            if event["type"] == "session.commentary.append":
+            if event["type"] == "session.input_audio.append":
+                await words("full-action", 9000, 9700, "Walk me through a normal working week.")
+            elif event["type"] == "session.commentary.append":
                 await primary.put({"type": "session.commentary.appended", "client_event_id": event["event_id"],
-                                   "end_ms": 900})
-                await reflected.put({"type": "session.output_audio.delta", "start_ms": 950, "end_ms": 970,
-                                     "delta": base64.b64encode(b"\x00\x10" * 480).decode()})
-                await reflected.put({"type": "session.output_transcript.delta", "event_id": "farewell-words",
-                                     "start_ms": 950, "end_ms": 970, "delta": "Thank you. Goodbye."})
+                                   "end_ms": 10_000})
+                await patient_reply("farewell-words", 10_050, "Thank you. Goodbye.")
             elif event["type"] == "session.close":
                 terminal = {"type": "session.closed", "session": {"id": "live-test"}}
                 await primary.put(terminal)
@@ -280,8 +309,9 @@ def test_live_practice_auto_end_waits_for_the_played_farewell(path_call, monkeyp
             peer.session_id = "live-test"
             peer.reflected = SimpleNamespace(receive=reflected.get)
             peer.reader = asyncio.create_task(peer.monitor())
-            await reflected.put({"type": "session.input_transcript.delta", "event_id": "learner-words",
-                                 "start_ms": 100, "end_ms": 850, "delta": "Can you tell me about your day?"})
+            await words("partial-start", 100, 450, "Is your routine")
+            await words("partial-end", 3800, 4300, " the same every day?")
+            await patient_reply("initial-reply", 4800, "Usually.")
             return peer.session_id
 
         peer.configure = configure
@@ -296,7 +326,22 @@ def test_live_practice_auto_end_waits_for_the_played_farewell(path_call, monkeyp
     with client.websocket_connect(admission["media_path"], subprotocols=[admission["transport"]]) as socket:
         socket.send_json({"type": "admit", "ticket": admission["ticket"]})
         assert socket.receive_json() == {"type": "ready", "epoch": 1}
-        assert socket.receive_json()["speaker"] == "student"
+        captions = []
+        while (initial := socket.receive_json())["type"] != "audio_end":
+            if initial["type"] == "caption":
+                captions.append(initial)
+            else:
+                assert initial["type"] == "audio"
+        first, assembled = captions[0], captions[-1]
+        assert first["turn_id"] == assembled["turn_id"] and assembled["start_ms"] == 100
+        assert assembled["text"] == "Is your routine the same every day?"
+        socket.send_json({"type": "played", "turn_id": initial["turn_id"], "samples": initial["samples"]})
+        assert socket.receive_json()["speaker"] == "patient"
+        wait_for_objective("partly_demonstrated")
+        socket.send_json({"type": "audio", "seq": 0, "pcm": "AAA="})
+        full = socket.receive_json()
+        assert full["speaker"] == "student" and full["turn_id"] != first["turn_id"]
+        wait_for_objective("demonstrated")
         assert socket.receive_json()["type"] == "audio"
         end = socket.receive_json()
         assert end["type"] == "audio_end"
@@ -312,6 +357,18 @@ def test_live_practice_auto_end_waits_for_the_played_farewell(path_call, monkeyp
     turns = client.get(url + "/transcript", headers=headers).json()["turns"]
     assert turns[-1]["delivery"] == "played" and turns[-1]["text"] == "Thank you. Goodbye."
     assert commands.count("session.commentary.append") == 1 and commands.count("session.close") == 1
+    assert assessment_jobs.run_once(lambda: now() + timedelta(seconds=20), kind="review")
+    response = client.get(url, headers=headers)
+    assert response.status_code == 200
+    result = response.json()
+    assert result["passed"] and result["review"]["score_percent"] == 100, (
+        result["attempt"]["review_status"], result["attempt"]["review_reason"])
+    evidence = result["review"]["objectives"][0]["evidence"]
+    assert evidence[0]["turn_id"] == full["turn_id"]
+    teacher = path_token("teacher", "educator", [bundle.path_id])
+    studio = client.get(f"/v2/studio/paths/{bundle.path_id}/steps/{bundle.step_id}/attempts/{aid}",
+                        params={"publication_id": str(bundle.publication_id)}, headers=teacher).json()
+    assert studio["review"] == result["review"] and studio["attempt"]["id"] == aid
 
 
 def test_next_step_requires_passing_current_review(path_call):

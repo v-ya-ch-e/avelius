@@ -99,6 +99,35 @@ def test_review_withholds_a_judgment_if_the_two_checks_find_different_opportunit
     assert selected.results[0].status == "cannot_assess"
 
 
+@pytest.mark.parametrize("first_status", ["demonstrated", "partly_demonstrated"])
+def test_review_preserves_supported_partial_credit_when_only_strength_differs(monkeypatch, first_status):
+    from app import assessment
+
+    data = replace(sample(0, [("student", "Walk me through a normal working week.")]), complete=False)
+    first = select_labels(data.payload())
+    second = first.model_copy(deep=True)
+    first.results[0].status = first_status
+    second.results[0].status = "partly_demonstrated" if first_status == "demonstrated" else "demonstrated"
+    outcomes = iter([first, second])
+    monkeypatch.setattr(assessment, "_responses", lambda *_args: next(outcomes))
+    payload = data.payload()
+    selected, _, _ = assessment._adjudicate(payload, None, "fictional")
+    review = build_review(data, payload, selected)
+    assert review["assessable_count"] == 1 and review["score_percent"] == 50
+    assert review["objectives"][0]["status"] == "partly_demonstrated"
+    assert review["objectives"][0]["evidence"][0]["turn_id"] == data.turns[0]["id"]
+
+
+def test_live_checks_only_include_disclosure_rules_referenced_by_unresolved_objectives():
+    data = sample(0, [("student", "What makes it hard to remember?")])
+    facts = example_v2("bundle")["actor"]["facts"]
+    cited = facts[0]["id"]
+    data = replace(data, actor_facts=tuple(facts), objectives=[dict(data.objectives[0], fact_ids=[cited])])
+
+    assert len(data.payload()["actor_fact_rules"]) > 1
+    assert [rule["id"] for rule in data.payload(live=True)["actor_fact_rules"]] == [cited]
+
+
 def test_exam_reveals_criteria_and_second_task():
     exam = sample(2, [
         ("student", "What is on your mind about the follow-up?"), ("patient", "I am worried I might miss their call."),

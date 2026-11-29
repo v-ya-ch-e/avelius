@@ -61,6 +61,7 @@ class Call:
         stream_type = LiveStream if isinstance(peer, LivePeer) else Stream
         self.stream = stream_type(self.id, peer, self.emit, self.observe)
         self.evidence = asyncio.Queue(maxsize=128)
+        self.writing_evidence = False
         self.tasks = []
         self.supervisor = None
         self.close_task = None
@@ -80,9 +81,11 @@ class Call:
         from .stream_evidence import record
         while True:
             epoch, event, item, revision, turn, evidence = await self.evidence.get()
+            self.writing_evidence = True
             try:
                 await asyncio.to_thread(record, self.id, self.provider_id, epoch, event, item, revision, turn, evidence)
             finally:
+                self.writing_evidence = False
                 self.evidence.task_done()
 
     async def upstream(self):
@@ -120,6 +123,8 @@ class Call:
         async with self.lock:
             if self.socket is None or self.epoch != epoch or not self.stream.track_learner_speech:
                 return False
+            if not self.evidence_settled():
+                return False
             now = time.monotonic()
             if self.wrapup is None:
                 if self.can_offer_farewell() and self.peer.offer_farewell(f"farewell-{self.id}"):
@@ -132,8 +137,12 @@ class Call:
 
     def can_offer_farewell(self):
         output = self.stream.output
-        return ((output is None or output.played or output.stopped)
+        return (self.evidence_settled() and (output is None or output.played or output.stopped)
                 and time.monotonic() - self.stream.last_learner_speech >= QUIET_SECONDS)
+
+    def evidence_settled(self):
+        return (not self.stream.learner_evidence_pending
+                and self.evidence.empty() and not self.writing_evidence)
 
     def start(self):
         self.tasks = [asyncio.create_task(fn()) for fn in (self.upstream, self.watch, self.persist)]

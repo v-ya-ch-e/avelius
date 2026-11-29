@@ -30,7 +30,7 @@ import Foundation
       if active && inputTap { engine.inputNode.isVoiceProcessingInputMuted = muted }
     }
   }
-  var caption: (String, String, String) -> Void = { _, _, _ in }
+  var caption: (String, String, String, Int?) -> Void = { _, _, _, _ in }
   var disconnected: (CallInterruption) -> Void = { _ in }
   var objectivesCompleted: () -> Void = {}
   private struct Segment {
@@ -265,7 +265,7 @@ import Foundation
       if let speaker = message["speaker"] as? String, let text = message["text"] as? String,
         !id.isEmpty
       {
-        caption(id, speaker, text)
+        caption(id, speaker, text, message["start_ms"] as? Int)
       }
     case "audio":
       guard !stopped.contains(id) else { return }

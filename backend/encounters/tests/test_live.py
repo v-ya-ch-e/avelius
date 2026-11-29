@@ -167,6 +167,10 @@ def test_timestamped_playout_correction_and_caption_isolation():
         assert sent[-1]["delegation_id"] is None and sent[-1]["event_id"] == f"cutoff-{item.turn_id}"
         await stream.provider({**fragment, "event_id":"in1", "type":"session.input_transcript.delta", "delta":"How "})
         await stream.provider({**fragment, "event_id":"in2", "type":"session.input_transcript.delta", "delta":"often?"})
+        assert public[-1] == {"type": "caption", "turn_id": str(stream.student.turn_id), "speaker": "student",
+                              "text": "How often?", "start_ms": 110}
+        assert stream.learner_evidence_pending and evidence[-1][3]["text"] == ""
+        await stream.finalize_learner()
         assert evidence[-1][3]["text"] == "How often?"
         assert "private-marker" not in json.dumps(public)
         with pytest.raises(MediaFault):

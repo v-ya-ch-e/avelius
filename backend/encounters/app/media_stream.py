@@ -33,6 +33,7 @@ class Item:
     final: bool = False
     version: int = 0
     previous: dict | None = None
+    last_caption: str = ""
 
     def public(self):
         text = self.text if self.speaker == "student" or self.played else ""
@@ -84,7 +85,14 @@ class Stream:
             raise MediaFault("Voice item mismatch")
         return item
 
-    async def publish(self, item, event_id):
+    async def caption(self, item, text):
+        if text == item.last_caption:
+            return
+        await self.emit({"type": "caption", "turn_id": str(item.turn_id), "speaker": item.speaker,
+                         "text": text, "start_ms": item.start_ms})
+        item.last_caption = text
+
+    async def publish(self, item, event_id, *, caption=True):
         turn = item.public()
         if turn == item.previous:
             return
@@ -93,9 +101,8 @@ class Stream:
             "response_id": item.response, "sent_samples": item.sent, "played_samples": item.played_samples,
             "generation_completed": item.completed and item.audio_done,
         })
-        if turn["text"] and (not item.previous or turn["text"] != item.previous["text"]):
-            await self.emit({"type": "caption", "turn_id": turn["id"],
-                             "speaker": item.speaker, "text": turn["text"]})
+        if caption:
+            await self.caption(item, turn["text"])
         item.previous = turn
 
     async def cancel(self, response):

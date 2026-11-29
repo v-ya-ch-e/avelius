@@ -39,12 +39,6 @@ private final class LineNoise {
   }
 }
 
-struct Caption: Identifiable {
-  let id, speaker: String
-  var text: String
-  let start: Int
-}
-
 @MainActor final class Voice: ObservableObject {
   private var relay: LiveMedia?
   private var stopJob: Task<Void, Never>?
@@ -76,14 +70,10 @@ struct Caption: Identifiable {
       let media = LiveMedia(output: output)
       relay = media
       media.muted = muted
-      media.caption = { [weak self] id, speaker, text in
+      media.caption = { [weak self] id, speaker, text, startMs in
         guard let self, self.accepting else { return }
-        if let i = self.captions.firstIndex(where: { $0.id == id }) {
-          self.captions[i].text = text
-        } else {
-          let offset = max(0, Int(Date().timeIntervalSince(start) * 1000))
-          self.captions.append(Caption(id: id, speaker: speaker, text: text, start: offset))
-        }
+        let offset = startMs ?? max(0, Int(Date().timeIntervalSince(start) * 1000))
+        Caption.receive(Caption(id: id, speaker: speaker, text: text, start: offset), in: &self.captions)
       }
       media.disconnected = { [weak self] interruption in self?.connectionFailed(interruption) }
       media.objectivesCompleted = { [weak self] in
