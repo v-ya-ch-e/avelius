@@ -1,7 +1,7 @@
 "use client"
 
 import { ViewTransition, type ReactNode } from "react"
-import { ChartNoAxesColumnIncreasing, ChevronUp, CircleUserRound, LogOut } from "lucide-react"
+import { ChevronUp, CircleUserRound, LogOut } from "lucide-react"
 import { DropdownMenu } from "radix-ui"
 import { Badge } from "@/components/ui/badge"
 import { StudioThemeToggle } from "@/components/studio-theme"
@@ -27,7 +27,7 @@ export function WorkspaceShell({ pathname, resumeCourseHref, account, onSignOut,
   const destinations = [
     { name: "Courses", href: primary === "Courses" ? "/paths/" : resumeCourseHref, icon: <WorkspaceIcon name="nav-path" /> },
     { name: "Characters", href: "/characters/", icon: <WorkspaceIcon name="nav-person" /> },
-    { name: "Student results", href: "/results/", icon: <ChartNoAxesColumnIncreasing className="size-5" aria-hidden="true" /> },
+    { name: "Student results", href: "/results/", icon: <WorkspaceIcon name="nav-results" /> },
   ]
   const accountName = account.email ? account.display_name : undefined
 
