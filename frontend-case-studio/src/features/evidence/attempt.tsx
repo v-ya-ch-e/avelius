@@ -4,6 +4,10 @@ import {Button} from "@/components/ui/button";
 import {Badge} from "@/components/ui/badge";
 import {StudioError, type EvidenceScope, type StudioApi} from "@/lib/api";
 import type {Attempt, Detail, Transcript} from "@/lib/contracts";
+import {DeveloperDetails} from "./developer-details";
+import {CallTimeline, type Citation} from "./timeline";
+import {clock, delivered} from "./transcript";
+import styles from "./attempt.module.css";
 
 export const words = (value:string) => value.replaceAll("_"," ");
 export function callOutcome({outcome, phase}:Pick<Attempt,"outcome"|"phase">) {
@@ -11,20 +15,10 @@ export function callOutcome({outcome, phase}:Pick<Attempt,"outcome"|"phase">) {
 }
 export type EvidenceApi = Pick<StudioApi,"publications"|"stats"|"attempts"|"detail"|"transcript"|"retryReview">;
 type Turn = Transcript["turns"][number];
-type Citation = {turn_id:string;quote:string};
 
-function delivered(turn:Turn) {
-  if (turn.speaker === "patient" && turn.delivery !== "played" && turn.delivery !== "partial") return "";
-  if (turn.speaker === "student" && turn.delivery !== "captured") return "";
-  return Array.from(turn.text).slice(0,turn.verified_prefix_chars).join("");
-}
 function cite(turns:Turn[], ref:Citation) {
   const turn = turns.find(t=>t.id === ref.turn_id);
   return !!turn && turn.finality === "final" && !!ref.quote && delivered(turn).includes(ref.quote);
-}
-function clock(ms:number) {
-  const seconds = Math.floor(ms/1000);
-  return Math.floor(seconds/60) + ":" + String(seconds%60).padStart(2,"0");
 }
 interface Snapshot {detail?:Detail; transcript?:Transcript; error?:StudioError}
 export function AttemptEvidence({api, scope, attemptId, publicationNumber, onChange}:{
@@ -37,6 +31,7 @@ export function AttemptEvidence({api, scope, attemptId, publicationNumber, onCha
   const [retryError, setRetryError] = useState<StudioError|null>(null);
   const retryController = useRef<AbortController|null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  const timeline = useRef<HTMLDetailsElement>(null);
   const known = useRef<{detail:Detail;transcript?:Transcript}|null>(null);
   const notifyChange = useEffectEvent(onChange);
   const {pathId,stepId,publicationId} = scope;
@@ -128,7 +123,6 @@ export function AttemptEvidence({api, scope, attemptId, publicationNumber, onCha
   }
   const {detail,transcript,error} = snapshot;
   const attempt = detail?.attempt;
-  const pin = detail?.pin;
   const review = detail?.review;
   const turns = transcript?.turns ?? [];
   const supported = !!(review && transcript && attempt?.review_status === "available" &&
@@ -142,31 +136,26 @@ export function AttemptEvidence({api, scope, attemptId, publicationNumber, onCha
     return <a key={index} className="block w-fit rounded-sm text-sm leading-relaxed text-mint underline decoration-dotted underline-offset-4"
       href={"#turn-"+ref.turn_id} onClick={event=>{
         event.preventDefault();
-        setSelection({revision:transcript!.revision,ref});
+        if (!transcript || !timeline.current) return;
+        timeline.current.open = true;
+        setSelection({revision:transcript.revision,ref});
         document.getElementById("turn-"+ref.turn_id)?.focus();
       }}>“{ref.quote}”</a>;
   }
   return <section aria-labelledby="attempt-heading" className="mt-6 space-y-5 rounded-xl border bg-secondary p-3 min-[711px]:p-5 max-[711px]:wrap-anywhere">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h2 ref={heading} tabIndex={-1} className="text-xl font-medium" id="attempt-heading">Attempt details</h2>
-      <Button type="button" variant="outline" onClick={refresh}>Refresh evidence</Button>
+      <div className={styles.actions}>
+        <Button type="button" variant="outline" onClick={refresh}>Refresh evidence</Button>
+        {detail && <DeveloperDetails detail={detail} publicationNumber={publicationNumber}
+          outcome={callOutcome(detail.attempt)} reviewStatus={words(detail.attempt.review_status)}/>}
+      </div>
     </div>
     {error && <p role="alert">{error.message}</p>}
     {!detail && !error && <p role="status">Loading the recorded attempt…</p>}
-    {attempt && pin && <>
+    {attempt && <>
       <div><h3 className="text-lg font-medium">{attempt.patient_name}</h3>
         <p className="text-sm text-muted-foreground capitalize">{attempt.mode} · {clock(attempt.duration_ms)}</p></div>
-      <dl className="grid gap-x-5 gap-y-3 sm:grid-cols-2 xl:grid-cols-3">
-        {Object.entries({
-          "Call outcome":callOutcome(attempt),
-          "Transcript completeness":attempt.transcript_status, "Review status":words(attempt.review_status),
-          "Attempt ID":attempt.id, "Publication ID":pin.publication_id, "Step ID":pin.step_id,
-          "Case ID":pin.case_id,"Case revision":pin.case_revision,"Character ID":pin.character_id,
-          "Character revision":pin.character_revision,"Published rubric":"Version "+publicationNumber+" · step "+pin.step_id,
-          "Reviewer policy":pin.reviewer_policy_version,"Transcript revision":attempt.transcript_revision,
-        }).map(([term,value])=><div key={term}><dt className="text-sm text-muted-foreground">{term}</dt>
-          <dd className="break-all">{value}</dd></div>)}
-      </dl>
       <section aria-label="Assessment" className="space-y-3 border-t pt-4">
         <h3 className="text-lg font-medium">Assessment</h3>
         {review && transcript && !supported && <p role="status">The feedback could not be verified against this transcript revision.</p>}
@@ -196,21 +185,8 @@ export function AttemptEvidence({api, scope, attemptId, publicationNumber, onCha
           <Button variant="outline" disabled={retrying} onClick={retryAssessment}>{retrying?"Retrying assessment…":"Retry assessment"}</Button>}
         {retryError && <p role="alert">{retryError.status===404 ? "Assessment retry is unavailable for this attempt." : retryError.message}</p>}
       </section>
-      <section aria-labelledby="timeline-heading" className="space-y-3 border-t pt-4">
-        <h3 className="text-lg font-medium" id="timeline-heading">Call timeline</h3>
-        {!transcript && !error && <p role="status">Loading transcript revision {attempt.transcript_revision}…</p>}
-        {transcript && !turns.length && <p>No dialogue is available for this revision.</p>}
-        <ol className="space-y-2">{turns.map(t=>{
-          const content = delivered(t);
-          const quote = selected?.turn_id===t.id ? selected.quote : null;
-          const index = quote ? content.indexOf(quote) : -1;
-          return <li key={t.id} id={"turn-"+t.id} tabIndex={-1} className="break-words rounded-lg bg-card p-3">
-            <p className="text-sm text-muted-foreground">{clock(t.start_ms)} · {t.speaker==="student"?"Learner":"Patient"}
-              {t.interrupted && " · Interrupted"}{t.finality==="provisional" && " · Provisional"}</p>
-            <p>{quote && index>=0 ? <>{content.slice(0,index)}<mark className="rounded-sm bg-mint px-0.5 text-background">{quote}</mark>{content.slice(index+quote.length)}</> :
-              content || "Delivered wording unavailable."}</p>
-          </li>})}</ol>
-      </section>
+      <CallTimeline detailsRef={timeline} transcript={transcript} status={attempt.transcript_status}
+        selected={selected} failed={!!error}/>
     </>}
   </section>;
 }

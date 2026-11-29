@@ -123,6 +123,10 @@ Provide an authorized drill-down from a selected publication and step to its rec
 
 Open **Attempt evidence** for a step and select a publication. Show original practice and exam calls and their server-calculated scores and assessable denominators. Identify practice calls that ended automatically after meeting their objectives in the attempt list and detail, and include their own count in step activity. A new publication can have zero attempts while an older one still has evidence. Report an unassessable objective separately from a missed opportunity. [Studio evidence API](../docs/studio-contracts.md) · [Progress and evidence rules](BACKEND_SPEC.md#6-progress-replay-and-studio)
 
+Show the total and the distribution of recorded call outcomes in a doughnut chart. Label every outcome with its count in the legend, include a neutral zero state, and place objective coverage in its own expandable section. Show the patient, call duration and assessment in the attempt detail. Put identifiers, version metadata and raw statuses behind the **Developer details** information icon, accessible by keyboard and touch.
+
+Keep **Call timeline** collapsed initially. Lay out available wording as a chat with labelled patient and learner bubbles and timestamps. Combine adjacent gaps for the same speaker into a compact notice. Selecting a verified assessment quotation opens the transcript, focuses the referenced turn and highlights that quotation. Test the disclosure, diagnostic popover and citation jump in both appearances at desktop and phone widths.
+
 For example, an exam author can define three criteria for inviting the concern, acknowledging it and checking understanding of the next step. The learner sees a neutral task before the call. After completion, two demonstrated actions and one partly demonstrated action yield 2½ of 3 assessable points (83%). If the transcript ends before there is evidence of an opportunity for the third action, the service excludes that criterion from the denominator. If none can be assessed, show the reason and withhold the rating. [Final exam](APP_SPEC.md#final-exam)
 
 ### Student results

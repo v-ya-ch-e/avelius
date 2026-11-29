@@ -5,15 +5,8 @@ import {Label} from "@/components/ui/label";
 import {SelectField} from "@/components/ui/select-field";
 import {useStudioRead, type StudioError, type EvidenceScope} from "@/lib/api";
 import type {Publication} from "@/lib/contracts";
+import {ActivitySummary} from "./activity";
 import {AttemptEvidence, callOutcome, type EvidenceApi, words} from "./attempt";
-
-const coverageColumns = {
-  demonstrated: "Demonstrated",
-  assessable: "Assessable",
-  cannot_assess: "Cannot assess",
-  awaiting_or_failed_review: "Awaiting or failed review",
-} as const;
-const coverageKeys = Object.keys(coverageColumns) as (keyof typeof coverageColumns)[];
 
 export interface EvidenceProps {
   api:EvidenceApi;
@@ -73,33 +66,8 @@ function Cohort({api,publication,stepId,attemptId,onSelect}:{
     <section aria-labelledby="activity-heading" className="mb-4 rounded-xl border bg-secondary p-3 min-[711px]:p-5">
       <h2 id="activity-heading" className="text-xl font-medium">Step activity</h2>
       <p className="mt-1 text-sm text-muted-foreground">Original learner calls for this publication. Previews and replay attempts are excluded.</p>
-      {stats.error ? <ReadFailure error={stats.error} retry={stats.reload}/> : !stats.data ? <p role="status">Loading activity…</p> : <>
-        <dl className="my-4 flex flex-wrap gap-x-7 gap-y-2">
-          {Object.entries({"Recorded attempts":stats.data.attempt_count,"In progress":stats.data.in_progress,
-            "Ended by learner":stats.data.ended_by_student,"Ended automatically":stats.data.objectives_completed,
-            "Interrupted":stats.data.interrupted,"Failed to start":stats.data.failed_to_start})
-            .map(([label,count])=><div key={label}><dt className="text-sm text-muted-foreground">{label}</dt><dd className="text-xl">{count}</dd></div>)}
-        </dl>
-        {stats.data.objectives.length>0 && <>
-          <div className="hidden overflow-x-auto min-[711px]:block"><table className="w-full text-left text-sm">
-            <caption className="pb-2 text-left font-medium">Objective coverage</caption>
-            <thead><tr>{["Objective",...Object.values(coverageColumns)].map(h=><th className="px-2 py-1" key={h} scope="col">{h}</th>)}</tr></thead>
-            <tbody>{stats.data.objectives.map(o=><tr key={o.objective_id} className="border-t">
-              <th scope="row" className="px-2 py-2 font-normal">{o.label}</th>{coverageKeys
-                .map(key=><td className="px-2 py-2" key={key}>{o[key]}</td>)}
-            </tr>)}</tbody>
-          </table></div>
-          <div className="min-[711px]:hidden">
-            <h3 className="mb-2 font-medium">Objective coverage</h3>
-            <ul className="space-y-2">{stats.data.objectives.map(o=><li key={o.objective_id} className="rounded-lg border bg-card p-3 wrap-anywhere">
-              <p className="text-sm font-medium">{o.label}</p>
-              <dl className="mt-2 grid grid-cols-2 gap-2 text-sm">{coverageKeys.map(key=><div key={key}>
-                <dt className="text-muted-foreground">{coverageColumns[key]}</dt><dd>{o[key]}</dd>
-              </div>)}</dl>
-            </li>)}</ul>
-          </div>
-        </>}
-      </>}
+      {stats.error ? <ReadFailure error={stats.error} retry={stats.reload}/> : !stats.data ? <p role="status">Loading activity…</p> :
+        <ActivitySummary stats={stats.data}/>}
     </section>
     <section aria-labelledby="attempt-list-heading" className="rounded-xl border bg-secondary p-3 min-[711px]:p-5">
       <h2 id="attempt-list-heading" className="mb-3 text-xl font-medium">Recorded attempts</h2>

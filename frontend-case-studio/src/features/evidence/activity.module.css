@@ -1,0 +1,115 @@
+.overview {
+  --activity-ended: #328675;
+  --activity-automatic: #715eb3;
+  --activity-progress: #547bb6;
+  --activity-interrupted: #a96125;
+  --activity-failed: #a64b67;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 1rem clamp(1rem, 3vw, 2.75rem);
+  max-inline-size: 35rem;
+  padding-block: 1rem;
+}
+
+:global(.dark) .overview {
+  --activity-ended: #80cdb7;
+  --activity-automatic: #b59be3;
+  --activity-progress: #88ace7;
+  --activity-interrupted: #e1a874;
+  --activity-failed: #df8ba3;
+}
+
+.chart {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  inline-size: clamp(7.25rem, 27vw, 10rem);
+  max-inline-size: 100%;
+  aspect-ratio: 1;
+}
+
+.ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background-color: var(--border);
+  mask-image: radial-gradient(circle closest-side, transparent 71%, #000 72%);
+}
+
+.center {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: .15rem;
+  max-inline-size: 67%;
+  color: var(--muted-foreground);
+  font-size: .75rem;
+  line-height: 1.15;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.center strong {
+  color: var(--foreground);
+  font-size: clamp(1.45rem, 4vw, 2rem);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.legend {
+  flex: 1 1 9.25rem;
+  min-inline-size: 0;
+  font-size: .875rem;
+}
+
+.legend > div, .legend dt {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+}
+
+.legend > div {
+  justify-content: space-between;
+  padding-block: .3rem;
+}
+
+.legend dt {
+  min-inline-size: 0;
+  color: var(--muted-foreground);
+  overflow-wrap: anywhere;
+}
+
+.legend dd {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+}
+
+.swatch {
+  flex: none;
+  inline-size: .65rem;
+  block-size: .65rem;
+  border-radius: 50%;
+}
+
+.coverage { border-block-start: 1px solid var(--border); }
+
+.coverage summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: .75rem;
+  min-block-size: 2.75rem;
+  border-radius: var(--radius-sm);
+  font-size: .875rem;
+  font-weight: 500;
+  list-style: none;
+}
+
+.coverage summary::-webkit-details-marker { display: none; }
+.coverage summary:hover { color: var(--link); }
+.coverage svg { flex: none; inline-size: 1.125rem; block-size: 1.125rem; }
+.coverage[open] svg { transform: rotate(180deg); }
