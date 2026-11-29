@@ -3,6 +3,7 @@
 import Link from "next/link"
 import type { ComponentProps, ReactNode } from "react"
 import { Badge } from "@/components/ui/badge"
+import { cn } from "@/lib/utils"
 import styles from "./workspace.module.css"
 
 export function builderHref(pathId: string, stepId?: string | null, lessonId?: string | null) {
@@ -34,8 +35,8 @@ export function WorkspaceIcon({ name, alt = "" }: { name: IconName; alt?: string
   return <img className={styles.icon} alt={alt} src={`/workspace/${name}.svg`} />
 }
 
-export function Chip({ children, icon, mint = false }: { children: ReactNode; icon?: IconName; mint?: boolean }) {
-  return <Badge className={mint ? styles.mintChip : styles.chip}>
+export function Chip({ children, icon, mint = false, className }: { children: ReactNode; icon?: IconName; mint?: boolean; className?: string }) {
+  return <Badge className={cn(mint ? styles.mintChip : styles.chip, className)}>
     {icon && <WorkspaceIcon name={icon} />}{children}
   </Badge>
 }

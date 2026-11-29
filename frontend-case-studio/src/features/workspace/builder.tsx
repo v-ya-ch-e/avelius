@@ -10,9 +10,10 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
+import { Portrait } from "@/features/characters/portraits"
 import { lessonDescriptionLimit, orderStepsByLesson, type Character, type DraftView, type Lesson, type PathDraft, type Step } from "@/lib/contracts"
 import { builderHref, Chip, WorkspaceIcon, WorkspaceLink } from "./shared"
-import { LessonHeading, LessonStepContent, stepAssignment } from "./lesson-rows"
+import { LessonHeading, LessonStepContent, StepModeChip, stepAssignment } from "./lesson-rows"
 import { originalPosition, reorderDraft, samePosition, type SortItem, type SortPosition } from "./reorder"
 import { useCourseSort } from "./use-course-sort"
 import styles from "./workspace.module.css"
@@ -207,14 +208,24 @@ export function CourseBuilder({ saved, characters, selectedLessonId, selectedSte
         </CardHeader>
         <CardContent className={styles.inspector}>
           {selected && activeAssignment ? <>
-            <div key={selected.id} className={styles.stepOverview} data-studio-enter>
-              <h3>{selected.title}</h3>
-              {activeLesson && <p className={styles.examNote}>{activeLesson.title}</p>}
-              <div className={styles.metadata}>
-                <Chip mint={selected.mode === "exam"}>{selected.mode === "practice" ? "Practice" : "Exam"}</Chip>
-                <Chip icon="person">{activeAssignment.patient}</Chip>
-                <Chip icon="difficulty">{activeAssignment.level}</Chip>
+            <div key={selected.id} className={styles.stepOverviewHeader} data-studio-enter>
+              <div className={styles.stepOverview}>
+                <h3>{selected.title}</h3>
+                {activeLesson && <p className={styles.examNote}>{activeLesson.title}</p>}
+                <div className={styles.metadata}>
+                  <StepModeChip mode={selected.mode} />
+                  {!activeAssignment.character && <Chip icon="person">{activeAssignment.patient}</Chip>}
+                  <Chip icon="difficulty" className={activeAssignment.difficulty && styles[activeAssignment.difficulty]}>
+                    {activeAssignment.level}
+                  </Chip>
+                </div>
               </div>
+              {activeAssignment.character && <div className={styles.stepPatient}>
+                <span className={styles.stepAvatar}>
+                  <Portrait name={activeAssignment.patient} portraitKey={activeAssignment.character.portrait_key} size={64} decorative />
+                </span>
+                <span>{activeAssignment.patient}</span>
+              </div>}
             </div>
             <div key={`objectives-${selected.id}`} className={styles.objectives} data-studio-enter>
               <h4><WorkspaceIcon name="objectives" />{selected.mode === "practice" ? "Practice objectives" : "Exam grading criteria"}</h4>
@@ -225,7 +236,6 @@ export function CourseBuilder({ saved, characters, selectedLessonId, selectedSte
             <div className={styles.stepActions}>
               <Button size="sm" onClick={() => onEdit(selected)} disabled={locked}><WorkspaceIcon name="edit" />{selected.mode === "practice" ? "Edit step" : "Edit exam"}</Button>
             </div>
-            <p className={styles.examNote}>The published course ends with the final exam.</p>
           </> : activeLesson ? (
             <div key={activeLesson.id} className={styles.stepOverview} data-studio-enter>
               <h3>{activeLesson.title}</h3>

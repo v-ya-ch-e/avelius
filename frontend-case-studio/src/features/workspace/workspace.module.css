@@ -43,6 +43,14 @@
 .rowChevron { pointer-events: none; }
 .chip, .mintChip { display: inline-flex; gap: 6px; align-items: center; border: 0; max-width: 100%; min-height: 27px; padding: 4px 10px; border-radius: 99px; background: var(--accent); color: var(--muted-foreground); font-size: .81rem; font-weight: 500; white-space: normal; overflow-wrap: anywhere; }
 .mintChip, .ordinal[data-exam=true] { background: var(--mint-surface); color: var(--mint); }
+.chip.introductory { background: color-mix(in srgb, var(--surface), var(--mint) 13%); color: var(--mint); }
+.chip.intermediate { color: var(--link); }
+.chip.challenging {
+  --difficulty-amber: #78501f;
+  background: color-mix(in srgb, var(--surface), var(--difficulty-amber) 15%);
+  color: var(--difficulty-amber);
+}
+:global(.dark) .chip.challenging { --difficulty-amber: #f3cb97; }
 .notice { display: flex; align-items: center; gap: 12px; padding: 16px; border-radius: 12px; background: var(--surface); flex-wrap: wrap; }
 .courseHeading { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 12px 24px; margin-bottom: 24px; }
 .courseHeading > div { flex: 1 1 24rem; min-width: 0; }
@@ -66,8 +74,30 @@
 .stepText { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .stepText strong { display: block; font-size: 1.06rem; font-weight: 500; }
 .stepText small { display: flex; align-items: center; gap: 6px; font-size: .81rem; color: var(--muted-foreground); }
+.stepAvatar { display: grid; flex: none; }
+.stepAvatar > span { font-size: .56rem; line-height: 1; }
 .inspector { display: grid; gap: 16px; }
 .stepOverview { display: grid; gap: 10px; }
+.stepOverviewHeader { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px 16px; }
+.stepOverviewHeader > .stepOverview { flex: 1 1 11rem; min-width: 0; }
+.stepPatient {
+  display: grid;
+  flex: none;
+  justify-items: center;
+  gap: 6px;
+  width: 8rem;
+  max-width: 100%;
+  margin-inline-start: auto;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--surface), var(--accent) 55%);
+  text-align: center;
+  font-size: .875rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.stepPatient .stepAvatar > span { font-size: 1.125rem; }
 .inspector h3 { font-size: clamp(1.25rem, 1.65vw, 1.55rem); line-height: 1.25; font-weight: 500; overflow-wrap: anywhere; }
 .objectives { border-block-start: 1px solid var(--border); padding-block-start: 14px; }
 .objectives h4 { display: flex; gap: 10px; align-items: center; font-size: .9rem; font-weight: 600; color: var(--foreground); }
@@ -101,4 +131,8 @@
   .stepRow > img:last-child { display: none; }
   .stepRow .chip, .stepRow .mintChip { padding-inline: 7px; }
   .toolbar { margin: 0; }
+}
+@media (max-width: 420px) {
+  .stepPatient { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px; width: 100%; text-align: start; }
+  .stepPatient > span:last-child { justify-self: start; }
 }
