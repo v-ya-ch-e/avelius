@@ -454,17 +454,13 @@ private struct PathRow: View {
   @Environment(\.colorScheme) private var colorScheme
   let step: LearningStep, left: Bool, last: Bool, height: CGFloat, open: () -> Void
   var completed: Bool { step.status == "completed" }
-  var highlighted: Bool { step.canStart && (step.status == "current" || completed || step.isExam) }
+  var highlighted: Bool { step.canStart && (step.status == "current" || completed) }
   var body: some View {
     Button(action: open) {
       HStack(spacing: 15) {
         if left { avatar }
         VStack(alignment: .leading, spacing: 5) {
-          Text(
-            !step.canStart ? (step.isExam ? "Locked exam" : "Locked") : step.isExam
-              ? "Exam" : completed ? "Completed" : step.status == "current" ? "Up next" : "Upcoming"
-          ).font(.subheadline.weight(.semibold)).foregroundStyle(
-            highlighted ? Theme.mint : Theme.muted)
+          statusLabel
           Text(step.callTitle).font(.headline)
             .foregroundStyle(step.canStart || colorScheme == .dark ? Theme.text : Theme.secondary)
             .fixedSize(horizontal: false, vertical: true)
@@ -472,10 +468,23 @@ private struct PathRow: View {
             .foregroundStyle(Theme.secondary)
         }.frame(maxWidth: .infinity, alignment: .leading)
         if !left { avatar }
-      }.padding(.leading, left ? 7 : 0).padding(.trailing, left ? 0 : 13).frame(minHeight: height)
+      }
+        .padding(.leading, left ? 7 : step.isExam ? 16 : 0)
+        .padding(.trailing, left ? (step.isExam ? 16 : 0) : 13)
+        .padding(.vertical, step.isExam ? 20 : 0)
+        .frame(minHeight: height)
+        .background {
+          if step.isExam {
+            let shape = RoundedRectangle(cornerRadius: Theme.radius)
+            shape.fill(Theme.panel)
+              .overlay { shape.fill(Theme.exam.opacity(step.canStart ? 0.12 : 0.06)) }
+              .overlay { shape.strokeBorder(Theme.exam.opacity(step.canStart ? 0.55 : 0.34)) }
+              .padding(.vertical, 8)
+          }
+        }
         .contentShape(Rectangle())
     }.buttonStyle(PathPress())
-      .opacity(step.canStart || colorScheme == .light ? 1 : Theme.disabledOpacity)
+      .opacity(step.isExam || step.canStart || colorScheme == .light ? 1 : Theme.disabledOpacity)
       .background {
         if !last {
           GeometryReader { g in
@@ -496,14 +505,36 @@ private struct PathRow: View {
       .accessibilityElement(children: .combine)
       .accessibilityHint(step.canStart ? "" : "Pass the preceding steps to unlock.")
   }
+
+  @ViewBuilder private var statusLabel: some View {
+    if step.isExam {
+      Label(
+        !step.canStart ? "Locked exam" : completed ? "Exam completed" : "Exam",
+        systemImage: "graduationcap.fill"
+      )
+      .font(.caption.weight(.semibold))
+      .foregroundStyle(Theme.exam)
+      .fixedSize(horizontal: false, vertical: true)
+      .padding(.horizontal, 9).padding(.vertical, 5)
+      .background(Theme.exam.opacity(0.12), in: Capsule())
+    } else {
+      Text(!step.canStart ? "Locked" : completed ? "Completed" : step.status == "current" ? "Up next" : "Upcoming")
+        .font(.subheadline.weight(.semibold))
+        .foregroundStyle(highlighted ? Theme.mint : Theme.muted)
+    }
+  }
+
+  private var avatarRing: Color {
+    if step.isExam { return Theme.exam.opacity(step.canStart ? 0.85 : 0.5) }
+    return completed ? Theme.mint.opacity(0.53) : highlighted ? Theme.mint : Theme.border
+  }
+
   var avatar: some View {
     Portrait(step: step, size: 80, concealIdentity: step.isExam)
-      .opacity(!step.canStart && colorScheme == .light ? 0.6 : 1)
+      .opacity(!step.canStart && (step.isExam || colorScheme == .light) ? 0.6 : 1)
       .padding(4).background(Theme.bg, in: Circle())
       .overlay {
-        Circle().stroke(
-          completed ? Theme.mint.opacity(0.53) : highlighted ? Theme.mint : Theme.border,
-          lineWidth: step.status == "current" ? 3 : 1.5)
+        Circle().stroke(avatarRing, lineWidth: step.status == "current" ? 3 : 1.5)
       }
       .overlay(alignment: .bottomTrailing) {
         if completed || !step.canStart {

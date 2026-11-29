@@ -90,6 +90,8 @@ Replay restores the selected moment’s published patient, preceding exchange an
 
 ## Final exam
 
+Learn highlights the exam milestone with a lavender card and a labelled exam badge. The badge distinguishes a locked, available or completed exam in both appearances. A locked exam shows the lock and neutral patient avatar.
+
 The last step opens an **Exam call** using its published character and rubric. The course, brief, captions and Call details label the patient anonymously until the exam ends. Show a neutral avatar and an invitation to discover the patient’s story in conversation. The completed summary can identify the patient. Keep criteria, expected actions and coaching out of learner-accessible pre-call and live payloads, including briefs, captions and call details. After completion, show duration, overall rating, count fully demonstrated, concise feedback and one next step. The **Exam rating** sheet then reveals the criteria and their results. The example earns 2½ of 3 points (83%, Strong) for inviting the concern, acknowledging it and partially confirming the next step. The exam summary returns to Learn and has no practice timeline retry action. [Exam summary](https://www.figma.com/design/zoIt026PZw6BPAA2iw7O7y/Avelius-Design-System?node-id=99-2042)
 
 ## Presentation, access and data

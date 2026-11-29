@@ -36,6 +36,7 @@ enum Theme {
     border = color("border"), text = color("text"), secondary = color("secondary"),
     muted = color("muted"), mint = color("accent"), danger = color("danger")
   static let wordmark = color("wordmark")
+  static let exam = color("assessmentLavender")
   static let disabledOpacity = 0.38
   static let sheetTitle = Font.headline.weight(.semibold)
   static let radius = tokens.radius["panel"]!, inputRadius = tokens.radius["row"]!, inset = tokens.space["large"]!
