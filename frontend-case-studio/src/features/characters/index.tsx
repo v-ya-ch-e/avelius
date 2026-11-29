@@ -114,7 +114,7 @@ export function CharacterGrid({
 }: {
   characters: Character[]
   assets: Assets
-  onEdit: (c: Character) => void
+  onEdit: (c: Character, trigger: HTMLButtonElement) => void
   focusId?: string
 }) {
   useEffect(() => {
@@ -130,26 +130,14 @@ export function CharacterGrid({
         {characters.map((c) => (
           <Card
             key={c.id}
-            className="min-w-0 gap-3 rounded-[20px] p-4 shadow-none"
+            className="relative min-w-0 gap-3 rounded-[20px] p-4 shadow-none transition-colors duration-200 ease-(--studio-ease) focus-within:border-ring hover:border-ring/60 hover:bg-secondary active:bg-accent/60"
           >
             <div className="flex items-start gap-3.5">
               <div aria-hidden="true" className="grid shrink-0 rounded-full ring-1 ring-border [&>span]:text-2xl">
                 <Portrait name={c.name} portraitKey={c.portrait_key} size={72} />
               </div>
               <div className="min-w-0 flex-1">
-                <div className="flex items-center justify-between gap-2">
-                  <h2 className="min-w-0 text-xl leading-tight font-semibold wrap-anywhere">{c.name}</h2>
-                  <Button
-                    id={"edit-character-" + c.id}
-                    variant="secondary"
-                    size="icon"
-                    className="bg-accent hover:bg-primary hover:[&>img]:[filter:brightness(0)_invert(1)]"
-                    onClick={() => onEdit(c)}
-                    aria-label={`Edit ${c.name}`}
-                  >
-                    <Glyph name="edit" size={16} />
-                  </Button>
-                </div>
+                <h2 className="text-xl leading-tight font-semibold wrap-anywhere">{c.name}</h2>
                 <p className="mt-1 line-clamp-2 text-sm leading-snug wrap-anywhere text-muted-foreground">{c.delivery}</p>
               </div>
             </div>
@@ -169,6 +157,14 @@ export function CharacterGrid({
                 </Badge>
               ))}
             </div>
+            <button
+              id={"edit-character-" + c.id}
+              type="button"
+              className="absolute -inset-px cursor-pointer rounded-[inherit]"
+              onClick={(event) => onEdit(c, event.currentTarget)}
+              aria-label={`Edit ${c.name}`}
+              aria-haspopup="dialog"
+            />
           </Card>
         ))}
       </div>

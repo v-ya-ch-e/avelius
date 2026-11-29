@@ -146,8 +146,8 @@ function CharactersScreen({
         focusId={focusId}
         characters={characters}
         assets={assets}
-        onEdit={(initial) =>
-          setEdit({ initial, isNew: false, focus: document.activeElement as HTMLElement })
+        onEdit={(initial, focus) =>
+          setEdit({ initial, isNew: false, focus })
         }
       />
       {edit && (
