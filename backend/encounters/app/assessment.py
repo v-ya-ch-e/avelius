@@ -1,6 +1,7 @@
 """Revision-bound judgments. Providers select evidence, the server constructs public feedback."""
 import json
 import os
+from collections import Counter
 from dataclasses import dataclass
 from typing import Literal
 from uuid import UUID, uuid5
@@ -53,6 +54,10 @@ class ProviderSelection(Selection):
     recap: Recap | None
 
 
+def cannot_assess(objective_id):
+    return Judgment(objective_id=objective_id, status="cannot_assess", action=None, opportunity=None)
+
+
 @dataclass(frozen=True)
 class Sample:
     attempt_id: UUID
@@ -98,7 +103,8 @@ fact early cannot prove that the student elicited it. For a summary, check that 
 heard account supports its details. For clarification or teach-back, examine the surrounding
 turns and the authored opportunity. Cite the earlier patient opportunity when required.
 For not_observed require a genuine patient opportunity followed by a student response and
-complete evidence. Use cannot_assess with null citations if the evidence is insufficient.
+complete evidence. If the input's complete flag is false, do not use not_observed.
+Use cannot_assess with null citations if the evidence is insufficient.
 Also write a two-sentence recap addressed to the learner as "you". Describe what the learner
 explored and what the patient actually said in response. Cite both speakers using two or three exact dialogue excerpts. Use only heard dialogue for the recap. Keep grades, private case facts
 and next-time advice out of it. Return a null recap if a meaningful exchange is unavailable.
@@ -136,8 +142,56 @@ def _responses(payload, instructions, client, model):
         raise AssessmentError("invalid_review") from None
 
 
+def _judgment_evidence(judgment, turns, positions, complete):
+    evidence = []
+    for cite in (judgment.opportunity, judgment.action):
+        if cite is None:
+            continue
+        turn = turns.get(cite.turn_id)
+        if (not turn or cite.speaker != turn["speaker"] or not cite.quote.strip()
+                or len(cite.quote) > 4000 or cite.quote not in turn["text"]):
+            raise AssessmentError("unsupported_citation")
+        evidence.append({"turn_id": cite.turn_id, "quote": cite.quote})
+    if judgment.status == "cannot_assess":
+        if evidence:
+            raise AssessmentError("unsupported_citation")
+        return evidence
+
+    action, opportunity = judgment.action, judgment.opportunity
+    if action is None or action.speaker != "student":
+        raise AssessmentError("missing_learner_action")
+    if opportunity and (opportunity.speaker != "patient"
+                        or positions[opportunity.turn_id] >= positions[action.turn_id]):
+        raise AssessmentError("invalid_opportunity")
+    if judgment.status == "not_observed" and (not opportunity or not complete):
+        raise AssessmentError("invalid_opportunity")
+    return evidence
+
+
+def _validated_selection(payload, selection):
+    turns = {turn["id"]: turn for turn in payload["turns"]}
+    positions = {turn_id: index for index, turn_id in enumerate(turns)}
+    counts = Counter(judgment.objective_id for judgment in selection.results)
+    unique = {judgment.objective_id: judgment for judgment in selection.results
+              if counts[judgment.objective_id] == 1}
+    results = []
+    for objective in payload["objectives"]:
+        objective_id = objective["id"]
+        judgment = unique.get(objective_id)
+        if judgment is None:
+            judgment = cannot_assess(objective_id)
+        else:
+            try:
+                _judgment_evidence(judgment, turns, positions, payload["complete"])
+            except AssessmentError:
+                # One unusable judgment cannot invalidate verifiable evidence for other objectives.
+                judgment = cannot_assess(objective_id)
+        results.append(judgment)
+    return Selection(results=results, recap=selection.recap)
+
+
 def _adjudicate(payload, client, model):
-    first = _responses(payload, INSTRUCTIONS, client, model)
+    first = _validated_selection(payload, _responses(payload, INSTRUCTIONS, client, model))
     # Check meaning as well as exact spans. A schema-valid quote can be irrelevant,
     # or a student can repeat a number that the patient already volunteered.
     second = _responses(dict(payload, proposed=first.model_dump()), INSTRUCTIONS + """
@@ -145,20 +199,14 @@ Independently check the proposed actions and opportunities against the original 
 Return your own judgments and exact citations. Withhold unsupported credit.
 For the recap, retain the proposed text verbatim only if each assertion is supported by the
 cited dialogue. Otherwise return a null recap.""", client, model)
-    independent = {j.objective_id: j for j in second.results}
-    if len(independent) != len(first.results) or len(independent) != len(second.results):
-        raise AssessmentError("invalid_review")
+    second = _validated_selection(payload, second)
     out = []
-    for result in first.results:
-        check = independent.get(result.objective_id)
-        if check is None:
-            raise AssessmentError("invalid_review")
+    for result, check in zip(first.results, second.results, strict=True):
         if result.status == check.status and (result.action is None or
                 (check.action and result.action.turn_id == check.action.turn_id)):
             out.append(check)
         else:
-            out.append(Judgment(objective_id=result.objective_id, status="cannot_assess",
-                                action=None, opportunity=None))
+            out.append(cannot_assess(result.objective_id))
     recap = second.recap if first.recap and second.recap and first.recap.text == second.recap.text else None
     return Selection(results=out, recap=recap)
 
@@ -167,8 +215,7 @@ def assess(sample, client=None):
     payload = sample.payload()
     mode = os.getenv("AVELIUS_REVIEW_MODE", "disabled")
     if not payload["turns"]:
-        selection = Selection(results=[Judgment(objective_id=o["id"], status="cannot_assess",
-                                                action=None, opportunity=None) for o in sample.objectives])
+        selection = Selection(results=[cannot_assess(o["id"]) for o in sample.objectives])
     elif mode == "fixture":
         if sample.reviewer_policy_version != REVIEW_POLICY_VERSION:
             raise AssessmentError("unsupported_reviewer_policy")
@@ -238,27 +285,8 @@ def build_review(sample, payload, selection):
         cited = {c.turn_id for c in (j.action, j.opportunity) if c}
         if any(d["state"] == "early" and d["fact_id"] in obj.get("fact_ids", [])
                and cited.intersection((d["turn_id"], d["trigger_turn_id"])) for d in sample.disclosures):
-            j = Judgment(objective_id=obj["id"], status="cannot_assess", action=None, opportunity=None)
-        evidence = []
-        for cite in (j.opportunity, j.action):
-            if cite is None:
-                continue
-            turn = turns.get(cite.turn_id)
-            if (not turn or cite.speaker != turn["speaker"] or not cite.quote.strip()
-                    or len(cite.quote) > 4000 or cite.quote not in turn["text"]):
-                raise AssessmentError("unsupported_citation")
-            evidence.append({"turn_id": cite.turn_id, "quote": cite.quote})
-        if j.status == "cannot_assess":
-            if evidence:
-                raise AssessmentError("unsupported_citation")
-        else:
-            if j.action is None or j.action.speaker != "student":
-                raise AssessmentError("missing_learner_action")
-            if j.opportunity and (j.opportunity.speaker != "patient" or
-                    positions[j.opportunity.turn_id] >= positions[j.action.turn_id]):
-                raise AssessmentError("invalid_opportunity")
-            if j.status == "not_observed" and (not j.opportunity or not payload["complete"]):
-                raise AssessmentError("invalid_opportunity")
+            j = cannot_assess(obj["id"])
+        evidence = _judgment_evidence(j, turns, positions, payload["complete"])
         explanations = {"demonstrated": obj["demonstrated"],
                         "partly_demonstrated": obj["partly_demonstrated"],
                         "not_observed": "The cited response did not demonstrate this action.",

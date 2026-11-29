@@ -11,9 +11,11 @@ from app.models_v2 import PathAttempt, PathObservation, PathReview, TranscriptSn
 
 
 @pytest.fixture
-def attempt(monkeypatch):
+def attempt(monkeypatch, request):
     monkeypatch.setenv("AVELIUS_REVIEW_MODE", "fixture")
     pin = example_v2("bundle")
+    if hasattr(request, "param"):
+        pin["reviewer_policy_version"] = request.param
     now, aid = utcnow(), uuid4()
     with transaction() as session:
         session.add(PathAttempt(id=aid, owner_sub=str(uuid4()), start_key=uuid4(), pin=pin, mode="practice",
@@ -27,12 +29,12 @@ def attempt(monkeypatch):
             session.execute(delete(PathAttempt).where(PathAttempt.id == aid))
 
 
-def change(aid, *, ended=False, words="Walk me through a normal working week.", correction=True):
+def change(aid, *, ended=False, words="Walk me through a normal working week.", correction=True, turns=None):
     with transaction() as session:
         row = session.get(PathAttempt, aid, with_for_update=True)
         if correction:
             row.transcript_revision += 1
-            session.add(TranscriptSnapshot(attempt_id=aid, revision=row.transcript_revision, turns=[{
+            session.add(TranscriptSnapshot(attempt_id=aid, revision=row.transcript_revision, turns=turns if turns is not None else [{
                 "id": str(uuid4()), "speaker": "student", "text": words, "delivery": "captured", "start_ms": 0,
                 "finality": "final", "verified_prefix_chars": len(words)}]))
         if ended:
@@ -176,6 +178,67 @@ def test_educator_and_owner_retry_one_failed_review_without_new_attempt(attempt)
         with transaction() as session:
             assert session.scalar(select(func.count()).select_from(PathJob).where(PathJob.attempt_id == attempt)) == 1
             assert session.get(PathAttempt, attempt).transcript_revision == 1
+
+
+@pytest.mark.parametrize("attempt", ["communication-v2/test-model"], indirect=True)
+def test_retry_recovers_partial_review_on_same_attempt_and_revision(attempt, monkeypatch):
+    import json
+
+    import httpx
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+    from app.models_v2 import PathJob
+    from test_path_attempts import path_token
+
+    for key, value in {"AVELIUS_REVIEW_MODE": "openai", "AVELIUS_REVIEW_MODELS": "test-model",
+                       "OPENAI_REVIEW_API_KEY": "fictional", "AVELIUS_OPENAI_PROJECT_VERIFIED": "1",
+                       "AVELIUS_REVIEW_DAILY_REQUESTS": "unlimited"}.items():
+        monkeypatch.setenv(key, value)
+    words = [("student", "Walk me through a normal working week."), ("patient", "My shifts change a lot.")]
+    words += [("student", "Can you tell me more?"), ("patient", "Some weeks I work evenings.")] * 12
+    turns = [{"id": str(uuid4()), "speaker": speaker, "text": text, "start_ms": i * 100,
+              "finality": "final", "verified_prefix_chars": len(text),
+              "delivery": "played" if speaker == "patient" else "captured"}
+             for i, (speaker, text) in enumerate(words)]
+    change(attempt, ended=True, turns=turns)
+    with transaction() as session:
+        row = session.get(PathAttempt, attempt)
+        owner, path_id = row.owner_sub, row.path_id
+        row.transcript_status = "partial"
+        row.review_status, row.review_reason = "failed", "invalid_opportunity"
+        session.execute(delete(PathJob).where(PathJob.attempt_id == attempt))
+
+    def respond(request):
+        payload = json.loads(json.loads(request.content)["input"])
+        assert not payload["complete"] and len(payload["turns"]) == 26
+
+        def cite(index):
+            turn = payload["turns"][index]
+            return {"turn_id": turn["id"], "speaker": turn["speaker"], "quote": turn["text"]}
+
+        judgments = [dict(objective_id=obj["id"], status="cannot_assess", action=None, opportunity=None)
+                     for obj in payload["objectives"]]
+        judgments[0].update(status="demonstrated", action=cite(0))
+        judgments[1].update(status="not_observed", action=cite(2), opportunity=cite(1))
+        part = {"type": "output_text", "text": json.dumps({"results": judgments, "recap": None})}
+        return httpx.Response(200, json={"status": "completed", "output": [{"type": "message", "content": [part]}]})
+
+    route = f"/v2/attempts/{attempt}"
+    headers = path_token(owner, paths=[path_id])
+    with TestClient(app) as api, httpx.Client(transport=httpx.MockTransport(respond)) as provider:
+        assert api.get(route, headers=headers).json()["attempt"]["review_reason"] == "invalid_opportunity"
+        queued = api.post(route + "/review/retry", headers=headers).raise_for_status().json()
+        assert queued["attempt"]["review_status"] == "preparing"
+        assert queue.run_once(reviewer=lambda sample: queue.assess(sample, provider))
+        detail = api.get(route, headers=headers).raise_for_status().json()
+        assert detail["attempt"]["id"] == str(attempt)
+        assert detail["attempt"]["review_status"] == "available" and detail["attempt"]["review_reason"] is None
+        review = detail["review"]
+        assert review["transcript_revision"] == detail["attempt"]["transcript_revision"] == 1
+        assert review["objectives"][0]["status"] == "demonstrated"
+        assert review["objectives"][1]["status"] == "cannot_assess" and not review["objectives"][1]["evidence"]
+        assert len(review["summary_evidence"]) == 2
 
 
 def test_retry_keeps_previews_private_and_withholds_active_exam_feedback():

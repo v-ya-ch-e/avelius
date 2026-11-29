@@ -103,6 +103,72 @@ def test_invented_evidence_rejected(damage):
         build_review(data, data.payload(), candidate)
 
 
+@pytest.mark.parametrize("damage", [
+    "partial_transcript", "late_opportunity", "wrong_opportunity_speaker", "missing_opportunity", "missing_action",
+    "unheard_quote", "missing_objective", "duplicate_objective", "unknown_objective", "unexpected_evidence",
+])
+@pytest.mark.parametrize("damaged_pass", [0, 1])
+def test_live_review_keeps_valid_objectives_when_one_judgment_is_unusable(monkeypatch, damage, damaged_pass):
+    data = sample(0, [
+        ("student", "What does a typical week look like for you?"), ("patient", "Usually I manage my shifts."),
+        ("student", "Which pharmacy do you use?"), ("patient", "I missed three doses this past week."),
+        ("student", "You missed three doses this past week.")])
+    valid = select_labels(data.payload())
+    bad = valid.model_copy(deep=True)
+    judgment = bad.results[1]
+    assert judgment.status == "not_observed"
+
+    def cite(index):
+        turn = data.turns[index]
+        return Citation(turn_id=turn["id"], speaker=turn["speaker"], quote=turn["text"])
+
+    if damage == "partial_transcript":
+        data = replace(data, complete=False)
+    elif damage == "late_opportunity":
+        judgment.action = cite(2)
+        judgment.opportunity = cite(3)
+    elif damage == "wrong_opportunity_speaker":
+        judgment.opportunity = cite(0)
+    elif damage == "missing_opportunity":
+        judgment.opportunity = None
+    elif damage == "missing_action":
+        judgment.action = None
+    elif damage == "unheard_quote":
+        judgment.action.quote = "An invented quote."
+    elif damage == "missing_objective":
+        bad.results.pop(1)
+    elif damage == "duplicate_objective":
+        bad.results.append(judgment)
+    elif damage == "unknown_objective":
+        judgment.objective_id = str(uuid4())
+    else:
+        judgment.status = "cannot_assess"
+
+    data = replace(data, reviewer_policy_version="communication-v2/test-model")
+    for key, value in {"AVELIUS_REVIEW_MODE": "openai", "AVELIUS_REVIEW_MODELS": "test-model",
+                       "OPENAI_REVIEW_API_KEY": "fictional", "AVELIUS_OPENAI_PROJECT_VERIFIED": "1"}.items():
+        monkeypatch.setenv(key, value)
+    requests = []
+
+    def respond(request):
+        payload = json.loads(json.loads(request.content)["input"])
+        selection = bad if len(requests) == damaged_pass else valid
+        requests.append(payload)
+        part = {"type": "output_text", "text": selection.model_dump_json()}
+        return httpx.Response(200, json={"status": "completed", "output": [{"type": "message", "content": [part]}]})
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        review = assess(data, client)
+
+    results = review["objectives"]
+    assert [r["status"] for r in results] == ["demonstrated", "cannot_assess", "partly_demonstrated"]
+    assert results[1]["evidence"] == [] and review["score_percent"] == 75
+    assert len(review["moments"]) == 2 and review["summary_evidence"]
+    if damaged_pass == 0 or damage == "partial_transcript":
+        proposed = requests[1]["proposed"]["results"][1]
+        assert proposed["status"] == "cannot_assess" and proposed["opportunity"] is None
+
+
 @pytest.mark.parametrize("outcome", ["ok", "limit", "refused", "incomplete", "timeout", "malformed"])
 def test_responses_wire_and_failures(monkeypatch, outcome):
     data = sample(0, [("student", "Walk me through a normal working week.")])
