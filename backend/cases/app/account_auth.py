@@ -138,7 +138,7 @@ def require_role(claims: Claims, role: Role | None):
 def require_studio_write(request: Request):
     origin = os.getenv("AVELIUS_STUDIO_ORIGIN")
     if not origin or request.headers.get("origin") != origin or request.headers.get("x-avelius-studio") != "1":
-        raise SafeError(403, "forbidden", "Use the authorized Case Studio origin.")
+        raise SafeError(403, "csrf_rejected", "Use the authorized Case Studio origin.")
 
 
 def require_json(request: Request):

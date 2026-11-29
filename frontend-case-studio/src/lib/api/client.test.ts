@@ -239,9 +239,28 @@ describe("account authentication and enrolment", () => {
     const requests = send.mock.calls.slice(1);
     expect(requests.map(([path]) => path)).toEqual(["login", "register", "session", "logout"].map(action => `/v2/auth/studio/${action}`));
     expect(requests.map(([, options]) => options?.credentials)).toEqual(Array(4).fill("same-origin"));
+    expect(requests.map(([, options]) => options?.referrerPolicy)).toEqual(["strict-origin", "strict-origin", "no-referrer", "strict-origin"]);
     expect(requests.map(([, options]) => new Headers(options?.headers).get("X-Avelius-Studio"))).toEqual(["1", "1", null, "1"]);
     expect(requests[3][1]?.body).toBeUndefined();
     auth.close();
+  });
+  it("distinguishes a rejected browser origin from missing educator access", async () => {
+    const auth = createStudioAuthentication();
+    const rejectedOrigin = () => ok({ error: { code: "csrf_rejected", fields: [] } }, 403);
+    send.mockResolvedValueOnce(rejectedOrigin());
+    await expect(auth.login(accounts.login_learner)).rejects.toMatchObject({
+      status: 403, code: "csrf_rejected", message: expect.stringContaining("Open Case Studio directly"),
+    });
+    auth.close();
+
+    const lost = vi.fn();
+    send.mockResolvedValueOnce(ok(owned));
+    const { api: session } = await openStudio(educator, { onAccessLost: lost });
+    send.mockResolvedValueOnce(rejectedOrigin()).mockResolvedValueOnce(ok(owned));
+    await expect(session.saveDraft(saved, saved.draft)).rejects.toMatchObject({ code: "csrf_rejected" });
+    expect(lost).not.toHaveBeenCalled();
+    await expect(session.workspace()).resolves.toEqual(owned);
+    session.close();
   });
   it("uses scoped invite paths and keeps caller-owned retry keys stable for writes", async () => {
     const key = accounts.refresh_learner.operation_id;
