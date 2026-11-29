@@ -1,4 +1,5 @@
 :root {
+  --brand-ink: #0b2641;
   color-scheme: light dark;
   font-family: system-ui, sans-serif;
   background: #f3f8f7;
@@ -20,7 +21,11 @@ main {
 }
 
 .brand {
-  font-weight: 700;
+  display: block;
+  width: 9rem;
+  aspect-ratio: 162 / 32;
+  background-color: var(--brand-ink);
+  mask: url("/design/wordmark.svg") center / contain no-repeat;
 }
 
 h1 {
@@ -76,6 +81,7 @@ button:focus-visible, a:focus-visible {
 
 @media (prefers-color-scheme: dark) {
   :root {
+    --brand-ink: #e9eff9;
     background: #0f201e;
     color: #e8f7f1;
   }

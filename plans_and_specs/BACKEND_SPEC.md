@@ -1,4 +1,4 @@
-# Avelius backend specification
+# doubleU backend specification
 
 An educator publishes a course with ordered lessons, practice steps and one final exam. Each step assigns a character to a case and defines observable communication objectives. A learner speaks English with that patient over OpenAI GPT-Live. A separate worker uses the OpenAI Responses API to assess delivered exchanges against the pinned rubric. A typical patient turn requires zero tool calls. The learner and authorized educator can inspect the same attempt and transcript revision. [Application requirements](APP_SPEC.md)
 

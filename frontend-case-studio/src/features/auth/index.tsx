@@ -3,11 +3,11 @@
 import { Eye, EyeOff } from "lucide-react"
 import { useEffect, useRef, useState, type FormEvent } from "react"
 import { StudioThemeToggle } from "@/components/studio-theme"
+import { StudioWordmark } from "@/components/studio-wordmark"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { WorkspaceIcon } from "@/features/workspace/shared"
 import type { StudioLogin, StudioRegistration } from "@/lib/api"
 import { authenticationProblem, passwordHint, readAuthForm, validateAuthForm, type AuthMode, type AuthProblem } from "./model"
 import styles from "./auth.module.css"
@@ -28,7 +28,7 @@ export function StudioAuthScreen({ onSignIn, onRegister, sessionError, onRetrySe
 
   return <div className={styles.screen}>
     <header className={styles.header}>
-      <WorkspaceIcon name="sponsor" alt="Avelios" />
+      <StudioWordmark />
       <StudioThemeToggle />
     </header>
     <main className={styles.main}>

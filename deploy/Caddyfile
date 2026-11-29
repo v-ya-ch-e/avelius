@@ -53,7 +53,7 @@ www.{$PUBLIC_HOST} {
 		@joinPage path /join /join/
 		handle @joinPage {
 			header {
-				Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+				Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
 				Referrer-Policy no-referrer
 				X-Content-Type-Options nosniff
 			}
@@ -66,7 +66,7 @@ www.{$PUBLIC_HOST} {
 		header @legacy Clear-Site-Data "\"cache\""
 		handle @legacy {
 			header Content-Type "text/html; charset=utf-8"
-			respond `<!doctype html><html lang="en"><title>Avelius</title><script>history.replaceState(null,"","/");location.reload()</script><a href="/">Open Case Studio</a></html>` 200
+			respond `<!doctype html><html lang="en"><title>doubleU</title><script>history.replaceState(null,"","/");location.reload()</script><a href="/">Open Case Studio</a></html>` 200
 		}
 
 		@pages path / /paths /paths/ /builder /builder/ /characters /characters/ /attempts /attempts/

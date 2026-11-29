@@ -1,10 +1,10 @@
-# Avelius deployment specification
+# doubleU deployment specification
 
 Deploy Case Studio, the Cases and Encounters APIs, and the Encounters worker as one Docker Compose release on one AWS EC2 instance. Store application data in one private Amazon RDS for PostgreSQL database. Automatic releases start on pushes that change production inputs on `main`. Operators can also release a main revision manually. Every check required for the candidate must pass before activation on EC2. The native iOS app consumes the deployed API.
 
 ## Public entry point
 
-Serve Studio and the authenticated product API on one canonical HTTPS origin. Route course links through `/join` and serve the signed iPhone application's associated-domain file directly at the canonical host. The invitation code stays in the link fragment and is omitted from HTTP requests. Separate the public account and course API from the private service namespace. Recover old /agt links at the apex. Already-installed releases may supply their own predecessor manifests during rollback.
+Serve Studio and the authenticated product API on one canonical HTTPS origin. Route course links through `/join` and serve its branding assets and the signed iPhone application's associated-domain file directly at the canonical host. The invitation code stays in the link fragment and is omitted from HTTP requests. Separate the public account and course API from the private service namespace. Recover old /agt links at the apex. Already-installed releases may supply their own predecessor manifests during rollback.
 
 Routine releases require static checks and fast in-process tests. Production release jobs use short-lived AWS credentials obtained from GitHub OIDC and the protected production environment.
 

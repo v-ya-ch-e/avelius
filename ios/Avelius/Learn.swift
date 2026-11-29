@@ -235,10 +235,15 @@ private struct CourseHeader: View {
   }
 
   private var titleLabel: some View {
-    VStack(alignment: .leading, spacing: 2) {
-      Text(title).font(.headline).lineLimit(2)
-      if session.showingPreview {
-        Text("Offline sample").font(.caption).foregroundStyle(Theme.secondary)
+    HStack(spacing: 8) {
+      Artwork(name: "mark", templated: true)
+        .foregroundStyle(Theme.wordmark)
+        .frame(width: 26, height: 18)
+      VStack(alignment: .leading, spacing: 2) {
+        Text(title).font(.headline).lineLimit(2)
+        if session.showingPreview {
+          Text("Offline sample").font(.caption).foregroundStyle(Theme.secondary)
+        }
       }
     }
   }

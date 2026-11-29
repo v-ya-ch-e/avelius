@@ -5,9 +5,9 @@ import { StudioThemeScript } from "@/components/studio-theme"
 import "./globals.css"
 
 export const metadata: Metadata = {
-  title: "Case Studio · Avelius",
+  title: "Case Studio · doubleU",
   icons: { icon: "/design/mark.svg", apple: "/design/app-icon.png" },
-  description: "Educator workspace for Avelius medical interview practice.",
+  description: "Educator workspace for doubleU medical interview practice.",
 }
 
 export default function RootLayout({ children }: Readonly<{ children: ReactNode }>) {

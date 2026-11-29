@@ -1,6 +1,6 @@
-# Avelius
+# doubleU
 
-Avelius is an English-language simulated patient for medical interview practice. Educators publish courses with ordered lessons, fictional patients and step-specific objectives. Each learner call and review stay tied to the published assignment and transcript revision.
+doubleU is an English-language simulated patient for medical interview practice. Educators publish courses with ordered lessons, fictional patients and step-specific objectives. Each learner call and review stay tied to the published assignment and transcript revision.
 
 [Product specifications](plans_and_specs/README.md) · [API contracts](docs/README.md) · [CI checks](.github/workflows/README.md)
 

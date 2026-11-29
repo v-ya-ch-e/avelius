@@ -234,7 +234,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Avelius/Info.plist;
 				INFOPLIST_KEY_AveliusServiceHost = "$(AVELIUS_SERVICE_HOST)";
-				INFOPLIST_KEY_CFBundleDisplayName = Avelius;
+				INFOPLIST_KEY_CFBundleDisplayName = doubleU;
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Speak with your simulated patient. Your conversation is transcribed for feedback.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -263,7 +263,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Avelius/Info.plist;
 				INFOPLIST_KEY_AveliusServiceHost = "$(AVELIUS_SERVICE_HOST)";
-				INFOPLIST_KEY_CFBundleDisplayName = Avelius;
+				INFOPLIST_KEY_CFBundleDisplayName = doubleU;
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Speak with your simulated patient. Your conversation is transcribed for feedback.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;

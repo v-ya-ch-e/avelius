@@ -32,7 +32,12 @@ struct LearnerWelcome: View {
   var body: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: 18) {
-        Text("Avelius").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+        Artwork(name: "wordmark", templated: true)
+          .foregroundStyle(Theme.wordmark)
+          .frame(width: 162, height: 32)
+          .accessibilityRepresentation {
+            Text("doubleU").accessibilityAddTraits(.isHeader)
+          }
         switch session.accountState {
         case .restoring:
           ProgressView("Restoring your account")

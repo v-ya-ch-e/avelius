@@ -1,6 +1,6 @@
 # Case Studio
 
-Case Studio is Avelius’s educator workspace. Next.js exports five fixed App Router pages. The browser resolves object IDs at runtime. The build uses the locally packaged Google Sans font and needs no API, credentials or educator data.
+Case Studio is the educator workspace for doubleU. Next.js exports five fixed App Router pages. The browser resolves object IDs at runtime. The build uses the locally packaged Google Sans font and needs no API, credentials or educator data.
 
 ## Run locally
 

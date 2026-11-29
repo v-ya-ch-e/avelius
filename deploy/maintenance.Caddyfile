@@ -1,5 +1,5 @@
 {$PUBLIC_HOST}, www.{$PUBLIC_HOST} {
 	header Cache-Control "no-store"
 	header Retry-After "300"
-	respond "Avelius is being set up. Please try again later." 503
+	respond "doubleU is being set up. Please try again later." 503
 }

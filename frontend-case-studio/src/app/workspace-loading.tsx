@@ -1,5 +1,5 @@
 import type { ReactNode } from "react"
-import Image from "next/image"
+import { StudioWordmark } from "@/components/studio-wordmark"
 import { WorkspacePage } from "@/features/workspace/shell"
 import workspace from "@/features/workspace/workspace.module.css"
 import { cn } from "@/lib/utils"
@@ -12,7 +12,7 @@ export function StudioStartup({ active }: { active: boolean }) {
   return <div className={styles.startup} data-studio-startup data-dismissed={!active || undefined}
     aria-hidden={!active || undefined}>
     <div className="flex flex-col items-center gap-5 text-center" role="status">
-      <Image src="/workspace/sponsor.svg" alt="Avelios" width={127} height={21} className="h-auto" loading="eager" data-studio-wordmark />
+      <StudioWordmark />
       <span className={styles.spinner} aria-hidden="true" />
       <span className="text-sm">Opening Case Studio…</span>
     </div>

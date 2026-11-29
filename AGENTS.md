@@ -1,8 +1,8 @@
-# Avelius agent guide
+# doubleU agent guide
 
 ## Project direction
 
-Avelius is an English-language simulated patient for medical interview practice. Prioritize a believable live conversation with a distinct personality, natural pauses and interruptions, consistent case facts, and selective disclosure in everyday language.
+doubleU is an English-language simulated patient for medical interview practice. Prioritize a believable live conversation with a distinct personality, natural pauses and interruptions, consistent case facts, and selective disclosure in everyday language.
 
 Build the published course around one repeatable live loop. An educator assigns a character and objectives to a step and publishes the course. A learner calls that version and reviews evidence from the same attempt. Stabilize this loop first. The target experience includes ordered lessons, multiple practice steps, retry from a selected moment and a final exam with criteria revealed after the call.
 

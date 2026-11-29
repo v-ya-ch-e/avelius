@@ -1,3 +1,3 @@
 # App artwork
 
-AppIcon contains the native launcher image derived from the original Figma mark. The shared design folder supplies the other image resources.
+AppIcon contains the light and dark doubleU launcher images. The shared design folder supplies the in-app mark, wordmark and other image resources.

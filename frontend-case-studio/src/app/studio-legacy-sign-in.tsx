@@ -2,10 +2,10 @@
 
 import { useRef, useState, type FormEvent } from "react"
 import { StudioThemeToggle } from "@/components/studio-theme"
+import { StudioWordmark } from "@/components/studio-wordmark"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { WorkspaceIcon } from "@/features/workspace/shared"
 
 export function StudioLegacySignIn({ onSignIn, onBack, sessionError, onRetrySession }: {
   onSignIn: (credential: string) => Promise<void>
@@ -34,7 +34,7 @@ export function StudioLegacySignIn({ onSignIn, onBack, sessionError, onRetrySess
   }
   return <div className="min-h-dvh bg-background">
     <header className="flex min-h-16 items-center justify-between gap-3 border-b bg-sidebar px-4 py-2 sm:px-6">
-      <WorkspaceIcon name="sponsor" alt="Avelios" />
+      <StudioWordmark />
       <StudioThemeToggle />
     </header>
     <main className="mx-auto flex min-h-[min(680px,78dvh)] max-w-[520px] items-center px-5">

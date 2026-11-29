@@ -5,6 +5,7 @@ import { ChevronUp, CircleUserRound, LogOut } from "lucide-react"
 import { DropdownMenu } from "radix-ui"
 import { Badge } from "@/components/ui/badge"
 import { StudioThemeToggle } from "@/components/studio-theme"
+import { StudioWordmark } from "@/components/studio-wordmark"
 import { Button } from "@/components/ui/button"
 import { SidebarNav } from "@/components/ui/sidebar"
 import type { StudioAccount } from "@/lib/api"
@@ -28,7 +29,7 @@ export function WorkspaceShell({ pathname, resumeCourseHref, account, onSignOut,
     <div className={styles.shell}>
       <a className={styles.skipLink} href="#studio-content">Skip to workspace</a>
       <aside className={styles.sidebar} aria-label="Case Studio sidebar">
-        <div className={styles.brand}><WorkspaceIcon name="sponsor" alt="Avelios" /></div>
+        <div className={styles.brand}><StudioWordmark /></div>
         <SidebarNav>
           {(["Courses", "Characters"] as const).map((name, index) =>
             <Button key={name} asChild variant="ghost" className={styles.navItem}>

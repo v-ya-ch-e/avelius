@@ -1,5 +1,5 @@
 .startup {
-  --wordmark-filter: var(--wordmark-ink);
+  --studio-brand-ink: #0b2641;
   position: fixed;
   inset: 0;
   z-index: 70;

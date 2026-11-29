@@ -70,6 +70,7 @@
   --destructive: #a41d38;
   --danger-button: #a41d38;
   --overlay: rgb(4 11 24 / .49);
+  --studio-brand-ink: #0b2641;
   --wordmark-ink: brightness(0) saturate(100%) invert(13%) sepia(20%) saturate(1610%) hue-rotate(175deg);
   --wordmark-filter: var(--wordmark-ink);
   --studio-ease: cubic-bezier(.2, .75, .25, 1);
@@ -101,6 +102,7 @@
   --destructive: #ffb4bd;
   --danger-button: #a52140;
   --overlay: rgb(4 11 24 / .65);
+  --studio-brand-ink: #e9eff9;
   --wordmark-filter: none;
 }
 
@@ -114,6 +116,15 @@
 }
 
 @layer components {
+  .studio-wordmark {
+    display: inline-block;
+    width: 128px;
+    height: 25px;
+    flex: none;
+    background-color: var(--studio-brand-ink);
+    mask: url("/design/wordmark.svg") center / contain no-repeat;
+  }
+
   [data-studio-wordmark] { filter: var(--wordmark-filter); }
 
   body, aside, header, [data-slot=card], [data-slot=sheet-content], [data-slot=dialog-content],

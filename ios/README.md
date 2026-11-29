@@ -1,4 +1,4 @@
-# Avelius for iPhone
+# doubleU for iPhone
 
 Open the profile on Learn and use **Appearance** to choose **Light** or **Dark**. The change applies immediately throughout the app, including the open sheet, and is saved on this device. Dark is the initial appearance.
 
