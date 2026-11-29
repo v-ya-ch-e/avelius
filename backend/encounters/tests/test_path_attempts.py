@@ -26,6 +26,30 @@ def path_token(sub, role="learner", paths=()):
     return {"Authorization": "Bearer " + jwt.encode(payload, key, algorithm="EdDSA")}
 
 
+def test_voice_budget_limits_a_subject_and_preserves_remaining_global_allowance(monkeypatch):
+    from app.models_v2 import PathWorkerState
+
+    monkeypatch.setenv("AVELIUS_VOICE_DAILY_CALLS", "2")
+    monkeypatch.setenv("AVELIUS_VOICE_DAILY_CALLS_PER_SUBJECT", "1")
+    stamp = now() + timedelta(days=92)
+    first, second, third = (str(uuid4()) for _ in range(3))
+    try:
+        with transaction() as session:
+            api._check_capacity(session, first, stamp, consume=False)
+            api._check_capacity(session, first, stamp, consume=True)
+        with pytest.raises(SafeError) as limit, transaction() as session:
+            api._check_capacity(session, first, stamp, consume=False)
+        assert (limit.value.status, limit.value.code) == (429, "join_limit")
+        with transaction() as session:
+            api._check_capacity(session, second, stamp, consume=True)
+        with pytest.raises(SafeError) as limit, transaction() as session:
+            api._check_capacity(session, third, stamp, consume=True)
+        assert (limit.value.status, limit.value.code) == (429, "join_limit")
+    finally:
+        with transaction() as session:
+            session.execute(delete(PathWorkerState).where(PathWorkerState.key.like(f"voice-issuance:{stamp.date()}%")))
+
+
 @pytest.fixture
 def path_call(monkeypatch):
     subject = f"path-{uuid4()}"

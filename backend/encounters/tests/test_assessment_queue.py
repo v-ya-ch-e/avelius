@@ -119,6 +119,33 @@ def test_daily_budget_blocks_provider_call(attempt, monkeypatch):
         assert row.review_reason == "review_budget" and row.review_status == "failed"
 
 
+def test_review_subject_budget_rolls_back_global_reservation(monkeypatch):
+    from types import SimpleNamespace
+
+    from app.models_v2 import PathWorkerState
+
+    monkeypatch.setenv("AVELIUS_REVIEW_MODE", "openai")
+    monkeypatch.setenv("AVELIUS_REVIEW_DAILY_REQUESTS", "4")
+    monkeypatch.setenv("AVELIUS_REVIEW_DAILY_REQUESTS_PER_SUBJECT", "2")
+    stamp = utcnow() + timedelta(days=92)
+    key = f"responses:{stamp.date()}"
+    first, second = (SimpleNamespace(owner_sub=str(uuid4())) for _ in range(2))
+    job = SimpleNamespace(kind="review")
+    try:
+        with transaction() as session:
+            assert queue._reserve(session, first, job, stamp)
+        with pytest.raises(queue.AssessmentError), transaction() as session:
+            queue._reserve(session, first, job, stamp)
+        with transaction() as session:
+            assert session.get(PathWorkerState, key).count == 2
+            assert queue._reserve(session, second, job, stamp)
+        with transaction() as session:
+            assert session.get(PathWorkerState, key).count == 4
+    finally:
+        with transaction() as session:
+            session.execute(delete(PathWorkerState).where(PathWorkerState.key.like(key + "%")))
+
+
 def test_educator_and_owner_retry_one_failed_review_without_new_attempt(attempt):
     from concurrent.futures import ThreadPoolExecutor
 

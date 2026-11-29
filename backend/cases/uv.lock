@@ -74,7 +74,7 @@ dev = [
 requires-dist = [
     { name = "alembic", specifier = ">=1.14,<2" },
     { name = "avelius-contracts", editable = "../contracts" },
-    { name = "cryptography", specifier = ">=44" },
+    { name = "cryptography", specifier = ">=45" },
     { name = "fastapi", specifier = ">=0.115,<1" },
     { name = "httpx", specifier = ">=0.28,<1" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.2,<4" },

@@ -5,7 +5,7 @@ from datetime import datetime
 from uuid import UUID
 
 from avelius_contracts import v2
-from avelius_contracts.access import Claims, SafeError, educator, learner, require_path
+from avelius_contracts.access import SafeError
 from avelius_contracts.models import Coverage
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select, text, tuple_
@@ -14,6 +14,7 @@ from . import cases_client
 from .attempts_v2 import assessment_detail, get_attempt, not_found, passed_steps, project, step_eligibility
 from .db import transaction
 from .models_v2 import PathAttempt, TranscriptSnapshot
+from .product_access import ProductAccess, educator, learner
 from .stream_evidence import disclosures
 
 router = APIRouter()
@@ -34,8 +35,8 @@ PROGRESS = text("""
 
 
 @router.get("/v2/paths/{path_id}/progress")
-def progress(path_id: UUID, publication_id: UUID, claims: Claims = Depends(learner)) -> v2.Progress:
-    require_path(claims, path_id)
+def progress(path_id: UUID, publication_id: UUID, access: ProductAccess = Depends(learner)) -> v2.Progress:
+    claims = access.authorize(path_id=path_id)
     path = cases_client.published_path(path_id, publication_id)
     with transaction() as session:
         passed = passed_steps(session, claims.sub, path_id, publication_id)
@@ -72,8 +73,8 @@ def read_cursor(cursor, path, publication, step):
 
 @router.get(STUDIO + "/attempts")
 def attempts(path_id: UUID, step_id: UUID, publication_id: UUID, cursor: str | None = Query(None, max_length=320),
-             limit: int = Query(25, ge=1, le=100), claims: Claims = Depends(educator)) -> v2.AttemptPage:
-    require_path(claims, path_id)
+             limit: int = Query(25, ge=1, le=100), access: ProductAccess = Depends(educator)) -> v2.AttemptPage:
+    access.authorize(path_id=path_id)
     before = read_cursor(cursor, path_id, publication_id, step_id) if cursor is not None else None
     cases_client.step_assessment(path_id, publication_id, step_id)
     query = select(PathAttempt).where(PathAttempt.path_id == path_id, PathAttempt.step_id == step_id,
@@ -89,10 +90,9 @@ def attempts(path_id: UUID, step_id: UUID, publication_id: UUID, cursor: str | N
 
 @router.get(STUDIO + "/attempts/{attempt_id}")
 def inspect_attempt(path_id: UUID, step_id: UUID, publication_id: UUID, attempt_id: UUID,
-                    claims: Claims = Depends(educator)) -> v2.StudioDetail:
-    require_path(claims, path_id)
+                    access: ProductAccess = Depends(educator)) -> v2.StudioDetail:
     with transaction() as session:
-        attempt = get_attempt(session, attempt_id, claims, lock=True)
+        attempt, _ = get_attempt(session, attempt_id, access, lock=True)
         if (attempt.path_id, attempt.step_id, attempt.publication_id) != (path_id, step_id, publication_id):
             raise not_found()
         if attempt.mode not in {"practice", "exam"}:
@@ -123,8 +123,8 @@ GROUPS = text("""
 
 
 @router.get(STUDIO + "/stats")
-def stats(path_id: UUID, step_id: UUID, publication_id: UUID, claims: Claims = Depends(educator)) -> v2.Stats:
-    require_path(claims, path_id)
+def stats(path_id: UUID, step_id: UUID, publication_id: UUID, access: ProductAccess = Depends(educator)) -> v2.Stats:
+    access.authorize(path_id=path_id)
     assessment = cases_client.step_assessment(path_id, publication_id, step_id)
     objectives = [Coverage(objective_id=o.id, label=o.public_focus, demonstrated=0, assessable=0,
                            cannot_assess=0, awaiting_or_failed_review=0) for o in assessment.objectives]

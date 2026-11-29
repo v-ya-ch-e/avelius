@@ -2,7 +2,7 @@
 import os
 from datetime import timedelta
 
-from sqlalchemy import delete, update
+from sqlalchemy import delete, or_, update
 
 from .db import transaction, utcnow
 from .models import Attempt
@@ -31,5 +31,5 @@ def maintain(now=None):
         session.execute(delete(PathAttempt).where(
             PathAttempt.created_at <= cutoff))
         session.execute(delete(PathWorkerState).where(
-            PathWorkerState.key.like("voice-issuance:%"),
+            or_(PathWorkerState.key.like("voice-issuance:%"), PathWorkerState.key.like("responses:%")),
             PathWorkerState.updated_at <= cutoff))

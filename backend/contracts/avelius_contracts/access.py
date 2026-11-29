@@ -16,6 +16,8 @@ from starlette.exceptions import HTTPException
 from .keys import local_http_enabled, public_key
 
 bearer = HTTPBearer(auto_error=False)
+STUDIO_COOKIE = "__Host-avelius_session"
+LEARNER_ACCOUNT_TOKEN_TYPE = "avelius-learner+jwt"
 
 
 class Claims(BaseModel):
@@ -25,6 +27,7 @@ class Claims(BaseModel):
     case_ids: tuple[UUID, ...]
     path_ids: tuple[UUID, ...] = ()
     character_ids: tuple[UUID, ...] = ()
+    account_id: UUID | None = None
 
 
 @dataclass
@@ -35,6 +38,11 @@ class SafeError(Exception):
     fields: list | None = None
     current_revision: int | None = None
     retry_after: int | None = None
+
+
+def require_single_product_credential(request: Request):
+    if "authorization" in request.headers and STUDIO_COOKIE in request.cookies:
+        raise SafeError(401, "ambiguous_credentials", "Send one sign-in credential.")
 
 
 def require_case(claims: Claims, case_id: UUID):
@@ -59,7 +67,18 @@ def _token(credentials):
 
 
 def user_auth(credentials: HTTPAuthorizationCredentials | None = Depends(bearer)) -> Claims:
-    token = _token(credentials)
+    return legacy_claims(_token(credentials))
+
+
+def learner_account_token(token: str) -> bool:
+    """Select a verifier using the header. This does not authenticate a credential."""
+    try:
+        return jwt.get_unverified_header(token).get("typ") == LEARNER_ACCOUNT_TOKEN_TYPE
+    except jwt.PyJWTError:
+        return False
+
+
+def legacy_claims(token: str) -> Claims:
     try:
         payload = jwt.decode(
             token, public_key(), algorithms=["EdDSA"],
@@ -67,7 +86,8 @@ def user_auth(credentials: HTTPAuthorizationCredentials | None = Depends(bearer)
             issuer=os.getenv("DEMO_ISSUER", "avelius-team"),
             options={"require": ["sub", "role", "case_ids", "iss", "aud", "exp", "iat"]},
         )
-        return Claims(**{key: payload[key] for key in Claims.model_fields if key in payload})
+        legacy_fields = ("sub", "role", "case_ids", "path_ids", "character_ids")
+        return Claims(**{key: payload[key] for key in legacy_fields if key in payload})
     except (jwt.PyJWTError, ValidationError, ValueError):
         raise SafeError(401, "unauthorized", "Authentication required.") from None
 

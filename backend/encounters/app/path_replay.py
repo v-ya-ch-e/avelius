@@ -3,13 +3,14 @@ import os
 from uuid import UUID
 
 from avelius_contracts import v2
-from avelius_contracts.access import Claims, SafeError, learner
+from avelius_contracts.access import SafeError
 from avelius_contracts.models import Turn
 from fastapi import APIRouter, Depends
 
-from .attempts_v2 import StartKey, current_review, get_attempt, keyed_attempt, project, require_admissions
+from .attempts_v2 import StartKey, current_review, get_attempt, keyed_attempt, not_found, project, require_admissions
 from .db import transaction
 from .models_v2 import PathAttempt, TranscriptSnapshot
+from .product_access import ProductAccess, learner
 from .stream_evidence import disclosures
 
 router = APIRouter()
@@ -54,10 +55,13 @@ def checkpoint(session, parent, request):
 
 
 @router.post("/v2/attempts/{attempt_id}/replays", status_code=201)
-def replay(attempt_id: UUID, body: v2.Replay, start_key: StartKey, claims: Claims = Depends(learner)) -> v2.Attempt:
+def replay(attempt_id: UUID, body: v2.Replay, start_key: StartKey, access: ProductAccess = Depends(learner)) -> v2.Attempt:
     with transaction() as session:
+        _, claims = get_attempt(session, attempt_id, access, owner_only=True)
         prior = keyed_attempt(session, claims.sub, start_key)
-        parent = get_attempt(session, attempt_id, claims, owner_only=True, lock=True)
+        parent = session.get(PathAttempt, attempt_id, with_for_update=True, populate_existing=True)
+        if parent is None:
+            raise not_found()
         if prior:
             if (prior.mode, prior.parent_attempt_id, prior.moment_id, prior.parent_revision) != (
                 "replay", parent.id, body.moment_id, body.expected_revision

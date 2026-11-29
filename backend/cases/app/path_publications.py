@@ -6,21 +6,22 @@ from typing import Annotated
 from uuid import UUID, uuid4
 
 from avelius_contracts import v2
-from avelius_contracts.access import Claims, SafeError, educator, learner, require_path, service_auth
+from avelius_contracts.access import Claims, SafeError, service_auth
 from avelius_contracts.models import FieldError, Positive, Wire
 from avelius_contracts.review_policy import REVIEW_POLICY_VERSION, allowed_review_models
 from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy import select
 
+from .account_auth import educator, learner
+from .course_access import path_access
 from .db import transaction
 from .models import CharacterHead, PathPublication, PathRevision
 from .path_authoring import (
-    allowed_character, character, default_review_policy, legacy_lesson_layout, missing,
+    EXAM_TASK, allowed_character, character, default_review_policy, legacy_lesson_layout, missing,
     path_document, path_head, published_lessons, read_draft, read_lesson_layout, stale,
 )
 
 router = APIRouter()
-EXAM_TASK = "Begin a conversation with the assigned patient."
 
 
 def publication_checks(draft, characters):
@@ -70,7 +71,7 @@ def assignments(session, draft, *, lock=False, claims=None):
         head = heads.get(step.character_id)
         if head:
             if claims:
-                allowed_character(claims, head)
+                allowed_character(session, claims, head)
             if step.character_revision != head.revision:
                 changed.append((f"/draft/steps/{idx}/character_revision", head.revision))
             characters[head.id] = character(session, head.id, head.revision)
@@ -187,8 +188,8 @@ def bundle_from(snapshot, step_id):
 
 @router.post("/v2/studio/paths/{path_id}/publications", status_code=201)
 def publish(path_id: UUID, payload: v2.Publish, response: Response, claims: Claims = Depends(educator)) -> v2.Publication:
-    require_path(claims, path_id)
     with transaction() as session:
+        path_access(session, claims, path_id)
         head = path_head(session, path_id, lock=True)
         existing = session.scalar(select(PathPublication).where(PathPublication.path_id == path_id,
                                                                 PathPublication.draft_revision == payload.draft_revision))
@@ -232,8 +233,8 @@ class History(Wire):
 @router.get("/v2/studio/paths/{path_id}/publications")
 def history(path_id: UUID, draft_revision: Annotated[int | None, Query(ge=1)] = None, cursor: str | None = Query(None, max_length=128),
             limit: int = Query(25, ge=1, le=100), claims: Claims = Depends(educator)) -> History:
-    require_path(claims, path_id)
     with transaction() as session:
+        path_access(session, claims, path_id)
         path_head(session, path_id)
         query = select(PathPublication).where(PathPublication.path_id == path_id)
         if cursor:
@@ -254,8 +255,8 @@ class AssignmentReview(Wire):
 @router.get("/v2/studio/paths/{path_id}/steps/{step_id}/assignment")
 def review_assignment(path_id: UUID, step_id: UUID, draft_revision: Annotated[int, Query(ge=1)],
                       claims: Claims = Depends(educator)) -> AssignmentReview:
-    require_path(claims, path_id)
     with transaction() as session:
+        path_access(session, claims, path_id)
         head = path_head(session, path_id, lock=True)
         snapshot = compile_path(session, head, draft_revision, claims=claims)
         pin = bundle_from(snapshot, step_id)
@@ -264,8 +265,8 @@ def review_assignment(path_id: UUID, step_id: UUID, draft_revision: Annotated[in
 
 @router.get("/v2/paths/{path_id}")
 def learn(path_id: UUID, publication_id: UUID | None = None, claims: Claims = Depends(learner)) -> v2.CourseProjection:
-    require_path(claims, path_id)
     with transaction() as session:
+        path_access(session, claims, path_id)
         row = current(session, path_head(session, path_id), publication_id)
         path = learner_path(session, row)
         layout, descriptions = session.execute(select(PathRevision.lesson_layout, PathRevision.lesson_descriptions).where(

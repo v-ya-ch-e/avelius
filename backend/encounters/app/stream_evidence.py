@@ -4,7 +4,7 @@ from typing import Annotated
 from uuid import UUID, uuid5
 
 from avelius_contracts import v2
-from avelius_contracts.access import Claims, SafeError, user_auth
+from avelius_contracts.access import SafeError
 from avelius_contracts.models import Turn
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
@@ -15,6 +15,7 @@ from .db import transaction
 from .media_protocol import MediaFault
 from .media_stream import identifier
 from .models_v2 import PathAttempt, StreamItem, StreamReceipt, TranscriptSnapshot
+from .product_access import ProductAccess, user_auth
 
 router = APIRouter()
 
@@ -158,9 +159,9 @@ def correct_student(attempt_id, provider_id, item_key, source_revision, event_id
 
 @router.get("/v2/attempts/{attempt_id}/transcript")
 def transcript(attempt_id: UUID, revision: Annotated[int | None, Query(ge=0)] = None,
-               claims: Claims = Depends(user_auth)) -> v2.Transcript:
+               access: ProductAccess = Depends(user_auth)) -> v2.Transcript:
     with transaction() as session:
-        attempt = attempts_v2.get_attempt(session, attempt_id, claims)
+        attempt, _ = attempts_v2.get_attempt(session, attempt_id, access)
         selected = attempt.transcript_revision if revision is None else revision
         snapshot = session.get(TranscriptSnapshot, (attempt_id, selected))
         if selected and snapshot is None:

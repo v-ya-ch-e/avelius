@@ -1,20 +1,27 @@
 """Scoped character and path revisions. A single path save includes local case edits."""
 import os
-from uuid import UUID
+from hashlib import sha256
+from typing import Annotated
+from uuid import UUID, uuid4
 
 from avelius_contracts import v2
-from avelius_contracts.access import Claims, SafeError, educator, require_path
+from avelius_contracts.access import Claims, SafeError
+from avelius_contracts.accounts import CreateCourse
 from avelius_contracts.review_policy import REVIEW_POLICY_VERSION, allowed_review_models
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Header, Response
 from pydantic import TypeAdapter
-from sqlalchemy import or_, select
+from sqlalchemy import or_, select, text
 from sqlalchemy.dialects.postgresql import insert
 
+from .account_auth import educator
+from .course_access import account_path_ids, character_ids, path_access
 from .db import transaction
 from .models import CharacterHead, CharacterRevision, PathHead, PathPublication, PathRevision
 
 router = APIRouter()
 lesson_layout_schema = TypeAdapter(list[v2.PublishedLesson])
+OperationKey = Annotated[UUID, Header(alias="Idempotency-Key")]
+EXAM_TASK = "Begin a conversation with the assigned patient."
 
 
 def default_review_policy():
@@ -143,8 +150,8 @@ def character(session, key, revision):
     return v2.Character.model_validate(record.document)
 
 
-def allowed_character(claims, head):
-    if head is None or (head.id not in claims.character_ids and head.owner_sub != claims.sub):
+def allowed_character(session, claims, head):
+    if head is None or (head.owner_sub != claims.sub and head.id not in character_ids(session, claims)):
         raise missing()
     return head
 
@@ -160,13 +167,13 @@ def create_character(session, document, owner_sub=None):
 
 @router.post("/v2/studio/characters", status_code=201)
 def add_character(payload: v2.Character, response: Response, claims: Claims = Depends(educator)) -> v2.Character:
-    if not claims.path_ids and payload.id not in claims.character_ids:
+    if claims.account_id is None and not claims.path_ids and payload.id not in claims.character_ids:
         raise missing()
     if payload.revision != 1:
         raise issue("/revision", "Start at revision one.")
     with transaction() as session:
         if not create_character(session, payload, claims.sub):
-            allowed_character(claims, session.get(CharacterHead, payload.id))
+            allowed_character(session, claims, session.get(CharacterHead, payload.id))
             if character(session, payload.id, 1) != payload:
                 raise SafeError(409, "already_exists", "Open the existing character.")
             response.status_code = 200
@@ -176,8 +183,8 @@ def add_character(payload: v2.Character, response: Response, claims: Claims = De
 @router.get("/v2/studio/characters")
 def list_characters(claims: Claims = Depends(educator)) -> list[v2.Character]:
     with transaction() as session:
-        query = select(CharacterHead).where(or_(CharacterHead.id.in_(claims.character_ids),
-                                                     CharacterHead.owner_sub == claims.sub)).order_by(CharacterHead.id)
+        query = select(CharacterHead).where(or_(CharacterHead.id.in_(character_ids(session, claims)),
+                                               CharacterHead.owner_sub == claims.sub)).order_by(CharacterHead.id)
         return [character(session, h.id, h.revision) for h in session.scalars(query)]
 
 
@@ -185,7 +192,7 @@ def list_characters(claims: Claims = Depends(educator)) -> list[v2.Character]:
 def get_character(character_id: UUID, claims: Claims = Depends(educator)) -> v2.Character:
     with transaction() as session:
         head = session.get(CharacterHead, character_id)
-        allowed_character(claims, head)
+        allowed_character(session, claims, head)
         return character(session, head.id, head.revision)
 
 
@@ -195,7 +202,7 @@ def edit_character(character_id: UUID, payload: v2.Character, claims: Claims = D
         raise issue("/id", "Use the selected character ID.")
     with transaction() as session:
         head = session.get(CharacterHead, character_id, with_for_update=True)
-        allowed_character(claims, head)
+        allowed_character(session, claims, head)
         if payload.revision != head.revision:
             raise stale("/revision", head.revision)
         head.revision += 1
@@ -207,8 +214,8 @@ def edit_character(character_id: UUID, payload: v2.Character, claims: Claims = D
 
 @router.get("/v2/studio/paths/{path_id}/draft")
 def get_draft(path_id: UUID, claims: Claims = Depends(educator)) -> v2.DraftView:
-    require_path(claims, path_id)
     with transaction() as session:
+        path_access(session, claims, path_id)
         head = path_head(session, path_id)
         return draft_view(session, head, path_document(session, head))
 
@@ -226,9 +233,9 @@ def advance_case_revisions(draft, previous):
 
 @router.put("/v2/studio/paths/{path_id}/draft")
 def save_draft(path_id: UUID, payload: v2.SaveDraft, claims: Claims = Depends(educator)) -> v2.DraftView:
-    require_path(claims, path_id)
-    validate_draft(payload.draft)
     with transaction() as session:
+        path_access(session, claims, path_id)
+        validate_draft(payload.draft)
         if payload.base_revision == 0:
             created = session.scalar(insert(PathHead).values(id=path_id, revision=1)
                                      .on_conflict_do_nothing().returning(PathHead.id))
@@ -245,43 +252,79 @@ def save_draft(path_id: UUID, payload: v2.SaveDraft, claims: Claims = Depends(ed
                 raise issue("/draft/lessons", "Reload Case Studio to edit this course's lessons.")
             previous = read_draft(prior)
             head.revision += 1
-        previous_steps = {step.id: step for step in previous.steps} if previous else {}
-        for i, step in enumerate(payload.draft.steps):
-            # Older Studio clients omit the field on save. Explicit null restores the default.
-            if step.id in previous_steps and "review_model" not in step.model_fields_set:
-                step.review_model = previous_steps[step.id].review_model
-            if step.character_id:
-                h = session.get(CharacterHead, step.character_id)
-                allowed_character(claims, h)
-                if h.revision != step.character_revision:
-                    raise stale(f"/draft/steps/{i}/character_revision", h.revision)
-        advance_case_revisions(payload.draft, previous)
-        # Preserve the revision format for the preceding release and older learner clients.
-        layout = None
-        descriptions = None
-        if payload.draft.lessons is None:
-            apply_lesson_layout(payload.draft, legacy_lesson_layout(
-                (step.id, step.clinical_area) for step in payload.draft.steps))
-        else:
-            prior_descriptions = {lesson.id: lesson.description for lesson in previous.lessons} if previous else {}
-            for lesson in payload.draft.lessons:
-                if "description" not in lesson.model_fields_set:
-                    lesson.description = prior_descriptions.get(lesson.id)
-            descriptions = {str(lesson.id): lesson.description for lesson in payload.draft.lessons
-                            if lesson.description is not None}
-            positions = {lesson.id: i for i, lesson in enumerate(payload.draft.lessons)}
-            payload.draft.steps.sort(key=lambda step: positions[step.lesson_id])
-            for step in payload.draft.steps:
-                step.clinical_area = payload.draft.lessons[positions[step.lesson_id]].title
-            layout = lesson_layout_schema.dump_python(
-                published_lessons(payload.draft), mode="json", exclude={"__all__": {"description"}})
-        document = payload.draft.model_dump(
-            mode="json", exclude={"lessons": True, "steps": {"__all__": {"review_model", "lesson_id"}}})
-        overrides = {str(step.id): step.review_model for step in payload.draft.steps if step.review_model}
-        session.add(PathRevision(path_id=path_id, revision=head.revision,
-                                 document=document, review_model_overrides=overrides or None,
-                                 lesson_layout=layout, lesson_descriptions=descriptions or None, saved_by=claims.sub))
-        return draft_view(session, head, payload.draft)
+        return persist_draft(session, claims, head, payload.draft, previous)
+
+
+def persist_draft(session, claims, head, draft, previous=None):
+    previous_steps = {step.id: step for step in previous.steps} if previous else {}
+    for i, step in enumerate(draft.steps):
+        # Older Studio clients omit the field on save. Explicit null restores the default.
+        if step.id in previous_steps and "review_model" not in step.model_fields_set:
+            step.review_model = previous_steps[step.id].review_model
+        if step.character_id:
+            character_head = session.get(CharacterHead, step.character_id)
+            allowed_character(session, claims, character_head)
+            if character_head.revision != step.character_revision:
+                raise stale(f"/draft/steps/{i}/character_revision", character_head.revision)
+    advance_case_revisions(draft, previous)
+    # Preserve the revision format for the preceding release and older learner clients.
+    layout = None
+    descriptions = None
+    if draft.lessons is None:
+        apply_lesson_layout(draft, legacy_lesson_layout((step.id, step.clinical_area) for step in draft.steps))
+    else:
+        prior_descriptions = {lesson.id: lesson.description for lesson in previous.lessons} if previous else {}
+        for lesson in draft.lessons:
+            if "description" not in lesson.model_fields_set:
+                lesson.description = prior_descriptions.get(lesson.id)
+        descriptions = {str(lesson.id): lesson.description for lesson in draft.lessons if lesson.description is not None}
+        positions = {lesson.id: i for i, lesson in enumerate(draft.lessons)}
+        draft.steps.sort(key=lambda step: positions[step.lesson_id])
+        for step in draft.steps:
+            step.clinical_area = draft.lessons[positions[step.lesson_id]].title
+        layout = lesson_layout_schema.dump_python(
+            published_lessons(draft), mode="json", exclude={"__all__": {"description"}})
+    document = draft.model_dump(
+        mode="json", exclude={"lessons": True, "steps": {"__all__": {"review_model", "lesson_id"}}})
+    overrides = {str(step.id): step.review_model for step in draft.steps if step.review_model}
+    session.add(PathRevision(path_id=head.id, revision=head.revision,
+                             document=document, review_model_overrides=overrides or None,
+                             lesson_layout=layout, lesson_descriptions=descriptions or None, saved_by=claims.sub))
+    return draft_view(session, head, draft)
+
+
+@router.post("/v2/studio/paths", status_code=201)
+def create_course(payload: CreateCourse, operation_id: OperationKey, response: Response,
+                  claims: Claims = Depends(educator)) -> v2.DraftView:
+    if claims.account_id is None:
+        raise SafeError(403, "forbidden", "An educator account is required to create a course here.")
+    fingerprint = sha256(payload.model_dump_json().encode()).digest()
+    with transaction() as session:
+        session.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+                        {"key": f"course-create:{claims.account_id}:{operation_id}"})
+        saved = session.execute(text("""
+            SELECT path_id, request_fingerprint FROM course_owners WHERE account_id = :account AND create_key = :key
+        """), {"account": claims.account_id, "key": operation_id}).one_or_none()
+        if saved:
+            if saved.request_fingerprint != fingerprint:
+                raise SafeError(409, "key_reused", "Use a new key for a new course.")
+            head = path_head(session, saved.path_id)
+            response.status_code = 200
+            return draft_view(session, head, path_document(session, head))
+        lesson = v2.Lesson(id=uuid4(), title="General practice")
+        exam = v2.Step(id=uuid4(), mode="exam", title="Final patient call", topic="Final patient call",
+                       task=EXAM_TASK, estimated_minutes=5, case_id=None, lesson_id=lesson.id, character_id=None,
+                       character_revision=None, difficulty_override=None, objectives=[])
+        draft = v2.PathDraft(title=payload.title, description=payload.summary, cases=[], steps=[exam], lessons=[lesson])
+        validate_draft(draft)
+        head = PathHead(id=uuid4(), revision=1)
+        session.add(head)
+        session.flush()
+        session.execute(text("""
+            INSERT INTO course_owners (path_id, account_id, create_key, request_fingerprint)
+            VALUES (:path, :account, :key, :fingerprint)
+        """), {"path": head.id, "account": claims.account_id, "key": operation_id, "fingerprint": fingerprint})
+        return persist_draft(session, claims, head, draft)
 
 
 @router.get("/v2/studio/paths")
@@ -289,7 +332,8 @@ def catalogue(claims: Claims = Depends(educator)) -> v2.Catalogue:
     from .path_publications import readiness
 
     with transaction() as session:
-        query = select(PathHead).where(PathHead.id.in_(claims.path_ids)).order_by(PathHead.id)
+        path_ids = account_path_ids(session, claims)
+        query = select(PathHead).where(PathHead.id.in_(path_ids)).order_by(PathHead.id)
         rows = []
         for head in session.scalars(query):
             draft = path_document(session, head)
@@ -299,9 +343,11 @@ def catalogue(claims: Claims = Depends(educator)) -> v2.Catalogue:
             rows.append(v2.PathRow(path_id=head.id, title=draft.title, description=draft.description,
                                    practice_count=practice, exam_count=len(draft.steps) - practice,
                                    status="published" if current else "draft"))
-        return v2.Catalogue(educator_id=claims.sub, display_name=claims.sub,
+        display_name = (session.scalar(text("SELECT display_name FROM accounts WHERE id = :account"),
+                                       {"account": claims.account_id}) if claims.account_id else claims.sub)
+        return v2.Catalogue(educator_id=claims.sub, display_name=display_name,
                             current_path_id=rows[0].path_id if len(rows) == 1 else None, paths=rows,
-                            available_path_ids=sorted(set(claims.path_ids) - {row.path_id for row in rows}))
+                            available_path_ids=sorted(set(path_ids) - {row.path_id for row in rows}))
 
 
 @router.get("/v2/studio/assets")

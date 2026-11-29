@@ -2,7 +2,7 @@
 from typing import Annotated
 from uuid import UUID
 
-from avelius_contracts.access import Claims, SafeError, learner, user_auth
+from avelius_contracts.access import SafeError
 from avelius_contracts.models import Attempt as AttemptDTO, Review as ReviewDTO, Turn as TurnDTO, Wire
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from .db import transaction
 from .models import Attempt, Review, Turn
+from .product_access import ProductAccess, learner, user_auth
 
 router = APIRouter()
 
@@ -23,18 +24,21 @@ class Latest(Wire):
     attempt: AttemptDTO | None
 
 
-def get_attempt(session: Session, attempt_id: UUID, claims: Claims):
-    query = select(Attempt).where(Attempt.id == attempt_id, Attempt.case_id.in_(claims.case_ids))
-    if claims.role == "learner":
-        query = query.where(Attempt.is_preview.is_(False), Attempt.owner_sub == claims.sub)
-    attempt = session.scalar(query)
+def get_attempt(session: Session, attempt_id: UUID, access: ProductAccess):
+    attempt = session.get(Attempt, attempt_id)
     if attempt is None:
+        access.authorize()
+        raise SafeError(404, "not_found", "Resource not found.")
+    claims = access.authorize(case_id=attempt.case_id)
+    if ((claims.role == "learner" and attempt.is_preview)
+            or ((claims.role == "learner" or attempt.is_preview) and attempt.owner_sub != claims.sub)):
         raise SafeError(404, "not_found", "Resource not found.")
     return attempt
 
 
 @router.get("/v1/attempts/latest", response_model=Latest, response_model_exclude_unset=True)
-def latest(claims: Claims = Depends(learner)):
+def latest(access: ProductAccess = Depends(learner)):
+    claims = access.authorize(include_archive=True)
     with transaction() as session:
         attempt = session.scalar(select(Attempt).where(Attempt.owner_sub == claims.sub, Attempt.case_id.in_(claims.case_ids),
             Attempt.is_preview.is_(False), Attempt.phase == "ended", Attempt.started_at.is_not(None)
@@ -43,9 +47,9 @@ def latest(claims: Claims = Depends(learner)):
 
 
 @router.get("/v1/attempts/{attempt_id}", response_model=Detail, response_model_exclude_unset=True)
-def detail(attempt_id: UUID, claims: Claims = Depends(user_auth)):
+def detail(attempt_id: UUID, access: ProductAccess = Depends(user_auth)):
     with transaction() as session:
-        attempt = get_attempt(session, attempt_id, claims)
+        attempt = get_attempt(session, attempt_id, access)
         review = session.get(Review, (attempt.id, attempt.transcript_revision)) if attempt.review_status == "available" else None
         return {"attempt": attempt.public(), "review": review.content if review else None}
 
@@ -78,9 +82,9 @@ def public_turns(rows: list[Turn]) -> list[TurnDTO]:
 
 @router.get("/v1/attempts/{attempt_id}/transcript")
 def transcript(attempt_id: UUID, revision: Annotated[int | None, Query(ge=0)] = None,
-               claims: Claims = Depends(user_auth)) -> TranscriptRead:
+               access: ProductAccess = Depends(user_auth)) -> TranscriptRead:
     with transaction() as session:
-        attempt = get_attempt(session, attempt_id, claims)
+        attempt = get_attempt(session, attempt_id, access)
         if revision is not None and revision != attempt.transcript_revision:
             raise SafeError(409, "revision_changed", "Refresh the attempt to read its current transcript.",
                             current_revision=attempt.transcript_revision)

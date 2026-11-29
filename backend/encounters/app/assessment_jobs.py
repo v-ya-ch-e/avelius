@@ -2,18 +2,20 @@
 import os
 from dataclasses import dataclass
 from datetime import timedelta
+from hashlib import sha256
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends
 from sqlalchemy import case, delete, or_, select
 from sqlalchemy.dialects.postgresql import insert
 
-from avelius_contracts.access import Claims, SafeError, user_auth
+from avelius_contracts.access import SafeError
 from avelius_contracts import v2
 from .assessment import AssessmentError, Sample, assess
 from .attempts_v2 import assessment_detail, current_review, get_attempt, incomplete_exam, not_found
 from .db import transaction, utcnow
 from .models_v2 import PathAttempt, PathJob, PathObservation, PathReview, PathWorkerState, TranscriptSnapshot
+from .product_access import ProductAccess, user_auth
 
 router = APIRouter()
 MAX_TRIES = 4
@@ -72,9 +74,9 @@ def changed(session, attempt):
 
 
 @router.post("/v2/attempts/{attempt_id}/review/retry")
-def retry_review(attempt_id: UUID, claims: Claims = Depends(user_auth)) -> v2.Detail:
+def retry_review(attempt_id: UUID, access: ProductAccess = Depends(user_auth)) -> v2.Detail:
     with transaction() as session:
-        attempt = get_attempt(session, attempt_id, claims, lock=True)
+        attempt, claims = get_attempt(session, attempt_id, access, lock=True)
         if (claims.role == "educator" and attempt.mode not in {"practice", "exam"}
                 and not (attempt.mode == "preview" and attempt.owner_sub == claims.sub)):
             raise not_found()
@@ -122,12 +124,20 @@ def _reserve(session, attempt, job, now):
         return True
     unlimited = os.getenv("AVELIUS_REVIEW_DAILY_REQUESTS") == "unlimited"
     limit = None if unlimited else _cap("AVELIUS_REVIEW_DAILY_REQUESTS", 0, 100000)
-    allowance = insert(PathWorkerState).values(key=f"responses:{now.date()}", count=2, updated_at=now)
+    key = f"responses:{now.date()}"
+    _reserve_responses(session, key, limit, now)
+    if "AVELIUS_REVIEW_DAILY_REQUESTS_PER_SUBJECT" in os.environ:
+        subject_key = f"{key}:{sha256(attempt.owner_sub.encode()).hexdigest()}"
+        _reserve_responses(session, subject_key, _cap("AVELIUS_REVIEW_DAILY_REQUESTS_PER_SUBJECT", 0, 100000), now)
+    return True
+
+
+def _reserve_responses(session, key, limit, now):
+    allowance = insert(PathWorkerState).values(key=key, count=2, updated_at=now)
     if (limit is not None and limit < 2) or session.scalar(allowance.on_conflict_do_update(
             index_elements=["key"], set_={"count": PathWorkerState.count + 2, "updated_at": now},
-            where=None if unlimited else PathWorkerState.count + 2 <= limit).returning(PathWorkerState.count)) is None:
+            where=None if limit is None else PathWorkerState.count + 2 <= limit).returning(PathWorkerState.count)) is None:
         raise AssessmentError("review_budget")
-    return True
 
 
 def prepare(lease, clock):

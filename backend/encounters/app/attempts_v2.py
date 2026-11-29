@@ -8,7 +8,7 @@ from typing import Annotated
 from uuid import UUID, uuid4
 
 from avelius_contracts import v2
-from avelius_contracts.access import Claims, SafeError, learner, require_path, user_auth
+from avelius_contracts.access import SafeError
 from fastapi import APIRouter, Depends, Header, Request
 from sqlalchemy import and_, func, or_, select
 
@@ -16,6 +16,7 @@ from . import cases_client, realtime
 from .db import lock_key, transaction, utcnow
 from .drain import DRAIN_FILE
 from .models_v2 import PathAttempt, PathReview, PathWorkerState, TranscriptSnapshot
+from .product_access import ProductAccess, learner, user_auth
 
 router = APIRouter()
 PASS_PERCENT = 50
@@ -44,20 +45,24 @@ def not_found():
     return SafeError(404, "not_found", "Resource not found.")
 
 
-def get_attempt(session, attempt_id, claims, *, owner_only=False, lock=False):
-    query = select(PathAttempt).where(PathAttempt.id == attempt_id, PathAttempt.path_id.in_(claims.path_ids))
-    if owner_only or claims.role == "learner":
-        query = query.where(PathAttempt.owner_sub == claims.sub)
-    if claims.role == "learner":
-        query = query.where(PathAttempt.mode != "preview")
-    elif owner_only:
-        query = query.where(PathAttempt.mode == "preview")
-    if lock:
-        query = query.with_for_update()
-    attempt = session.scalar(query)
+def get_attempt(session, attempt_id, access, *, owner_only=False, lock=False, pending_end=False):
+    attempt = session.get(PathAttempt, attempt_id)
     if attempt is None:
+        access.authorize()
         raise not_found()
-    return attempt
+    claims = access.authorize(path_id=attempt.path_id, allow_pending_end=pending_end)
+    if attempt.mode == "preview":
+        allowed = claims.role == "educator" and attempt.owner_sub == claims.sub
+    else:
+        allowed = (claims.role == "learner" and attempt.owner_sub == claims.sub
+                   or claims.role == "educator" and not owner_only)
+    if not allowed:
+        raise not_found()
+    if lock:
+        attempt = session.get(PathAttempt, attempt_id, with_for_update=True, populate_existing=True)
+        if attempt is None:
+            raise not_found()
+    return attempt, claims
 
 
 def incomplete_exam(attempt):
@@ -112,9 +117,9 @@ def step_eligibility(steps, passed):
 
 
 @router.post("/v2/attempts", status_code=201)
-def start(body: v2.Start, start_key: StartKey, claims: Claims = Depends(learner)) -> v2.Attempt:
+def start(body: v2.Start, start_key: StartKey, access: ProductAccess = Depends(learner)) -> v2.Attempt:
     path_id, step_id, publication_id = body.path_id, body.step_id, body.expected_publication_id
-    require_path(claims, path_id)
+    claims = access.authorize(path_id=path_id)
     with transaction() as session:
         existing = keyed_attempt(session, claims.sub, start_key)
         if existing is not None:
@@ -165,9 +170,9 @@ def assessment_detail(session, attempt):
 
 
 @router.get("/v2/attempts/{attempt_id}")
-def detail(attempt_id: UUID, claims: Claims = Depends(user_auth)) -> v2.Detail:
+def detail(attempt_id: UUID, access: ProductAccess = Depends(user_auth)) -> v2.Detail:
     with transaction() as session:
-        attempt = get_attempt(session, attempt_id, claims, lock=True)
+        attempt, _ = get_attempt(session, attempt_id, access, lock=True)
         return assessment_detail(session, attempt)
 
 
@@ -196,9 +201,9 @@ def settle_review(session, attempt):
 
 
 @router.post("/v2/attempts/{attempt_id}/end")
-def end(attempt_id: UUID, body: v2.End, claims: Claims = Depends(user_auth)) -> v2.Attempt:
+def end(attempt_id: UUID, body: v2.End, access: ProductAccess = Depends(user_auth)) -> v2.Attempt:
     with transaction() as session:
-        attempt = get_attempt(session, attempt_id, claims, owner_only=True, lock=True)
+        attempt, _ = get_attempt(session, attempt_id, access, owner_only=True, lock=True, pending_end=True)
         _finish(session, attempt, body.reason, utcnow())
         return project(attempt)
 
@@ -217,9 +222,9 @@ def _ticket(attempt):
     return hmac.new(secret.encode(), message, hashlib.sha256).hexdigest()
 
 
-def _issue(attempt_id, claims, can_resume):
+def _issue(attempt_id, access, can_resume):
     with transaction() as session:
-        attempt = get_attempt(session, attempt_id, claims, owner_only=True, lock=True)
+        attempt, _ = get_attempt(session, attempt_id, access, owner_only=True, lock=True)
         require_admissions(attempt.pin["provider_config_version"])
         now = utcnow()
         if attempt.phase == "ended" or _expired(attempt, now):
@@ -238,8 +243,8 @@ def _issue(attempt_id, claims, can_resume):
 
 
 @router.post("/v2/attempts/{attempt_id}/join")
-def join(attempt_id: UUID, request: Request, claims: Claims = Depends(user_auth)) -> v2.Join:
-    return _issue(attempt_id, claims, getattr(request.app.state, "can_resume", lambda _: False))
+def join(attempt_id: UUID, request: Request, access: ProductAccess = Depends(user_auth)) -> v2.Join:
+    return _issue(attempt_id, access, getattr(request.app.state, "can_resume", lambda _: False))
 
 
 def _check_capacity(session, owner, now, *, consume):
@@ -260,23 +265,30 @@ def _check_capacity(session, owner, now, *, consume):
         PathAttempt.owner_sub == owner, PathAttempt.binding_intent_at > now - timedelta(minutes=1))
     counter_key = "voice-issuance:" + now.date().isoformat()
     setting = os.getenv("AVELIUS_VOICE_DAILY_CALLS", "10000")
+    subject_setting = os.getenv("AVELIUS_VOICE_DAILY_CALLS_PER_SUBJECT")
     try:
-        daily_limit = None if setting == "unlimited" else int(setting)
+        limits = {counter_key: None if setting == "unlimited" else int(setting)}
+        if subject_setting is not None:
+            subject_key = f"{counter_key}:{hashlib.sha256(owner.encode()).hexdigest()}"
+            limits[subject_key] = int(subject_setting)
     except ValueError:
         raise SafeError(503, "voice_unavailable", "Call connection is unavailable.") from None
-    counter = session.get(PathWorkerState, counter_key)
-    if ((daily_limit is not None and (daily_limit <= 0 or (counter and counter.count >= daily_limit)))
+    counters = {key: session.get(PathWorkerState, key) for key in limits}
+    exhausted = any(limit is not None and (counters[key].count if counters[key] else 0) >= limit
+                    for key, limit in limits.items())
+    if (exhausted
             or session.scalar(recent) >= int(os.getenv("MAX_JOINS_PER_MINUTE", 6))
             or session.scalar(learner_live) >= int(os.getenv("MAX_SIMULTANEOUS_CALLS", 2))
             or session.scalar(live) >= int(os.getenv("MAX_GLOBAL_CALLS", 12))):
         raise SafeError(429, "join_limit", "Try joining again later.", retry_after=60)
     if not consume:
         return
-    if counter is None:
-        session.add(PathWorkerState(key=counter_key, updated_at=now, count=1))
-    else:
-        counter.count += 1
-        counter.updated_at = now
+    for key, counter in counters.items():
+        if counter is None:
+            session.add(PathWorkerState(key=key, updated_at=now, count=1))
+        else:
+            counter.count += 1
+            counter.updated_at = now
 
 
 @dataclass(frozen=True)
