@@ -18,8 +18,35 @@
 .publicationStatus { border-radius: var(--radius-md); padding-inline: 12px; color: var(--muted-foreground); font-size: .875rem; }
 .publicationStatus > span { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 .publicationStatus[data-status=published] > span { background: var(--mint); }
-.mainColumn { min-width: 0; }
+.mainColumn { --course-bar-height: 60px; min-width: 0; }
+.courseBar {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 5;
+  flex-wrap: nowrap;
+  block-size: var(--course-bar-height);
+  min-block-size: 0;
+  padding-block: .5rem;
+  border-block-end: 1px solid var(--border);
+  background: var(--card);
+  box-shadow: 0 3px 12px rgb(4 11 24 / .08);
+}
+.courseBar .breadcrumbs { flex: 1 1 0; }
+.courseBar [data-slot=breadcrumb-list] { flex-wrap: nowrap; }
+.courseBar [data-slot=breadcrumb-item]:last-child { flex: 1 1 0; min-width: 0; }
+.courseBar [data-slot=breadcrumb-page] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.courseBar .toolbar { flex: none; flex-wrap: nowrap; }
+.courseBar .toolbar > button { min-height: 38px; }
+.courseBar .publicationStatus { min-height: 28px; padding-inline: .625rem; border: 0; border-radius: 999px; background: var(--accent); }
 .content { padding: 20px var(--workspace-gutter) 4rem; }
+.courseBar + .content {
+  --course-scroll-inset: calc(var(--course-bar-height) + 12px);
+  scroll-margin-block-start: var(--course-scroll-inset);
+}
+.courseBar + .content :where([data-sort-lesson], :focus-visible) {
+  scroll-margin-block-start: var(--course-scroll-inset);
+}
+.courseBar + .content .desktopInspector :focus-visible { scroll-margin-block-start: 0; }
 .pageTitle { margin: 0 0 24px; font-size: clamp(1.65rem, 2.2vw, 1.94rem); font-weight: 500; line-height: 1.3; overflow-wrap: anywhere; }
 .catalogueTitle { margin-bottom: 6px; }
 .catalogueSummary { margin-bottom: 20px; color: var(--muted-foreground); font-size: .875rem; }
@@ -61,10 +88,10 @@
 .builderPanel [data-slot=card-header], .builderPanel [data-slot=card-content] { padding-inline: clamp(12px, 1.4vw, 20px); }
 @media (width > 1050px) {
   .desktopInspector {
-    --inspector-inset: 16px;
+    --inspector-inset: calc(var(--course-bar-height) + 16px);
     position: sticky;
     inset-block-start: var(--inspector-inset);
-    max-block-size: calc(100dvh - 2 * var(--inspector-inset));
+    max-block-size: calc(100dvh - var(--inspector-inset) - 16px);
     overflow-y: auto;
   }
 }
@@ -186,6 +213,19 @@
   .toolbar { width: 100%; margin: 0; }
   .toolbar > button, .toolbar > a { min-height: 44px; white-space: normal; }
   .publicationStatus { min-height: 30px; padding-inline: .625rem; }
+  .courseBar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: center;
+    gap: .375rem;
+    block-size: auto;
+    padding-block: max(.5rem, env(safe-area-inset-top)) .5rem;
+  }
+  .courseBar .toolbar { gap: .375rem; flex-wrap: wrap; justify-content: flex-end; }
+  .courseBar .publicationStatus { margin-inline-end: auto; }
+  .courseBar .toolbar > button { min-height: 44px; gap: .375rem; padding-inline: .625rem; white-space: nowrap; }
+  .courseActionSuffix { display: none; }
+  .courseBar + .content { --course-scroll-inset: calc(5.5rem + env(safe-area-inset-top)); }
   .courseHeading { gap: .75rem; margin-block-end: 1.125rem; }
   .courseHeading button { min-height: 44px; }
   .catalogue { padding: 0 .625rem; }
@@ -209,7 +249,4 @@
 @media (max-width: 420px) {
   .stepPatient { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px; width: 100%; text-align: start; }
   .stepPatient > span:last-child { justify-self: start; }
-  .toolbar:has(.publicationStatus) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .toolbar:has(.publicationStatus) > button { min-width: 0; }
-  .toolbar .publicationStatus { grid-column: 1 / -1; justify-self: start; }
 }

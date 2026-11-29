@@ -26,7 +26,7 @@ export function CourseBreadcrumb({ items, allowNavigation }: {
                 <BreadcrumbLink asChild className="font-medium underline-offset-4 hover:underline">
                   <WorkspaceLink href={href} allowNavigation={allowNavigation}>{label}</WorkspaceLink>
                 </BreadcrumbLink>
-              ) : <BreadcrumbPage>{label}</BreadcrumbPage>}
+              ) : <BreadcrumbPage title={label}>{label}</BreadcrumbPage>}
             </BreadcrumbItem>
           </Fragment>
         ))}

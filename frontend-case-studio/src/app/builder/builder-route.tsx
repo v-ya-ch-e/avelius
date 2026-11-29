@@ -252,15 +252,15 @@ function BuilderScreen({
         { label: "Courses", href: "/paths/" }, { label: saved.draft.title },
       ]} />}
       toolbar={
-        <><BuilderToolbar
+        <BuilderToolbar
           status={status}
           onPublish={confirmPublication}
           busy={busy}
+          invite={mode === "account" && <Button type="button" variant="outline" aria-label="Invite students" disabled={busy}
+            onClick={(event) => setOverlay({ kind: "invite", focus: event.currentTarget })}>
+            <UserPlus aria-hidden="true" /><span>Invite<span className={styles.courseActionSuffix}> students</span></span>
+          </Button>}
         />
-        {mode === "account" && <Button type="button" variant="outline" disabled={busy}
-          onClick={(event) => setOverlay({ kind: "invite", focus: event.currentTarget })}>
-          <UserPlus aria-hidden="true" />Invite students
-        </Button>}</>
       }
     >
       {problem && (

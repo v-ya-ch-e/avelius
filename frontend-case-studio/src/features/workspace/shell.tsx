@@ -83,14 +83,15 @@ export function WorkspaceShell({ pathname, resumeCourseHref, account, onSignOut,
   )
 }
 
-export function WorkspacePage({ breadcrumbs, toolbar, loading, children }: {
+export function WorkspacePage({ breadcrumbs, toolbar, loading, stickyHeader, children }: {
   breadcrumbs?: ReactNode
   toolbar?: ReactNode
   loading?: boolean
+  stickyHeader?: boolean
   children: ReactNode
 }) {
   return <>
-    {breadcrumbs || toolbar ? <header className={styles.header}>
+    {breadcrumbs || toolbar ? <header className={stickyHeader ? `${styles.header} ${styles.courseBar}` : styles.header}>
       {breadcrumbs && <div className={styles.breadcrumbs}>{breadcrumbs}</div>}
       {toolbar && <div className={styles.toolbar}>{toolbar}</div>}
     </header>
@@ -101,15 +102,19 @@ export function WorkspacePage({ breadcrumbs, toolbar, loading, children }: {
   </>
 }
 
-export function BuilderToolbar({ status, onPublish, busy }: {
+export function BuilderToolbar({ status, onPublish, busy, invite }: {
   status: "draft" | "published" | null
   onPublish: () => void
   busy?: boolean
+  invite?: ReactNode
 }) {
   return <>
     {status && <Badge variant="outline" className={styles.publicationStatus} data-status={status}>
       <span aria-hidden="true" />{status === "draft" ? "Draft" : "Published"}
     </Badge>}
-    <Button onClick={onPublish} disabled={busy}><WorkspaceIcon name="publish" />Publish course</Button>
+    {invite}
+    <Button onClick={onPublish} disabled={busy} aria-label="Publish course">
+      <WorkspaceIcon name="publish" /><span>Publish<span className={styles.courseActionSuffix}> course</span></span>
+    </Button>
   </>
 }

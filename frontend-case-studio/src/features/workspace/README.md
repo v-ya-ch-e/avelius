@@ -10,4 +10,4 @@ CourseBuilder renders saved lessons, descriptions and steps. The lesson dialog e
 
 BuilderToolbar accepts the service-derived publication state and the page's publish action. View attempts opens evidence for the selected step and current publication. The evidence screen keeps the publication picker available when a step is absent from that version.
 
-In the two-column builder, the details panel stays near the top during page scrolling. Details taller than the viewport scroll within the panel.
+The builder header keeps course navigation, publication status and course actions visible during page scrolling. In the two-column layout, the details panel stays below the header and scrolls internally when it exceeds the available height.

@@ -17,7 +17,8 @@ export function StudioWorkspace({ location, toolbar, onAddCharacter, ...props }:
   const addAction = location === "characters" && onAddCharacter && (
     <Button variant="outline" onClick={onAddCharacter}><UserPlus aria-hidden="true" />Add character</Button>
   )
-  return <WorkspacePage {...props} toolbar={addAction ? <>{toolbar}{addAction}</> : toolbar} />
+  return <WorkspacePage {...props} stickyHeader={location === "builder"}
+    toolbar={addAction ? <>{toolbar}{addAction}</> : toolbar} />
 }
 
 export function CreateCourseAction({ firstCourse = false }: { firstCourse?: boolean }) {
