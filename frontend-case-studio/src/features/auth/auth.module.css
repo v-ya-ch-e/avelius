@@ -1,0 +1,85 @@
+.screen {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  min-height: 100dvh;
+}
+
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  padding: 1rem clamp(1rem, 4vw, 3rem);
+  gap: .625rem;
+  border-block-end: 1px solid var(--border);
+  background: var(--sidebar);
+}
+
+.main {
+  display: grid;
+  place-items: center;
+  padding: clamp(1.25rem, 6vh, 4rem) 1rem;
+}
+
+.card {
+  width: 100%;
+  max-width: 29rem;
+  display: grid;
+  gap: 1.5rem;
+  padding: clamp(1.125rem, 5vw, 2.25rem);
+}
+
+.title {
+  font-size: clamp(1.625rem, 4vw, 2.125rem);
+  line-height: 1.14;
+  letter-spacing: -.025em;
+  font-weight: 600;
+}
+
+.form, .fields {
+  display: grid;
+  min-width: 0;
+  gap: 1rem;
+}
+
+.field {
+  display: grid;
+  gap: .5rem;
+}
+
+.field input { min-height: 2.75rem; font-size: 1rem; background: var(--surface); }
+
+.password { position: relative; }
+.password input { padding-inline-end: 3rem; }
+.reveal {
+  position: absolute;
+  inset-block: .25rem;
+  inset-inline-end: .25rem;
+  width: 2.5rem;
+  height: auto;
+  color: var(--muted-foreground);
+}
+
+.hint, .error, .sessionError, .switchMode { font-size: .875rem; }
+.hint, .switchMode { color: var(--muted-foreground); }
+.error, .sessionError { color: var(--destructive); overflow-wrap: anywhere; }
+.sessionError {
+  display: grid;
+  justify-items: start;
+  gap: .625rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  padding: .75rem;
+}
+
+.submit { width: 100%; }
+.switchMode {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: .5rem;
+}
+.switchMode button { padding-inline: 0; }
+.legacy { border-block-start: 1px solid var(--border); }
+.legacy button { padding-inline: 0; color: var(--muted-foreground); }
