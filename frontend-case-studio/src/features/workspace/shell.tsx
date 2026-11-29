@@ -4,6 +4,7 @@ import type { ReactNode } from "react"
 import { ChevronUp, CircleUserRound, LogOut } from "lucide-react"
 import { DropdownMenu } from "radix-ui"
 import { Badge } from "@/components/ui/badge"
+import { StudioThemeToggle } from "@/components/studio-theme"
 import { Button } from "@/components/ui/button"
 import { SidebarNav } from "@/components/ui/sidebar"
 import { WorkspaceIcon, WorkspaceLink, type NavigationGuard } from "./shared"
@@ -37,6 +38,7 @@ export function WorkspaceShell({ location, displayName, toolbar, onSignOut, allo
             </Button>)}
         </SidebarNav>
         <div className={styles.account}>
+          <StudioThemeToggle className={styles.accountToggle} />
           <DropdownMenu.Root>
             <DropdownMenu.Trigger asChild>
               <Button type="button" variant="ghost" className={styles.accountToggle} aria-label={`Account for ${displayName}`}>
@@ -62,7 +64,7 @@ export function WorkspaceShell({ location, displayName, toolbar, onSignOut, allo
       </aside>
       <div className={styles.mainColumn}>
         {toolbar && <header className={styles.header}><div className={styles.toolbar}>{toolbar}</div></header>}
-        <main className={styles.content} id="studio-content" tabIndex={-1}>{children}</main>
+        <main className={styles.content} id="studio-content" tabIndex={-1} data-studio-enter>{children}</main>
       </div>
     </div>
   )

@@ -37,6 +37,7 @@ export function CourseBuilder({ saved, characters, selectedStepId, onSelect, onA
   const [moving, setMoving] = useState(false)
   const [failed, setFailed] = useState<{ stepId: string; revision: number; by: -1 | 1 } | null>(null)
   const [lessonEditor, setLessonEditor] = useState<{ id: string | null; title: string } | null>(null)
+  const [lessonOpen, setLessonOpen] = useState(false)
   const [lessonError, setLessonError] = useState("")
   const inFlight = useRef(false)
   const rowRefs = useRef(new Map<string, HTMLButtonElement>())
@@ -77,6 +78,7 @@ export function CourseBuilder({ saved, characters, selectedStepId, onSelect, onA
   function openLesson(lesson?: Lesson) {
     setLessonError("")
     setLessonEditor(lesson ?? { id: null, title: "" })
+    setLessonOpen(true)
   }
 
   async function submitLesson(event: FormEvent<HTMLFormElement>) {
@@ -98,7 +100,7 @@ export function CourseBuilder({ saved, characters, selectedStepId, onSelect, onA
     }
     try {
       await saveLessons(updated, lessonEditor.id ? "Lesson saved." : "Lesson added.")
-      setLessonEditor(null)
+      setLessonOpen(false)
     } catch (error) {
       setLessonError(error instanceof Error ? error.message : "Could not save the lesson.")
     }
@@ -183,7 +185,7 @@ export function CourseBuilder({ saved, characters, selectedStepId, onSelect, onA
         </CardHeader>
         <CardContent className={styles.inspector}>
           {selected && activeAssignment ? <>
-            <div className={styles.stepOverview}>
+            <div key={selected.id} className={styles.stepOverview} data-studio-enter>
               <h3>{selected.title}</h3>
               {activeLesson && <p className={styles.examNote}>{activeLesson.title}</p>}
               <div className={styles.metadata}>
@@ -193,7 +195,7 @@ export function CourseBuilder({ saved, characters, selectedStepId, onSelect, onA
                 {selected.topic.trim() && selected.topic.trim() !== selected.title.trim() && <Chip icon="topic">{selected.topic}</Chip>}
               </div>
             </div>
-            <div className={styles.objectives}>
+            <div key={`objectives-${selected.id}`} className={styles.objectives} data-studio-enter>
               <h4><WorkspaceIcon name="objectives" />{selected.mode === "practice" ? "Practice objectives" : "Exam grading criteria"}</h4>
               {selected.objectives.length ? <ul>{selected.objectives.map(objective =>
                 <li key={objective.id}>{selected.mode === "practice" ? objective.public_focus : objective.demonstrated}</li>)}</ul>
@@ -216,10 +218,12 @@ export function CourseBuilder({ saved, characters, selectedStepId, onSelect, onA
         </CardContent>
       </Card>
     </div>
-    {lessonEditor && <Dialog open onOpenChange={open => { if (!open && !busy) setLessonEditor(null) }}>
+    {lessonEditor && <Dialog open={lessonOpen} onOpenChange={open => { if (!busy) setLessonOpen(open) }}>
       <DialogContent showCloseButton={!busy} onCloseAutoFocus={event => {
         event.preventDefault()
-        document.getElementById(lessonEditor.id ? `manage-lesson-${lessonEditor.id}` : "add-lesson")?.focus()
+        const triggerId = lessonEditor.id ? `manage-lesson-${lessonEditor.id}` : "add-lesson"
+        setLessonEditor(null)
+        requestAnimationFrame(() => document.getElementById(triggerId)?.focus())
       }}>
         <DialogHeader>
           <DialogTitle>{lessonEditor.id ? "Edit lesson" : "Add lesson"}</DialogTitle>
@@ -233,7 +237,7 @@ export function CourseBuilder({ saved, characters, selectedStepId, onSelect, onA
           </div>
           {lessonError && <p role="alert" className="text-sm text-destructive">{lessonError}</p>}
           <DialogFooter>
-            <Button type="button" variant="outline" disabled={busy} onClick={() => setLessonEditor(null)}>Cancel</Button>
+            <Button type="button" variant="outline" disabled={busy} onClick={() => setLessonOpen(false)}>Cancel</Button>
             <Button type="submit" disabled={busy || !lessonEditor.title.trim()}>{busy ? "Saving…" : "Save lesson"}</Button>
           </DialogFooter>
         </form>

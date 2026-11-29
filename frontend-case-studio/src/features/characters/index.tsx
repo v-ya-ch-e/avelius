@@ -56,7 +56,8 @@ export function Portrait({
   )
 }
 function Glyph({ name, size = 18 }: { name: string; size?: number }) {
-  return <Image unoptimized alt="" width={size} height={size} src={`/design/${name}.svg`} />
+  const difficulty = ["introductory", "intermediate", "challenging"].includes(name)
+  return <Image unoptimized alt="" width={size} height={size} src={`/design/${name}.svg`} data-studio-wordmark={!difficulty || undefined} />
 }
 export function CharacterPicker({
   characters,
@@ -74,7 +75,7 @@ export function CharacterPicker({
         {characters.map((c) => (
           <label
             key={c.id}
-            className="relative flex w-[98px] cursor-pointer flex-col items-center gap-2 rounded-xl px-1 py-2 text-center text-sm has-checked:[&>img]:ring-2 has-checked:[&>img]:ring-mint has-checked:[&>img]:ring-offset-2 has-checked:[&>img]:ring-offset-card has-focus-visible:ring-2 has-focus-visible:ring-ring"
+            className="relative flex w-[98px] cursor-pointer flex-col items-center gap-2 rounded-xl px-1 py-2 text-center text-sm transition-colors hover:bg-accent/60 has-checked:bg-accent has-checked:[&>img]:ring-2 has-checked:[&>img]:ring-mint has-checked:[&>img]:ring-offset-2 has-checked:[&>img]:ring-offset-card has-focus-visible:ring-2 has-focus-visible:ring-ring"
           >
             <input
               type="radio"
@@ -117,7 +118,7 @@ export function DifficultyChoices({
         {options.map((d) => (
           <label
             key={d}
-            className="flex min-h-[72px] cursor-pointer items-center gap-3 rounded-[22px] border bg-secondary p-3 text-sm has-checked:bg-accent has-checked:border-ring has-focus-visible:ring-2 has-focus-visible:ring-ring"
+            className="flex min-h-[72px] cursor-pointer items-center gap-3 rounded-[22px] border bg-secondary p-3 text-sm transition-colors hover:bg-accent/60 has-checked:bg-accent has-checked:border-ring has-focus-visible:ring-2 has-focus-visible:ring-ring"
           >
             <input
               type="radio"
@@ -165,7 +166,7 @@ export function CharacterGrid({
         Characters
       </h1>
       {!characters.length && <p>No characters are assigned to this workspace.</p>}
-      <div className="grid max-w-[1080px] gap-x-3 gap-y-5 md:grid-cols-2 xl:grid-cols-3">
+      <div className="grid gap-x-3 gap-y-5 md:grid-cols-2 xl:grid-cols-3">
         {characters.map((c) => (
           <Card
             key={c.id}

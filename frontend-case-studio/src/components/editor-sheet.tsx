@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from "react"
 import { Button } from "@/components/ui/button"
+import { useModalDismiss } from "@/components/ui/dialog"
 import {
   Sheet,
   SheetBody,
@@ -43,6 +44,7 @@ export function EditorSheet({
   returnFocus,
 }: EditorProps) {
   const [discard, setDiscard] = useState(false)
+  const modal = useModalDismiss(onCancel, returnFocus)
   useEffect(() => {
     if (!dirty) return
     function guard(event: BeforeUnloadEvent) {
@@ -65,23 +67,18 @@ export function EditorSheet({
   function close() {
     if (busy) return
     if (dirty) setDiscard(true)
-    else onCancel()
+    else modal.dismiss()
   }
   return (
     <Sheet
-      open
+      open={modal.open}
       onOpenChange={(open) => {
         if (!open) close()
       }}
     >
       <SheetContent
         showCloseButton={false}
-        onCloseAutoFocus={(event) => {
-          if (returnFocus?.isConnected) {
-            event.preventDefault()
-            returnFocus.focus()
-          }
-        }}
+        onCloseAutoFocus={modal.onCloseAutoFocus}
       >
         <SheetHeader>
           <SheetTitle>{title}</SheetTitle>
@@ -112,7 +109,7 @@ export function EditorSheet({
             </AlertDialogHeader>
             <AlertDialogFooter>
               <AlertDialogCancel>Keep editing</AlertDialogCancel>
-              <AlertDialogAction onClick={onCancel}>Discard changes</AlertDialogAction>
+              <AlertDialogAction onClick={modal.dismiss}>Discard changes</AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>

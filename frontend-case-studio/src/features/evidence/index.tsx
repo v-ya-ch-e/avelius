@@ -22,7 +22,7 @@ function ReadFailure({error,retry}:{error:StudioError;retry:()=>void}) {
 }
 export function Evidence(props:EvidenceProps) {
   // Remount on a path or step transition so historic cursors and private rows are discarded.
-  return <div className="max-w-[78rem]">
+  return <div>
     <h1 className="mb-6 text-[2rem] font-medium leading-tight">Attempt evidence</h1>
     <History key={JSON.stringify([props.pathId,props.stepId])} {...props}/>
   </div>;
@@ -86,7 +86,7 @@ function Cohort({api,publication,stepId,attemptId,onSelect}:{
         {!page.data.items.length && <p>No recorded attempts for this step in this publication.</p>}
         <ul className="space-y-2">{page.data.items.map(a=><li key={a.id}>
           <button type="button" aria-label={"Open attempt "+a.id} aria-pressed={a.id===attemptId}
-            onClick={()=>onSelect(a.id)} className="flex w-full flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-lg border bg-card p-3 text-left hover:bg-accent aria-pressed:border-mint">
+            onClick={()=>onSelect(a.id)} className="flex w-full flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-lg border bg-card p-3 text-left transition-colors hover:bg-accent aria-pressed:border-mint">
             <span><span className="block font-medium">{a.patient_name}</span>
               <span className="text-sm text-muted-foreground">{new Date(a.created_at).toLocaleString()} · {a.mode}</span></span>
             <span className="text-sm">{words(a.outcome ?? a.phase)} · {words(a.review_status)}</span>

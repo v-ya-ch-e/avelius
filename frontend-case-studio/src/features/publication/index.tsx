@@ -3,7 +3,7 @@
 import Image from "next/image"
 import { useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, useModalDismiss } from "@/components/ui/dialog"
 import {
   AlertDialog,
   AlertDialogContent,
@@ -54,7 +54,7 @@ export function LearnerProjection({ projection, stepId }: { projection: PublicPa
         <div className={styles.phone}>
           <PhoneStatus />
           <div className={styles.phoneBrand}>
-            <Image src="/design/preview-wordmark.svg" alt="Avelios" width={96} height={27} />
+            <Image src="/design/preview-wordmark.svg" alt="Avelios" width={96} height={27} data-studio-wordmark />
             <small>Example progress</small>
           </div>
           <p className={styles.pathName}>{projection.title}</p>
@@ -102,33 +102,35 @@ export function LearnerProjection({ projection, stepId }: { projection: PublicPa
         <h3>Case brief</h3>
         <div className={styles.phone}>
           <PhoneStatus />
-          <div className={styles.brief} aria-live="polite">
-            <h4>{brief.mode === "exam" ? "Exam call" : "Before the call"}</h4>
-            <div className={styles.identity}>
-              <small>
-                {brief.mode === "exam" ? "Exam" : "Practice"} · {brief.estimated_minutes} min
-              </small>
-              <h5>{brief.title}</h5>
-              {brief.topic && brief.topic !== brief.title && <small>{brief.topic}</small>}
-              <div className={styles.patient}>
-                <Portrait name={brief.patient_name} portraitKey={brief.portrait_key} size={36} />
-                <div>
-                  {brief.patient_name}
-                  <small>Simulated patient</small>
+          <div aria-live="polite">
+            <div key={brief.step_id} className={styles.brief} data-studio-enter>
+              <h4>{brief.mode === "exam" ? "Exam call" : "Before the call"}</h4>
+              <div className={styles.identity}>
+                <small>
+                  {brief.mode === "exam" ? "Exam" : "Practice"} · {brief.estimated_minutes} min
+                </small>
+                <h5>{brief.title}</h5>
+                {brief.topic && brief.topic !== brief.title && <small>{brief.topic}</small>}
+                <div className={styles.patient}>
+                  <Portrait name={brief.patient_name} portraitKey={brief.portrait_key} size={36} />
+                  <div>
+                    {brief.patient_name}
+                    <small>Simulated patient</small>
+                  </div>
                 </div>
+                {brief.mode === "practice" && <p>{brief.situation}</p>}
               </div>
-              {brief.mode === "practice" && <p>{brief.situation}</p>}
-            </div>
-            <div className={styles.focus}>
-              <strong>{brief.mode === "practice" ? "Your objectives" : "Your task"}</strong>
-              <p>{brief.mode === "exam" ? "Introduce yourself and let the patient tell you what brought them here." : brief.task}</p>
-              {brief.mode === "practice" && (
-                <ul>
-                  {brief.objectives.map((o, i) => (
-                    <li key={i}>{o}</li>
-                  ))}
-                </ul>
-              )}
+              <div className={styles.focus}>
+                <strong>{brief.mode === "practice" ? "Your objectives" : "Your task"}</strong>
+                <p>{brief.mode === "exam" ? "Introduce yourself and let the patient tell you what brought them here." : brief.task}</p>
+                {brief.mode === "practice" && (
+                  <ul>
+                    {brief.objectives.map((o, i) => (
+                      <li key={i}>{o}</li>
+                    ))}
+                  </ul>
+                )}
+              </div>
             </div>
           </div>
           <Button disabled className={styles.start}>
@@ -149,6 +151,7 @@ export function LearnerPreview({
   onRepair,
   returnFocus,
 }: Actions & { stepId: string | null; onRepair: (issues: FieldIssue[]) => void }) {
+  const modal = useModalDismiss(onCancel, returnFocus)
   const read = useStudioRead(JSON.stringify([opened.path_id, opened.draft_revision]), (signal) =>
     api.preview(opened.path_id, opened.draft_revision, signal),
   )
@@ -157,24 +160,19 @@ export function LearnerPreview({
   const issues = error?.fields.length ? error.fields : opened.checks
   return (
     <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) onCancel()
+      open={modal.open}
+      onOpenChange={(next) => {
+        if (!next) modal.dismiss()
       }}
     >
       <DialogContent
         showCloseButton={false}
         className={styles.preview}
-        onCloseAutoFocus={(e) => {
-          if (returnFocus?.isConnected) {
-            e.preventDefault()
-            returnFocus.focus()
-          }
-        }}
+        onCloseAutoFocus={modal.onCloseAutoFocus}
       >
         <DialogHeader className={styles.previewHeader}>
           <DialogTitle>Learner preview</DialogTitle>
-          <Button variant="ghost" onClick={onCancel}>
+          <Button variant="ghost" onClick={modal.dismiss}>
             Done
           </Button>
         </DialogHeader>
@@ -195,7 +193,7 @@ export function LearnerPreview({
               )}
               {needsReview ? (
                 <Button variant="outline" onClick={() => onRepair(issues)}>
-                  {error.status === 409 ? "Review current draft" : "Review issues"}
+                  {error.status === 409 ? "Review current draft" : "Repair assignment"}
                 </Button>
               ) : (
                 <Button variant="outline" onClick={read.reload}>
@@ -221,6 +219,7 @@ export function PublishDialog({
   onPublished: (p: Publication) => void
   onRepair: (issues: FieldIssue[]) => void
 }) {
+  const modal = useModalDismiss(onCancel, returnFocus)
   const locked = useRef(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
@@ -253,19 +252,14 @@ export function PublishDialog({
   const blockers = issues.length ? issues : opened.checks
   return (
     <AlertDialog
-      open
-      onOpenChange={(open) => {
-        if (!open && !busy) onCancel()
+      open={modal.open}
+      onOpenChange={(next) => {
+        if (!next && !busy) modal.dismiss()
       }}
     >
       <AlertDialogContent
         className="max-w-[486px] bg-secondary"
-        onCloseAutoFocus={(e) => {
-          if (returnFocus?.isConnected) {
-            e.preventDefault()
-            returnFocus.focus()
-          }
-        }}
+        onCloseAutoFocus={modal.onCloseAutoFocus}
       >
         <AlertDialogHeader>
           <AlertDialogTitle className="text-2xl">Publish this course?</AlertDialogTitle>
@@ -287,7 +281,7 @@ export function PublishDialog({
           </ul>
         )}
         <AlertDialogFooter>
-          <Button variant="outline" disabled={busy} onClick={onCancel}>
+          <Button variant="outline" disabled={busy} onClick={modal.dismiss}>
             Cancel
           </Button>
           {stale || blockers.length ? (
