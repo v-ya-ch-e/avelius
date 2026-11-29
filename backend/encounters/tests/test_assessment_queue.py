@@ -218,6 +218,42 @@ def test_observation_cap_preserves_final(attempt, monkeypatch):
         assert session.get(PathAttempt, attempt).observation_calls == 0
 
 
+@pytest.mark.parametrize("limit, expected", [(16, False), (32, True)])
+def test_late_practice_action_uses_remaining_observation_budget(attempt, monkeypatch, limit, expected):
+    monkeypatch.setenv("AVELIUS_OBSERVATIONS_PER_CALL", str(limit))
+    clock = lambda: utcnow() + timedelta(seconds=5)
+    turns = []
+    for index in range(18):
+        text = "Walk me through a normal working week." if index == 17 else "I see."
+        turns.append({"id": str(uuid4()), "speaker": "student", "text": text,
+                      "delivery": "captured", "start_ms": index * 9000,
+                      "finality": "final", "verified_prefix_chars": len(text)})
+        change(attempt, turns=turns)
+        assert queue.run_once(clock, kind="observe")
+
+    with transaction() as session:
+        row = session.get(PathAttempt, attempt)
+        assert row.observation_calls == min(18, limit)
+        marked = queue.live_progress._marks(session, row)
+        objective_id = row.pin["assessment"]["objectives"][0]["id"]
+        assert (marked.get(objective_id, {}).get("status") == "demonstrated") is expected
+
+
+def test_transient_provider_error_retries_live_observation(attempt):
+    change(attempt)
+    now = utcnow() + queue.OBSERVATION_DELAY
+
+    def unavailable(_):
+        raise queue.AssessmentError("review_provider_unavailable")
+
+    assert queue.run_once(lambda: now, observer=unavailable, kind="observe")
+    assert queue.run_once(lambda: now + timedelta(seconds=2), kind="observe")
+    with transaction() as session:
+        row = session.get(PathAttempt, attempt)
+        assert row.observation_calls == 2
+        assert queue.live_progress._marks(session, row)
+
+
 def test_live_jobs_wait_for_provisional_changes_to_settle(attempt):
     def turn(text, start_ms, finality):
         return {"id": str(uuid4()), "speaker": "student", "text": text, "delivery": "captured",

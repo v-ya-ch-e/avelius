@@ -22,7 +22,7 @@ router = APIRouter()
 REVIEW_TRIES = 2
 REVIEW_RETRY_ERRORS = {"review_provider_unavailable", "review_rate_limit"}
 OBSERVATION_TRIES = 2
-OBSERVATION_RETRY_ERRORS = {"review_timeout", "review_rate_limit", "invalid_review", "analysis_failed"}
+OBSERVATION_RETRY_ERRORS = REVIEW_RETRY_ERRORS | {"review_timeout", "invalid_review", "analysis_failed"}
 OBSERVATION_DELAY = timedelta(seconds=1)
 MEDIA_SETTLE_GRACE = timedelta(seconds=16)
 
