@@ -1,6 +1,7 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {characters, completed, incomplete, newCharacter, preview, publication, saved, stale, workspace} from "../../../tests/fixtures/studio";
 import {openStudio, rebaseDraft} from ".";
+import {flattenCourseDraft} from "./legacy-courses";
 import type { StudioApi } from ".";
 import type { Character, DraftView } from "../contracts";
 
@@ -20,6 +21,19 @@ beforeEach(async () => {
   ({api}=await openStudio("short-lived-example"));
 });
 afterEach(() => {api.close(); vi.unstubAllGlobals()});
+
+it("round-trips a draft edit using the format returned by the serving backend", async () => {
+  const before = { ...saved, draft: flattenCourseDraft(saved.draft) };
+  send.mockResolvedValueOnce(ok(before));
+  const opened = await api.draft(saved.path_id);
+  const edit = { ...opened.draft, title: "Updated course" };
+  const after = { ...before, draft: flattenCourseDraft(edit), draft_revision: saved.draft_revision + 1 };
+  send.mockResolvedValueOnce(ok(after));
+  await expect(api.saveDraft(opened, edit)).resolves.toMatchObject({ draft: edit, legacyStructure: true });
+  expect(JSON.parse(String(send.mock.calls.at(-1)?.[1]?.body))).toEqual({
+    base_revision: saved.draft_revision, draft: after.draft,
+  });
+});
 
 describe("educator session", () => {
   it("makes an authenticated same-origin non-cacheable request before returning the workspace", () => {

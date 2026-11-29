@@ -140,7 +140,7 @@ export type Objective = z.infer<typeof objectiveSchema>;
 export type Step = z.infer<typeof stepSchema>;
 export type PathDraft = z.infer<typeof pathDraftSchema>;
 export type Lesson = z.infer<typeof lessonSchema>;
-export type DraftView = z.infer<typeof draftViewSchema>;
+export type DraftView = z.infer<typeof draftViewSchema> & { legacyStructure?: true };
 export type Publication = z.infer<typeof publicationSchema>;
 export type PublicPath = z.infer<typeof publicPathSchema>;
 
