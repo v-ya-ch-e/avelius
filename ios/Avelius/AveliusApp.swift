@@ -2,11 +2,17 @@ import SwiftUI
 
 @main struct AveliusApp: App {
   @StateObject private var session = Session()
+  @AppStorage("learnerAppearance") private var appearance = LearnerAppearance.dark
   var body: some Scene {
-    WindowGroup { Root().environmentObject(session).preferredColorScheme(.dark) }
+    WindowGroup {
+      Root(appearance: $appearance)
+        .environmentObject(session)
+        .preferredColorScheme(appearance.colorScheme)
+    }
   }
 }
 struct Root: View {
+  @Binding var appearance: LearnerAppearance
   @EnvironmentObject private var session: Session
   @Environment(\.scenePhase) private var phase
   private var call: Encounter? {
@@ -16,7 +22,7 @@ struct Root: View {
   var body: some View {
     ZStack {
       NavigationStack(path: Binding(get: { session.pages }, set: { session.pop(to: $0) })) {
-        LearnView()
+        LearnView(appearance: $appearance)
           .background(Theme.bg.ignoresSafeArea())
           .toolbar(.hidden, for: .navigationBar)
           .navigationDestination(for: LearnerPage.self) { page in
