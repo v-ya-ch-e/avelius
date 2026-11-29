@@ -5,6 +5,7 @@
 
 .card {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   padding: 12px;
   border: 1px solid var(--border);
@@ -15,12 +16,18 @@
 
 .card > ol { display: none; }
 
+.card h3, .row strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 @media (min-width: 70rem) and (min-height: 34rem) {
   .slot {
     position: absolute;
     inset-block-start: clamp(2rem, 15vh, 8.5rem);
     inset-inline-end: calc(100% + 1.5rem);
-    width: min(30rem, calc(100vw - 47rem));
+    width: min(40rem, calc(100vw - 47rem));
     margin: 0;
   }
 
