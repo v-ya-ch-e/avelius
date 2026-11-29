@@ -1,8 +1,8 @@
 "use client"
 
 import Image from "next/image"
-import { Check, Info } from "lucide-react"
-import { useEffect, useState } from "react"
+import { Check, Info, LoaderCircle, Play, Square } from "lucide-react"
+import { useEffect, useRef, useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
@@ -14,6 +14,7 @@ import { EditorSheet } from "@/components/editor-sheet"
 import { cn } from "@/lib/utils"
 import { characterSchema, type Assets, type Character, type Difficulty } from "@/lib/contracts"
 import styles from "@/components/ui/choice.module.css"
+import { playVoiceSample } from "./voice-samples"
 
 export const titleCase = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 const portraits = new Set(["daniel-v1", "leyla-v1", "mara-v1", "jonas-v1", "eva-v1"])
@@ -383,23 +384,8 @@ export function CharacterSettings({
             onChange={(e) => change("name", e.target.value)}
           />
         </div>
-        <fieldset id="character-voice">
-          <legend className="mb-2 font-medium">Voice</legend>
-          {!voiceAvailable && <p className="mb-2 text-sm text-muted-foreground">
-            {assets.voices.length ? "The selected voice is unavailable. Choose another voice." : "No voices are available."}
-          </p>}
-          <div className="flex flex-wrap gap-2">
-            {assets.voices.map((v) => (
-              <Choice
-                key={v.key}
-                name="voice"
-                label={v.label}
-                checked={value.voice_key === v.key}
-                onChange={() => change("voice_key", v.key)}
-              />
-            ))}
-          </div>
-        </fieldset>
+        <VoiceChoices voices={assets.voices} selected={value.voice_key} available={voiceAvailable}
+          onChange={(key) => change("voice_key", key)} />
         <fieldset id="character-attitude">
           <legend className="mb-2 font-medium">Attitude</legend>
           <div className="flex flex-wrap gap-2">
@@ -454,6 +440,71 @@ export function CharacterSettings({
         </details>
       </fieldset>
     </EditorSheet>
+  )
+}
+
+function VoiceChoices({ voices, selected, available, onChange }: {
+  voices: Assets["voices"]
+  selected: Character["voice_key"]
+  available: boolean
+  onChange: (voice: Character["voice_key"]) => void
+}) {
+  const stopSample = useRef<(() => void) | null>(null)
+  const [preview, setPreview] = useState<{ voice: Character["voice_key"]; loading: boolean } | null>(null)
+  const [message, setMessage] = useState("")
+
+  useEffect(() => () => {
+    stopSample.current?.()
+  }, [])
+
+  function togglePreview(voice: Assets["voices"][number]) {
+    stopSample.current?.()
+    stopSample.current = null
+    setMessage("")
+    if (preview?.voice === voice.key) {
+      setPreview(null)
+      return
+    }
+
+    setPreview({ voice: voice.key, loading: true })
+    stopSample.current = playVoiceSample(voice.key, (status) => {
+      if (status === "playing") {
+        setPreview({ voice: voice.key, loading: false })
+        return
+      }
+      stopSample.current = null
+      setPreview(null)
+      if (status === "error") setMessage(`Could not play the sample for ${voice.label}. Try again.`)
+    })
+  }
+
+  return (
+    <fieldset id="character-voice">
+      <legend className="mb-2 font-medium">Voice</legend>
+      {!available && <p className="mb-2 text-sm text-muted-foreground">
+        {voices.length ? "The selected voice is unavailable. Choose another voice." : "No voices are available."}
+      </p>}
+      <div className="flex flex-wrap gap-2">
+        {voices.map((voice) => {
+          const active = preview?.voice === voice.key
+          const label = `${active ? "Stop" : "Play"} voice sample for ${voice.label}`
+          const Icon = active ? (preview.loading ? LoaderCircle : Square) : Play
+          return (
+            <div key={voice.key} className="flex min-w-0 flex-[1_1_10rem] gap-1.5">
+              <Choice name="voice" label={voice.label} checked={selected === voice.key}
+                onChange={() => onChange(voice.key)} />
+              <Button type="button" variant="outline" size="icon" aria-label={label} title={label}
+                className={cn("size-[42px] rounded-lg border-(--control-border)", active && "border-ring bg-accent text-(--link)")}
+                onClick={() => togglePreview(voice)}>
+                <Icon aria-hidden="true" className={active && preview.loading ? "motion-safe:animate-spin" : undefined} />
+              </Button>
+            </div>
+          )
+        })}
+      </div>
+      {voices.length > 0 && <p className="mt-2 text-xs text-muted-foreground">AI-generated voice samples</p>}
+      <p role="status" className={cn("text-sm text-muted-foreground", message && "mt-1")}>{message}</p>
+    </fieldset>
   )
 }
 
