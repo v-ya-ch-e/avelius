@@ -16,11 +16,14 @@ struct CallInterruption {
   let canReconnect: Bool
 
   static let connectionLost = Self(message: "The call connection dropped.", canReconnect: true)
+  static let audioPaused = Self(message: "Audio is paused. Reconnect when you’re ready to continue.", canReconnect: true)
+  static let resumePending = Self(message: "The previous connection is closing. Try reconnecting again shortly.", canReconnect: true)
   static let callEnded = Self(message: "This call can’t be resumed. Finish to review what was saved.", canReconnect: false)
 
   static func from(_ error: Error) -> Self {
     if let issue = error as? ClientError {
       if ["call_ended", "resume_unavailable", "session_bound"].contains(issue.code) { return .callEnded }
+      if issue.code == "resume_pending" { return .resumePending }
       if (500..<600).contains(issue.status) {
         return Self(message: "The call service is temporarily unavailable.", canReconnect: true)
       }
@@ -498,6 +501,20 @@ struct API {
     }
     return d
   }()
+  func joinCall(_ attempt: String, liveProgress: Bool) async throws -> JoinCredential {
+    let query = liveProgress ? "?live_progress=true" : ""
+    let route = "attempts/" + attempt + "/join" + query
+    let retryUntil = ContinuousClock.now.advanced(by: .seconds(5))
+    while true {
+      try Task.checkCancellation()
+      do {
+        return try await fetch(route, JoinCredential.self, method: "POST", retryAfterRefresh: true)
+      } catch let issue as ClientError where issue.code == "resume_pending" && ContinuousClock.now < retryUntil {
+        try await Task.sleep(for: .milliseconds(400))
+      }
+    }
+  }
+
   func liveProgress(for attempt: String) async throws -> PracticeProgress {
     try await fetch("attempts/" + attempt + "/live-progress", PracticeProgress.self)
   }

@@ -19,6 +19,8 @@ private enum Fixture {
 }
 
 private final class CourseProtocol: URLProtocol {
+  private static let joinLock = NSLock()
+  private static var joinRequests = 0
   override class func canInit(with request: URLRequest) -> Bool { true }
   override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
   override func stopLoading() {}
@@ -51,6 +53,20 @@ private final class CourseProtocol: URLProtocol {
           """)
       case "/v2/paths/" + Fixture.unpublished:
         (status, body) = (404, "{}")
+      case "/v2/attempts/" + Fixture.step + "/join":
+        precondition(request.httpMethod == "POST" && url.query == "live_progress=true")
+        let attempt = Self.joinLock.withLock {
+          Self.joinRequests += 1
+          return Self.joinRequests
+        }
+        (status, body) = attempt == 1
+          ? (409, #"{"error":{"code":"resume_pending","message":"Try again shortly."}}"#)
+          : (200, """
+            {"transport":"avelius.media.v2","ticket":"fictional-ticket","media_path":"/v2/attempts/\(Fixture.step)/media"}
+            """)
+      case "/v2/attempts/" + Fixture.ungranted + "/join":
+        precondition(request.httpMethod == "POST" && url.query == nil)
+        (status, body) = (409, #"{"error":{"code":"resume_unavailable","message":"Call ended."}}"#)
       case "/v2/attempts/" + Fixture.step + "/live-progress":
         precondition(request.httpMethod == "GET" && url.query == nil)
         (status, body) = (200, """
@@ -196,6 +212,7 @@ private final class AccountProtocol: URLProtocol {
     try verifyPortraitAssets()
     verifyCallInterruption()
     try await verifyLegacyAccess()
+    try await verifyReconnect()
     try await verifyAccountAccess()
     print("Learner course access, session recovery and practice progress checks passed.")
   }
@@ -208,6 +225,21 @@ private final class AccountProtocol: URLProtocol {
     precondition(!RegistrationPasswordRequirements("e\u{0301}clair7").meetsMinimum)
     precondition(RegistrationPasswordRequirements("e\u{0301}clairs٧").isValid)
     precondition(RegistrationPasswordRequirements("a7" + String(repeating: "🐈", count: 257)).isValid)
+  }
+
+  private static func verifyReconnect() async throws {
+    let config = URLSessionConfiguration.ephemeral
+    config.protocolClasses = [CourseProtocol.self]
+    let api = API(session: URLSession(configuration: config), access: try LearnerAccess(token: Fixture.token))
+    let join = try await api.joinCall(Fixture.step, liveProgress: true)
+    precondition(join.mediaPath == "/v2/attempts/" + Fixture.step + "/media")
+    precondition(CallInterruption.audioPaused.canReconnect && CallInterruption.resumePending.canReconnect)
+    do {
+      _ = try await api.joinCall(Fixture.ungranted, liveProgress: false)
+      preconditionFailure("The server no longer owns the call.")
+    } catch let error as ClientError {
+      precondition(error.code == "resume_unavailable" && !CallInterruption.from(error).canReconnect)
+    }
   }
 
   private static func verifyPortraitAssets() throws {

@@ -14,6 +14,8 @@ import Foundation
   private var capture: Task<Void, Never>?
   private var heartbeat: Task<Void, Never>?
   private var outgoing: AsyncStream<String>.Continuation?
+  private var pongsPending = 0
+  private var receiptBarrier: AsyncStream<Void>.Continuation?
   private var inputTap = false
   private var outputTap = false
   private var ownsAudioSession = false
@@ -47,7 +49,6 @@ import Foundation
   private let origin: URL
   private var routeObserver: NSObjectProtocol?
   private var configurationObserver: NSObjectProtocol?
-  private var interruptionObserver: NSObjectProtocol?
 
   init(output: PatientOutput, origin: URL = API.mediaOrigin) {
     self.origin = origin
@@ -74,7 +75,7 @@ import Foundation
     socket = ws
     ws.resume()
     let admissionTimeout = Task {
-      do { try await Task.sleep(for: .seconds(10)) } catch { return }
+      do { try await Task.sleep(for: .seconds(30)) } catch { return }
       ws.cancel(with: .goingAway, reason: nil)
     }
     defer { admissionTimeout.cancel() }
@@ -101,13 +102,6 @@ import Foundation
           do { try self.restoreIdleEngine() } catch { self.lost() }
         }
       }
-      interruptionObserver = NotificationCenter.default.addObserver(
-        forName: AVAudioSession.interruptionNotification, object: nil, queue: .main
-      ) { [weak self] note in
-        guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
-          AVAudioSession.InterruptionType(rawValue: raw) == .began else { return }
-        Task { @MainActor in self?.lost() }
-      }
       try startAudio()
       routeObserver = NotificationCenter.default.addObserver(forName: AVAudioSession.routeChangeNotification,
         object: nil, queue: .main) { [weak self] note in
@@ -127,7 +121,8 @@ import Foundation
       heartbeat = Task { [weak self] in
         while !Task.isCancelled {
           do { try await Task.sleep(for: .seconds(10)) } catch { return }
-          self?.send(["type": "ping"])
+          guard let self, self.active else { return }
+          if !self.enqueuePing() { self.lost() }
         }
       }
     } catch {
@@ -156,7 +151,14 @@ import Foundation
     guard active, let text = try? Self.json(value) else { return }
     if case .dropped = outgoing?.yield(text) { lost() }
   }
+  private func enqueuePing() -> Bool {
+    guard case .enqueued = outgoing?.yield(#"{"type":"ping"}"#) else { return false }
+    pongsPending += 1
+    return true
+  }
+
   private func lost(_ interruption: CallInterruption = .connectionLost) {
+    receiptBarrier?.finish()
     guard active else { return }
     close()
     disconnected(interruption)
@@ -249,9 +251,16 @@ import Foundation
   }
 
   private func receive(_ message: [String: Any]) throws {
+    let type = message["type"] as? String
+    if type == "pong" {
+      guard pongsPending > 0 else { return }
+      pongsPending -= 1
+      if pongsPending == 0 { receiptBarrier?.finish() }
+      return
+    }
     guard active else { return }
     let id = message["turn_id"] as? String ?? ""
-    switch message["type"] as? String {
+    switch type {
     case "caption":
       if let speaker = message["speaker"] as? String, let text = message["text"] as? String,
         !id.isEmpty
@@ -317,7 +326,6 @@ import Foundation
         return
       }
       lost(state == "interrupted" || state == "ended" ? .callEnded : .connectionLost)
-    case "pong": break
     default: throw ClientError(message: "Unsupported voice message.")
     }
   }
@@ -363,7 +371,6 @@ import Foundation
     heartbeat?.cancel()
     if let routeObserver { NotificationCenter.default.removeObserver(routeObserver); self.routeObserver = nil }
     if let configurationObserver { NotificationCenter.default.removeObserver(configurationObserver); self.configurationObserver = nil }
-    if let interruptionObserver { NotificationCenter.default.removeObserver(interruptionObserver); self.interruptionObserver = nil }
     if ownsAudioSession {
       ownsAudioSession = false
       let engine = engine, player = player, inputInstalled = inputTap, outputInstalled = outputTap
@@ -385,22 +392,32 @@ import Foundation
       }
     }
     output.reset()
-    outgoing?.finish()
   }
   func stop() async {
     silence()
-    let ws = socket
-    let timeout = Task {
-      do { try await Task.sleep(for: .milliseconds(600)) } catch { return }
-      ws?.cancel(with: .goingAway, reason: nil)
+    if enqueuePing() {
+      // The relay replies only after processing the earlier playout and cutoff frames.
+      let barrier = AsyncStream<Void>.makeStream()
+      receiptBarrier = barrier.continuation
+      outgoing?.finish()
+      let timeout = Task {
+        do { try await Task.sleep(for: .seconds(2)) } catch { return }
+        barrier.continuation.finish()
+      }
+      for await _ in barrier.stream {}
+      timeout.cancel()
     }
-    await writer?.value
-    timeout.cancel()
     close()
+  }
+  func waitForAudioTeardown() async {
     await audioTeardown?.value
   }
   func close() {
     silence()
+    receiptBarrier?.finish()
+    receiptBarrier = nil
+    outgoing?.finish()
+    outgoing = nil
     reader?.cancel()
     writer?.cancel()
     socket?.cancel(with: .goingAway, reason: nil)

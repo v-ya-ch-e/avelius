@@ -1,6 +1,7 @@
 import AVFoundation
 import Combine
 import Foundation
+import UIKit
 
 private final class LineNoise {
   private let engine = AVAudioEngine()
@@ -46,6 +47,8 @@ struct Caption: Identifiable {
 
 @MainActor final class Voice: ObservableObject {
   private var relay: LiveMedia?
+  private var stopJob: Task<Void, Never>?
+  private var backgroundTask = UIBackgroundTaskIdentifier.invalid
   private let noise = LineNoise()
   private var attempt = ""
   private var accepting = false
@@ -67,10 +70,8 @@ struct Caption: Identifiable {
     noiseEnabled = previous?.noiseEnabled ?? noiseEnabled
     started = previous?.started
     let start = started ?? Date()
-    let progressQuery = encounter.supportsLiveProgress ? "?live_progress=true" : ""
     do {
-      let credential = try await api.fetch(
-        "attempts/" + attempt + "/join" + progressQuery, JoinCredential.self, method: "POST")
+      let credential = try await api.joinCall(attempt, liveProgress: encounter.supportsLiveProgress)
       try Task.checkCancellation()
       let media = LiveMedia(output: output)
       relay = media
@@ -127,6 +128,29 @@ struct Caption: Identifiable {
     relay?.muted = muted
   }
 
+  func pause(inBackground: Bool) {
+    if accepting {
+      _ = stopTransport()
+      interruption = .audioPaused
+    }
+    guard inBackground, let stopJob, backgroundTask == .invalid else { return }
+    // Keep the socket teardown alive briefly when iOS suspends the app.
+    backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "Pause patient call") { [weak self] in
+      self?.relay?.close()
+      self?.endBackgroundTask()
+    }
+    Task {
+      await stopJob.value
+      endBackgroundTask()
+    }
+  }
+
+  private func endBackgroundTask() {
+    guard backgroundTask != .invalid else { return }
+    UIApplication.shared.endBackgroundTask(backgroundTask)
+    backgroundTask = .invalid
+  }
+
   // Silence locally before any remote End or finalization work.
   func silence() {
     accepting = false
@@ -137,7 +161,19 @@ struct Caption: Identifiable {
   }
 
   func stop() async {
+    await stopTransport().value
+  }
+
+  func waitForAudioTeardown() async {
+    await relay?.waitForAudioTeardown()
+  }
+
+  private func stopTransport() -> Task<Void, Never> {
+    if let stopJob { return stopJob }
     silence()
-    await relay?.stop()
+    let media = relay
+    let job = Task<Void, Never> { await media?.stop() }
+    stopJob = job
+    return job
   }
 }

@@ -1,4 +1,5 @@
 import time
+from threading import Event
 from uuid import UUID, uuid4, uuid5
 
 import pytest
@@ -30,6 +31,7 @@ def call(monkeypatch):
     for router in [attempts_v2.router, media.router, stream_evidence.router]:
         app.include_router(router)
     app.state.can_resume = media.can_resume
+    app.state.resume_pending = media.resume_pending
     owner = f"media-{uuid4()}"
     headers = path_token(owner, paths=[pin.path_id]) | {"Idempotency-Key": str(uuid4())}
     with TestClient(app) as client:
@@ -108,9 +110,19 @@ def test_websocket_one_ticket_safe_playout_cutoff_and_late_correction(call):
     assert client.get(url + "/transcript", headers=path_token("another", paths=[pin.path_id])).status_code == 404
 
 
-def test_resume_only_original_peer_with_new_epoch(call):
+def test_resume_only_original_peer_with_new_epoch(call, monkeypatch):
     client, headers, aid, _ = call
     url = f"/v2/attempts/{aid}"
+    detaching = Event()
+    allow_detach = Event()
+    mark_detached = attempts_v2.mark_detached
+
+    def delay_detach(attempt_id, epoch):
+        detaching.set()
+        assert allow_detach.wait(5)
+        return mark_detached(attempt_id, epoch)
+
+    monkeypatch.setattr(attempts_v2, "mark_detached", delay_detach)
     join = client.post(url + "/join", headers=headers).json()
     with client.websocket_connect(join["media_path"], subprotocols=[PROTOCOL]) as ws:
         ws.send_json({"type": "admit", "ticket": join["ticket"]})
@@ -122,6 +134,12 @@ def test_resume_only_original_peer_with_new_epoch(call):
         with transaction() as session:
             original = session.get(PathAttempt, aid).provider_id
         ws.close()
+        try:
+            assert detaching.wait(3)
+            early = client.post(url + "/join", headers=headers)
+            assert early.status_code == 409 and early.json()["error"]["code"] == "resume_pending"
+        finally:
+            allow_detach.set()
         deadline = time.monotonic() + 3
         while not media.can_resume(aid) and time.monotonic() < deadline:
             time.sleep(0.02)

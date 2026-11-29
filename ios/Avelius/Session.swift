@@ -29,8 +29,10 @@ enum LearnerAccountState: Equatable {
   private var startJob: Task<Void, Never>?
   private var dismissedStart = false
   private var closing = false
+  private var drainingEnd: String?
   private var sendingEnds = false
-  private var restoring = false
+  private var restoreJob: Task<Void, Never>?
+  private var restoring: Bool { restoreJob != nil }
   private var restoringCredentials: LearnerCredentials?
   private var changingAccount = false
   private var identityGeneration = UUID()
@@ -262,13 +264,27 @@ enum LearnerAccountState: Equatable {
     loaded = true
   }
   func restoreLearner() async {
-    guard !restoring, !changingAccount, accountState != .expired else { return }
-    restoring = true
-    defer { restoring = false }
+    if let restoreJob {
+      await restoreJob.value
+      return
+    }
+    guard !Task.isCancelled, !changingAccount, accountState != .expired else { return }
+    // Foreground views can cancel their wait without cancelling the account restore.
+    let job = Task {
+      defer { restoreJob = nil }
+      await performLearnerRestore()
+    }
+    restoreJob = job
+    await job.value
+  }
+
+  private func performLearnerRestore() async {
+    let generation = identityGeneration
     do {
       if let credentials = api.credentials {
         let learner = try await credentials.authorizedSession()
-        if !Task.isCancelled { accountState = .signedIn(learner.account) }
+        guard identityGeneration == generation, accountState != .expired else { return }
+        accountState = .signedIn(learner.account)
       } else {
         guard accountState != .legacy else { return }
         guard let stored = try refreshStore.load() else {
@@ -280,19 +296,18 @@ enum LearnerAccountState: Equatable {
           ?? LearnerCredentials(api: api.withAccess(nil), store: refreshStore, credential: stored)
         restoringCredentials = credentials
         let learner = try await credentials.authorizedSession()
-        try Task.checkCancellation()
+        guard identityGeneration == generation, accountState != .expired else { return }
         restoringCredentials = nil
         activateLearner(learner.account, credentials: credentials)
       }
     } catch {
-      if !Task.isCancelled {
-        if (error as? ClientError)?.code == ClientError.expiredSession.code {
-          expireAccount()
-        } else if api.credentials == nil {
-          accountState = .restoreFailed(error.localizedDescription)
-        } else {
-          courseError = error.localizedDescription
-        }
+      guard identityGeneration == generation, accountState != .expired else { return }
+      if (error as? ClientError)?.code == ClientError.expiredSession.code {
+        expireAccount()
+      } else if api.credentials == nil {
+        accountState = .restoreFailed(error.localizedDescription)
+      } else {
+        courseError = error.localizedDescription
       }
       return
     }
@@ -768,8 +783,15 @@ enum LearnerAccountState: Equatable {
       }
     }
   }
+  func pauseCall(_ encounter: Encounter, inBackground: Bool = false) {
+    guard !encounter.isPreview, case .call(let current) = destination, current.id == encounter.id else { return }
+    startJob?.cancel()
+    voice.pause(inBackground: inBackground)
+  }
+
   func retryConnection(_ encounter: Encounter) {
-    guard !encounter.isPreview, !busy, !closing, accountState != .expired else { return }
+    guard !encounter.isPreview, !busy, !closing, accountState != .expired,
+      case .call(let current) = destination, current.id == encounter.id else { return }
     busy = true
     startJob = Task {
       defer {
@@ -778,6 +800,7 @@ enum LearnerAccountState: Equatable {
       }
       let previous = voice
       await previous.stop()
+      await previous.waitForAudioTeardown()
       guard !Task.isCancelled else { return }
       voice = Voice()
       await voice.connect(api: api, encounter: encounter, continuing: previous)
@@ -811,6 +834,7 @@ enum LearnerAccountState: Equatable {
       return
     }
     closing = true
+    drainingEnd = encounter.id
     startJob?.cancel()
     let active = voice
     active.silence()
@@ -818,13 +842,10 @@ enum LearnerAccountState: Equatable {
     if accountState == .expired { preserveReview(encounter) }
     destination = .review(encounter)
     Task {
-      async let shutdown: Void = active.stop()
-      if !completedByServer {
-        // Allow the connected receipt to reach the server before a very short call ends.
-        try? await Task.sleep(for: .milliseconds(250))
-        await flushEnds()
-      }
-      await shutdown
+      await active.stop()
+      drainingEnd = nil
+      if !completedByServer { await flushEnds() }
+      await active.waitForAudioTeardown()
       closing = false
     }
   }
@@ -867,6 +888,7 @@ enum LearnerAccountState: Equatable {
     let commands = defaults.dictionary(forKey: key) as? [String: String] ?? [:]
     for id in commands.keys {
       guard isCurrent(client, generation: generation, compareCourse: false) else { return }
+      if drainingEnd == id { continue }
       if case .call(let active) = destination, active.id == id { continue }
       guard let reason = (defaults.dictionary(forKey: key) as? [String: String])?[id] else { continue }
       do {

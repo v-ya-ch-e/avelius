@@ -11,6 +11,7 @@ from . import archive, assessment_jobs, attempts_v2, live_progress, media, path_
 async def lifespan(app):
     check_database()
     app.state.can_resume = media.can_resume
+    app.state.resume_pending = media.resume_pending
     try:
         yield
     finally:

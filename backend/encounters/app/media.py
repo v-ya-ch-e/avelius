@@ -28,6 +28,11 @@ def can_resume(attempt_id):
     return bool(call and call.detached_until and call.detached_until > time.monotonic() and not call.closed)
 
 
+def resume_pending(attempt_id):
+    call = _calls.get(attempt_id)
+    return bool(call and not call.closed and call.detached_until is None and call.deadline > time.monotonic())
+
+
 async def receive(socket, deadline, *, admitting=False):
     async with asyncio.timeout(deadline):
         message = await socket.receive()

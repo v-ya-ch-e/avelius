@@ -10,6 +10,8 @@ A contiguous PCM block has an Avelius turn ID. A gap, silence between deliveries
 
 Join issues a one-use ticket. Connect to the returned relative media path on the API origin with the `avelius.media.v2` subprotocol and an empty query string. Send `{"type":"admit","ticket":"<one-use ticket>"}` within five seconds. Wait for `{"type":"ready","epoch":1}` before sending audio. The HTTP bearer and provider credentials stay off the socket URL. An invalid, spent or expired admission closes the socket. Invalid frames close the socket with code 1008. A new epoch resets microphone sequencing.
 
+iOS allows up to 30 seconds for socket setup and `ready` so the relay has time to open and configure the private provider. The relay's five-second limit for receiving `admit` still applies once the WebSocket is established.
+
 | Direction | Message | Meaning |
 |---|---|---|
 | Client | `{"type":"audio","seq":0,"pcm":"AAA="}` | Contiguous zero-based frames of base64 PCM16 little-endian mono at 24,000 Hz. At most 2,400 samples per frame. |
@@ -32,6 +34,10 @@ The in-process media tests use fictional data and verify the relay contract. Ver
 ## Reconnection and transcript reads
 
 A lost device socket has a ten-second reconnect window while the API process retains the same live upstream. Join again to obtain a new one-use admission. The new socket receives the next epoch and microphone sequence starts from zero. A lost upstream, expired window or restarted relay settles as interrupted. Use End to finish with the available evidence. A fixture call can confirm disposal of the synthetic peer. A live socket close without independent remote confirmation leaves remote closure unconfirmed.
+
+An early Join can return `409 resume_pending` while the previous socket is still attached or the relay is processing its final events. iOS retries briefly and keeps Reconnect available if the relay is still waiting. `409 resume_unavailable` and `409 call_ended` end recovery for this attempt. Backgrounding iOS or a system audio interruption silences the device and detaches the socket so the learner can reconnect to the same attempt while the window remains open.
+
+On confirmed End, iOS silences audio and queues remaining playback receipts before its final application `ping`. The relay processes socket messages in order. The matching `pong` confirms receipt processing before iOS posts HTTP End. If the socket fails or the bounded wait expires, iOS still posts End and retains the command for retry. The final transcript can incorporate receipts persisted after the HTTP response.
 
 `GET /v2/attempts/{id}/transcript?revision=3` returns the attempt UUID, selected revision and ordered turns. Omit the revision to select the current snapshot. Revision zero has an empty turn list. Inaccessible attempts return 404, and an unavailable revision returns 409 with the current revision. Learners can read their own attempts. Scoped educators can inspect the same snapshot. The transcript contains only assessable words. An example interrupted turn follows.
 

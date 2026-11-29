@@ -225,7 +225,7 @@ def _ticket(attempt, live_progress=False):
     return hmac.new(secret.encode(), message, hashlib.sha256).hexdigest()
 
 
-def _issue(attempt_id, access, can_resume, live_progress):
+def _issue(attempt_id, access, can_resume, resume_pending, live_progress):
     with transaction() as session:
         attempt, _ = get_attempt(session, attempt_id, access, owner_only=True, lock=True)
         require_admissions(attempt.pin["provider_config_version"])
@@ -234,6 +234,8 @@ def _issue(attempt_id, access, can_resume, live_progress):
             _finish(session, attempt, "interrupted", now)
         else:
             if attempt.binding_intent_at and not (attempt.detached and can_resume(attempt.id)):
+                if resume_pending(attempt.id):
+                    raise SafeError(409, "resume_pending", "The call is still reconnecting. Try again shortly.")
                 raise SafeError(409, "resume_unavailable", "Finish this attempt to review the call.")
             if attempt.ticket_nonce is None or attempt.ticket_expires_at <= now:
                 if attempt.binding_intent_at is None:
@@ -249,7 +251,8 @@ def _issue(attempt_id, access, can_resume, live_progress):
 @router.post("/v2/attempts/{attempt_id}/join")
 def join(attempt_id: UUID, request: Request, access: ProductAccess = Depends(user_auth),
          live_progress: bool = False) -> v2.Join:
-    return _issue(attempt_id, access, getattr(request.app.state, "can_resume", lambda _: False), live_progress)
+    return _issue(attempt_id, access, getattr(request.app.state, "can_resume", lambda _: False),
+                  getattr(request.app.state, "resume_pending", lambda _: False), live_progress)
 
 
 def _check_capacity(session, owner, now, *, consume):

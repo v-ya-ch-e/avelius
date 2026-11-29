@@ -233,17 +233,14 @@ struct CallView: View {
       .onChange(of: phase) { _, state in
         if state != .active && encounter.isPreview { sampleSpeech.stop() }
         if state == .background && !encounter.isPreview {
-          session.finish(encounter, interrupted: true)
+          session.pauseCall(encounter, inBackground: true)
         }
       }
-      .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification))
-    { note in
-      if !encounter.isPreview, let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
-        raw == AVAudioSession.InterruptionType.began.rawValue
-      {
-        session.finish(encounter, interrupted: true)
+      .onReceive(NotificationCenter.default.publisher(for: audioDeactivationNotification).receive(on: RunLoop.main)) { note in
+        if !encounter.isPreview && isSystemAudioDeactivation(note) {
+          session.pauseCall(encounter)
+        }
       }
-    }
       .contentShape(Rectangle())
       .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
       .simultaneousGesture(
@@ -310,6 +307,24 @@ struct CallView: View {
           EmptyView()
         }
       }
+  }
+
+  private var audioDeactivationNotification: Notification.Name {
+#if compiler(>=6.4)
+    if #available(iOS 27, *) { return AVAudioSession.didBecomeInactiveNotification }
+#endif
+    return AVAudioSession.interruptionNotification
+  }
+
+  private func isSystemAudioDeactivation(_ notification: Notification) -> Bool {
+#if compiler(>=6.4)
+    if #available(iOS 27, *) {
+      let context = notification.userInfo?[AVAudioSession.deactivationContextKey] as? AVAudioSession.DeactivationContext
+      return context?.source == .system
+    }
+#endif
+    return notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+      == AVAudioSession.InterruptionType.began.rawValue
   }
 
   private func refreshLiveProgress() async throws {
