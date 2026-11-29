@@ -136,7 +136,7 @@
   }
   .brand { grid-area: brand; min-height: 40px; margin: 0; padding: 0; }
   .brand > * { max-width: 100%; }
-  .sidebar nav { grid-area: nav; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
+  .sidebar nav { grid-area: nav; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; }
   .navItem { min-height: 44px; justify-content: center; padding-inline: .375rem; overflow-wrap: anywhere; }
   .account { grid-area: account; display: flex; align-items: center; padding: 0; margin: 0; }
   .themeToggle { margin: 0; }
@@ -171,9 +171,13 @@
   .desktopInspector { display: none; }
 }
 @media (max-width: 420px) {
+  .navItem { column-gap: .25rem; }
   .stepPatient { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px; width: 100%; text-align: start; }
   .stepPatient > span:last-child { justify-self: start; }
   .toolbar:has(.publicationStatus) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .toolbar:has(.publicationStatus) > button { min-width: 0; }
   .toolbar .publicationStatus { grid-column: 1 / -1; justify-self: start; }
+}
+@media (max-width: 360px) {
+  .navItem > :is(svg, .icon) { display: none; }
 }

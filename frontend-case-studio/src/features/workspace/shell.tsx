@@ -1,7 +1,7 @@
 "use client"
 
 import { ViewTransition, type ReactNode } from "react"
-import { ChevronUp, CircleUserRound, LogOut } from "lucide-react"
+import { ChartNoAxesColumnIncreasing, ChevronUp, CircleUserRound, LogOut } from "lucide-react"
 import { DropdownMenu } from "radix-ui"
 import { Badge } from "@/components/ui/badge"
 import { StudioThemeToggle } from "@/components/studio-theme"
@@ -22,8 +22,13 @@ type Props = {
 }
 
 export function WorkspaceShell({ pathname, resumeCourseHref, account, onSignOut, allowNavigation, children }: Props) {
-  const primary = pathname?.replace(/\/$/, "") === "/characters" ? "Characters" : "Courses"
-  const coursesHref = primary === "Characters" ? resumeCourseHref : "/paths/"
+  const route = pathname?.replace(/\/$/, "")
+  const primary = route === "/characters" ? "Characters" : route === "/results" ? "Student results" : "Courses"
+  const destinations = [
+    { name: "Courses", href: primary === "Courses" ? "/paths/" : resumeCourseHref, icon: <WorkspaceIcon name="nav-path" /> },
+    { name: "Characters", href: "/characters/", icon: <WorkspaceIcon name="nav-person" /> },
+    { name: "Student results", href: "/results/", icon: <ChartNoAxesColumnIncreasing className="size-5" aria-hidden="true" /> },
+  ]
   const accountName = account.email ? account.display_name : undefined
 
   return (
@@ -32,11 +37,11 @@ export function WorkspaceShell({ pathname, resumeCourseHref, account, onSignOut,
       <aside className={styles.sidebar} aria-label="Case Studio sidebar">
         <div className={styles.brand}><StudioWordmark /></div>
         <SidebarNav>
-          {(["Courses", "Characters"] as const).map((name, index) =>
+          {destinations.map(({ name, href, icon }) =>
             <Button key={name} asChild variant="ghost" className={styles.navItem}>
-              <WorkspaceLink href={index ? "/characters/" : coursesHref} allowNavigation={allowNavigation}
+              <WorkspaceLink href={href} allowNavigation={allowNavigation}
                 aria-current={primary === name ? "location" : undefined}>
-                <WorkspaceIcon name={index ? "nav-person" : "nav-path"} /><span>{name}</span>
+                {icon}<span>{name}</span>
               </WorkspaceLink>
             </Button>)}
         </SidebarNav>

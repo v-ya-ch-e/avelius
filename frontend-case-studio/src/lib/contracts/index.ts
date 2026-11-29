@@ -113,6 +113,37 @@ export const statsSchema = z.object({
     cannot_assess: count, awaiting_or_failed_review: count})),
 });
 
+const resultStepSchema = z.object({step_id: id, title: label, mode: stepSchema.shape.mode});
+const resultAttemptSchema = attemptSchema.pick({
+  id: true, step_id: true, phase: true, outcome: true, review_status: true, created_at: true,
+}).extend({
+  score_percent: reviewSchema.shape.score_percent,
+  assessable_count: count.nullable(),
+  objective_count: count.nullable(),
+  passed: z.boolean().nullable(),
+});
+export const studentResultsSchema = z.object({
+  path_id: id,
+  publication_id: id,
+  step_id: id.nullable(),
+  steps: z.array(resultStepSchema).max(32),
+  summary: z.object({
+    student_count: count,
+    active_student_count: count,
+    scored_attempt_count: count,
+    average_score_percent: reviewSchema.shape.score_percent,
+  }),
+  items: z.array(z.object({
+    student_id: z.string().regex(/^[a-f0-9]{64}$/),
+    display_name: label.nullable(),
+    attempt_count: count,
+    passed_step_count: count,
+    latest_attempt: resultAttemptSchema.nullable(),
+  })),
+  next_cursor: z.string().nullable(),
+});
+export type StudentResultsPage = z.infer<typeof studentResultsSchema>;
+
 // Studio view contracts. The handoff records which transports implement these views.
 export const pathSummarySchema = z.object({
   path_id: id, title: label, description: z.string(), practice_count: count, exam_count: count,

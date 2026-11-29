@@ -1,3 +1,4 @@
+import os
 from base64 import b64encode
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
@@ -9,6 +10,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 
 from avelius_contracts import v2
+from avelius_contracts.access import STUDIO_COOKIE
 from avelius_contracts.examples import example_v2
 from app.db import transaction
 from app.legacy_mapping import Manifest, run_import
@@ -47,6 +49,35 @@ def live_accounts(monkeypatch):
 
 def operation():
     return {"Idempotency-Key": str(uuid4())}
+
+
+def test_private_results_roster_is_owner_scoped(live_accounts):
+    owner, outsider = live_accounts("studio"), live_accounts("studio")
+    student = live_accounts("learner", {"display_name": "Fictional Student", "email": f"{uuid4()}@avelius.example"})
+    peer = live_accounts("learner")
+    path_id = owner.post("/v2/studio/paths", json={"title": "Results class"}, headers=operation()).raise_for_status().json()["path_id"]
+    invite = owner.post(f"/v2/studio/paths/{path_id}/invite", json={"action": "create"}, headers=operation()).raise_for_status().json()
+    student.post("/v2/enrollment/enroll", json={"code": invite["code"]}).raise_for_status()
+    account = student.get("/v2/auth/learner/session").raise_for_status().json()["account"]
+
+    resolver = "/internal/v2/auth/resolve"
+    service = {"Authorization": f"Bearer {os.environ['SERVICE_TOKEN']}"}
+    body = {"credential": owner.cookies[STUDIO_COOKIE], "kind": "studio", "path_id": path_id}
+    transport = live_accounts()
+    assert transport.post(resolver, json=body).status_code == 401
+    ordinary = transport.post(resolver, headers=service, json=body).raise_for_status().json()
+    assert "course_roster" not in ordinary
+    scoped = body | {"include_course_roster": True, "role": "educator"}
+    enrolled = transport.post(resolver, headers=service, json=scoped).raise_for_status().json()["course_roster"]
+    assert enrolled == [{"subject": account["subject"], "display_name": "Fictional Student"}]
+    assert transport.post(resolver, headers=service,
+                          json=scoped | {"credential": outsider.cookies[STUDIO_COOKIE]}).status_code == 404
+    assert transport.post(resolver, headers=service, json=scoped | {"path_id": None}).status_code == 403
+    assert transport.post(resolver, headers=service,
+                          json=scoped | {"kind": "learner", "credential": peer.headers["Authorization"].split()[1]}).status_code == 403
+    with transaction() as session:
+        session.execute(text("UPDATE course_enrollments SET active = false WHERE path_id = :path"), {"path": path_id})
+    assert "course_roster" not in transport.post(resolver, headers=service, json=scoped).raise_for_status().json()
 
 
 def test_first_course_invite_rotation_enrollment_and_publication(live_accounts, monkeypatch):

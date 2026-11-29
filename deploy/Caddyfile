@@ -25,7 +25,7 @@ www.{$PUBLIC_HOST} {
 
 		@archive path_regexp ^/v1/attempts/[^/]+(/transcript)?$
 		reverse_proxy @archive encounters:8000
-		@encountersV2 path_regexp encounters ^/v2/(attempts(/[^/]+(/(join|end|media|transcript|review/retry|replays|live-progress))?)?|paths/[^/]+/progress|studio/paths/[^/]+/steps/[^/]+/(attempts(/[^/]+)?|stats))$
+		@encountersV2 path_regexp encounters ^/v2/(attempts(/[^/]+(/(join|end|media|transcript|review/retry|replays|live-progress))?)?|paths/[^/]+/progress|studio/paths/[^/]+/(results|steps/[^/]+/(attempts(/[^/]+)?|stats)))$
 		reverse_proxy @encountersV2 encounters:8000
 		@accountInput {
 			method POST
@@ -69,12 +69,12 @@ www.{$PUBLIC_HOST} {
 			respond `<!doctype html><html lang="en"><title>doubleU</title><script>history.replaceState(null,"","/");location.reload()</script><a href="/">Open Case Studio</a></html>` 200
 		}
 
-		@pages path / /paths /paths/ /builder /builder/ /characters /characters/ /attempts /attempts/
+		@pages path / /paths /paths/ /builder /builder/ /characters /characters/ /attempts /attempts/ /results /results/
 		handle @pages {
 			header Cache-Control "no-cache"
 			file_server
 		}
-		@navigation path_regexp navigation ^/(paths/|builder/|characters/|attempts/)?(index|__next\.[^/]+)\.txt$
+		@navigation path_regexp navigation ^/(paths/|builder/|characters/|attempts/|results/)?(index|__next\.[^/]+)\.txt$
 		handle @navigation {
 			header Cache-Control "no-cache"
 			file_server

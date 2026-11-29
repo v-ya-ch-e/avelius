@@ -10,6 +10,9 @@ RUNTIME = Path(__file__).resolve().parents[1] / "deploy" / "release-runtime.sh"
 PROBE_ID = "00000000-0000-0000-0000-000000000001"
 PROGRESS = f"/v2/paths/{PROBE_ID}/progress?publication_id={PROBE_ID}"
 LIVE_PROGRESS = f"/v2/attempts/{PROBE_ID}/live-progress"
+RESULTS = f"/v2/studio/paths/{PROBE_ID}/results?publication_id={PROBE_ID}"
+RESULTS_PAGE = "/results/"
+RESULTS_NAVIGATION = "/results/__next._tree.txt"
 VERIFY = """
 source "$1"
 curl() {
@@ -22,7 +25,7 @@ curl() {
     "$MISSING"|/internal/*) printf 404 ;;
     /builder/) printf '<script src="/_next/static/example.js"></script>' ;;
     /_next/static/example.js) ;;
-    /join|/join.js) printf 200 ;;
+    /join|/join.js|/results/|/results/__next._tree.txt) printf 200 ;;
     /.well-known/apple-app-site-association) printf '%s' "$IOS_ASSOCIATION" ;;
     /v1/*|/v2/*) printf 401 ;;
     *) return 1 ;;
@@ -42,16 +45,17 @@ verify_serving
 
 
 class ReleaseRoutes(unittest.TestCase):
-    def run_probe(self, manifest, missing="", accounts=False, live_progress=False, ios_app="",
+    def run_probe(self, manifest, missing="", accounts=False, live_progress=False, results=False, ios_app="",
                   association='{"applinks":{"details":[]},"webcredentials":{"apps":[]}}'):
         with tempfile.TemporaryDirectory() as work:
             root = Path(work)
             (root / "runtime.env").write_text(f"PUBLIC_HOST=example.invalid\nAVELIUS_ACCOUNTS_ENABLED={int(accounts)}\n"
                                               f"AVELIUS_IOS_APP_ID={ios_app}\n")
             (root / manifest).touch()
-            if accounts or live_progress:
+            if accounts or live_progress or results:
                 (root / "Caddyfile").write_text(("/join-config.json\n" if accounts else "") +
-                                                ("live-progress\n" if live_progress else ""))
+                                                ("live-progress\n" if live_progress else "") +
+                                                ("/results/\n" if results else ""))
             result = subprocess.run(
                 ["bash", "-c", VERIFY, "verify", str(RUNTIME)], cwd=work,
                 env=dict(os.environ, MISSING=missing, IOS_ASSOCIATION=association), check=False, timeout=5)
@@ -74,6 +78,17 @@ class ReleaseRoutes(unittest.TestCase):
         status, routes = self.run_probe("compose.yaml", missing=LIVE_PROGRESS, live_progress=True)
         self.assertNotEqual(status, 0)
         self.assertEqual(routes[-1], LIVE_PROGRESS)
+
+    def test_student_results_checks_page_navigation_and_authentication(self):
+        status, routes = self.run_probe("compose.yaml", results=True)
+        self.assertEqual(status, 0)
+        self.assertEqual(routes[2:4], [RESULTS_PAGE, RESULTS_NAVIGATION])
+        self.assertIn(RESULTS, routes)
+        for route in (RESULTS_PAGE, RESULTS_NAVIGATION, RESULTS):
+            with self.subTest(route=route):
+                status, routes = self.run_probe("compose.yaml", missing=route, results=True)
+                self.assertNotEqual(status, 0)
+                self.assertEqual(routes[-1], route)
 
     def test_api_only_predecessor_uses_its_release_routes(self):
         status, routes = self.run_probe("api.compose.yaml")

@@ -365,3 +365,50 @@ class StudioDetail(Detail):
 class AttemptPage(Wire):
     items: list[Attempt]
     next_cursor: str | None
+
+
+class ResultsStep(Wire):
+    step_id: UUID
+    title: Label
+    mode: Literal["practice", "exam"]
+
+
+ScorePercent = Annotated[int, Field(ge=0, le=100, strict=True)]
+
+
+class StudentAttemptResult(Wire):
+    id: UUID
+    step_id: UUID
+    phase: Literal["joining", "active", "ended"]
+    outcome: Literal["ended_by_student", "objectives_completed", "interrupted", "failed_to_start"] | None
+    review_status: Literal["not_started", "preparing", "available", "failed", "unavailable"]
+    created_at: datetime
+    score_percent: ScorePercent | None
+    assessable_count: Offset | None
+    objective_count: Offset | None
+    passed: bool | None
+
+
+class StudentResult(Wire):
+    student_id: Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{64}$")]
+    display_name: Label | None
+    attempt_count: Offset
+    passed_step_count: Offset
+    latest_attempt: StudentAttemptResult | None
+
+
+class ResultsSummary(Wire):
+    student_count: Offset
+    active_student_count: Offset
+    scored_attempt_count: Offset
+    average_score_percent: ScorePercent | None
+
+
+class StudentResults(Wire):
+    path_id: UUID
+    publication_id: UUID
+    step_id: UUID | None
+    steps: list[ResultsStep]
+    summary: ResultsSummary
+    items: list[StudentResult]
+    next_cursor: str | None

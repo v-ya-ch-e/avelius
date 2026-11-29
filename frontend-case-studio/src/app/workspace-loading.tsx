@@ -4,7 +4,8 @@ import workspace from "@/features/workspace/workspace.module.css"
 import { cn } from "@/lib/utils"
 import styles from "./workspace-loading.module.css"
 
-type Layout = "list" | "cards" | "builder" | "evidence"
+type ToolbarLayout = "list" | "cards" | "builder"
+type Layout = ToolbarLayout | "evidence" | "results"
 type Props = { message: string; layout?: Layout; showHeading?: boolean }
 
 export function StudioStartup({ active }: { active: boolean }) {
@@ -98,7 +99,24 @@ function EvidencePanels() {
   </div>
 }
 
-const layouts = { list: CourseRows, cards: CharacterCards, builder: BuilderPanels, evidence: EvidencePanels }
+function ResultsPanels() {
+  return <div className="grid gap-4">
+    <div className="grid gap-3 sm:grid-cols-3">
+      {[0, 1, 2].map(item => <Block key={item} className="h-10 w-full rounded-md" />)}
+    </div>
+    <div className="grid gap-3 sm:grid-cols-3">
+      {[0, 1, 2].map(item => <div key={item} className={styles.panel}>
+        <Block className="h-4 w-28 max-w-full" /><Block className="h-7 w-16" />
+      </div>)}
+    </div>
+    <div className={styles.panel}>
+      <Block className="h-4 w-36" />
+      {[0, 1, 2].map(item => <Block key={item} className="h-12 w-full rounded-lg" />)}
+    </div>
+  </div>
+}
+
+const layouts = { list: CourseRows, cards: CharacterCards, builder: BuilderPanels, evidence: EvidencePanels, results: ResultsPanels }
 
 export function WorkspaceLoading({ message, layout = "list", showHeading = true }: Props) {
   const Content = layouts[layout]
@@ -111,7 +129,7 @@ export function WorkspaceLoading({ message, layout = "list", showHeading = true 
   </div>
 }
 
-export function WorkspaceLoadingToolbar({ layout }: { layout: Exclude<Layout, "evidence"> }) {
+export function WorkspaceLoadingToolbar({ layout }: { layout: ToolbarLayout }) {
   return <div className={`${styles.skeleton} flex items-center gap-2`} aria-hidden="true">
     {layout === "builder" && <Block className="h-[42px] w-20 rounded-md" />}
     <Block className={`${layout === "list" ? "w-32" : "w-36"} h-[42px] rounded-md`} />
@@ -119,7 +137,7 @@ export function WorkspaceLoadingToolbar({ layout }: { layout: Exclude<Layout, "e
 }
 
 export function WorkspaceLoadingPage({ layout = "list", ...props }: Props) {
-  return <WorkspacePage loading toolbar={layout !== "evidence" ? <WorkspaceLoadingToolbar layout={layout} /> : undefined}>
+  return <WorkspacePage loading toolbar={layout === "evidence" || layout === "results" ? undefined : <WorkspaceLoadingToolbar layout={layout} />}>
     <WorkspaceLoading {...props} layout={layout} />
   </WorkspacePage>
 }

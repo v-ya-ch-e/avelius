@@ -2,6 +2,7 @@
 from sqlalchemy import select, text
 
 from avelius_contracts.access import SafeError, require_case, require_path
+from avelius_contracts.accounts import CourseMember
 
 from .models import PathHead
 
@@ -82,3 +83,18 @@ def enrolled_paths(session, account_id):
     enrolled = text("SELECT path_id FROM course_enrollments WHERE account_id = :account AND active")
     return session.scalars(select(PathHead).where(PathHead.id.in_(enrolled.columns(PathHead.id)))
                            .order_by(PathHead.id), {"account": account_id})
+
+
+def course_roster(session, claims, path_id):
+    if claims.role != "educator" or path_id is None:
+        raise SafeError(403, "forbidden", "Course owner access is required.")
+    if claims.account_id is None:
+        return []
+    return [CourseMember(subject=row.subject, display_name=row.display_name) for row in session.execute(text("""
+        SELECT a.subject, a.display_name FROM course_enrollments e
+        JOIN accounts a ON a.id = e.account_id AND a.role = 'learner'
+        JOIN course_owners o ON o.path_id = e.path_id AND o.account_id = :owner
+        WHERE e.path_id = :path AND e.active AND NOT EXISTS (
+            SELECT 1 FROM legacy_account_mappings m WHERE m.account_id = e.account_id AND m.cutover_at IS NULL
+        )
+    """), {"owner": claims.account_id, "path": path_id})]

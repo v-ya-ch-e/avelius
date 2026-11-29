@@ -36,10 +36,14 @@ export function AttemptEvidence({api, scope, attemptId, publicationNumber, onCha
   const [retrying, setRetrying] = useState(false);
   const [retryError, setRetryError] = useState<StudioError|null>(null);
   const retryController = useRef<AbortController|null>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
   const known = useRef<{detail:Detail;transcript?:Transcript}|null>(null);
   const notifyChange = useEffectEvent(onChange);
   const {pathId,stepId,publicationId} = scope;
   useEffect(() => () => retryController.current?.abort(), []);
+  useEffect(() => {
+    if (window.location.hash === "#attempt-heading") heading.current?.focus();
+  }, []);
   useEffect(() => {
     const controller = new AbortController();
     let timer:ReturnType<typeof setTimeout>;
@@ -144,7 +148,7 @@ export function AttemptEvidence({api, scope, attemptId, publicationNumber, onCha
   }
   return <section aria-labelledby="attempt-heading" className="mt-6 space-y-5 rounded-xl border bg-secondary p-3 min-[711px]:p-5 max-[711px]:wrap-anywhere">
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <h2 className="text-xl font-medium" id="attempt-heading">Attempt details</h2>
+      <h2 ref={heading} tabIndex={-1} className="text-xl font-medium" id="attempt-heading">Attempt details</h2>
       <Button type="button" variant="outline" onClick={refresh}>Refresh evidence</Button>
     </div>
     {error && <p role="alert">{error.message}</p>}

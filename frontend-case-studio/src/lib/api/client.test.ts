@@ -57,6 +57,25 @@ it("reads automatically completed practice attempts and accepts older activity r
   await expect(api.stats(scope)).resolves.toMatchObject({ objectives_completed: 0, ended_by_student: 1 });
 });
 
+it("scopes student results to the selected publication, assignment and cursor", async () => {
+  const { path_id, step_id } = completed.attempt;
+  const publication_id = publication.publication_id;
+  const scope = { pathId: path_id, publicationId: publication_id, stepId: step_id };
+  const page = { path_id, publication_id, step_id,
+    steps: [{ step_id, title: "Clarify the routine", mode: "practice" }],
+    summary: { student_count: 1, active_student_count: 0, scored_attempt_count: 0, average_score_percent: null },
+    items: [{ student_id: "a".repeat(64), display_name: "Fictional Learner", attempt_count: 0,
+      passed_step_count: 0, latest_attempt: null }],
+    next_cursor: null,
+  };
+  send.mockResolvedValueOnce(ok(page)).mockResolvedValueOnce(ok({ ...page, step_id: null }));
+  await expect(api.studentResults(scope, "test-cursor")).resolves.toEqual(page);
+  expect(send.mock.calls.at(-1)?.[0]).toBe(
+    `/v2/studio/paths/${path_id}/results?publication_id=${publication_id}&step_id=${step_id}&cursor=test-cursor`,
+  );
+  await expect(api.studentResults(scope)).rejects.toMatchObject({status:502, code:"response_mismatch"});
+});
+
 describe("educator session", () => {
   it("makes an authenticated same-origin non-cacheable request before returning the workspace", () => {
     expect(send.mock.calls[0][0]).toBe("/v2/studio/paths");

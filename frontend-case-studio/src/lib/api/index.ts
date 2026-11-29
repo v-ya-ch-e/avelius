@@ -1,7 +1,7 @@
 import { z } from "zod";
 import {
   assetsSchema, assignmentSchema, attemptDetailSchema, attemptPageSchema, characterSchema, detailSchema, draftViewSchema,
-  pathDraftSchema, publicationSchema, statsSchema, transcriptSchema, workspaceSchema,
+  pathDraftSchema, publicationSchema, statsSchema, studentResultsSchema, transcriptSchema, workspaceSchema,
   type Character, type DraftView, type PathDraft, type Publication, type Workspace,
 } from "../contracts";
 import { decode, positive, requireMatch, resourceId, StudioError, StudioTransport, type AccessLost } from "./http";
@@ -15,13 +15,14 @@ export { useStudioRead } from "./use-studio-read";
 
 export interface StudioObject {kind:"path"|"character";id:string}
 type ObjectLost = (object: StudioObject)=>void;
-export interface EvidenceScope { pathId: string; stepId: string; publicationId: string }
+export interface ResultsScope { pathId: string; publicationId: string; stepId: string | null }
+export interface EvidenceScope extends ResultsScope { stepId: string }
 const charactersUrl = "/v2/studio/characters";
 const pathUrl = (id: string) => "/v2/studio/paths/" + resourceId(id);
 const characterUrl = (id: string) => charactersUrl + "/" + resourceId(id);
 const stepUrl = (s: EvidenceScope) => pathUrl(s.pathId) + "/steps/" + resourceId(s.stepId);
-const cohort = (s: EvidenceScope) => new URLSearchParams({publication_id: resourceId(s.publicationId)});
-const inScope = (a: {path_id:string;step_id:string;publication_id:string|null}, s: EvidenceScope) =>
+const cohort = (s: ResultsScope) => new URLSearchParams({publication_id: resourceId(s.publicationId)});
+const inScope = (a: {path_id:string;step_id:string|null;publication_id:string|null}, s: ResultsScope) =>
   a.path_id === s.pathId && a.step_id === s.stepId && a.publication_id === s.publicationId;
 const unique = (ids: string[]) => new Set(ids).size === ids.length;
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -333,6 +334,20 @@ class EducatorClient {
     const url=stepUrl(scope) + "/stats?" + cohort(scope);
     const value = await this.scoped(scope.pathId,()=>this.transport.json(url,statsSchema,signal));
     requireMatch(inScope(value, scope));
+    return value;
+  }
+  async studentResults(scope: ResultsScope, cursor: string | null = null, signal?: AbortSignal) {
+    const query = cohort(scope);
+    if (scope.stepId !== null) query.set("step_id", resourceId(scope.stepId));
+    if (cursor !== null) query.set("cursor", cursor);
+    const url = pathUrl(scope.pathId) + "/results?" + query;
+    const value = await this.scoped(scope.pathId, () => this.transport.json(url, studentResultsSchema, signal));
+    const stepIds = value.steps.map(step => step.step_id);
+    requireMatch(inScope(value, scope) &&
+      unique(stepIds) && unique(value.items.map(student => student.student_id)) &&
+      (scope.stepId === null || stepIds.includes(scope.stepId)) &&
+      value.items.every(({latest_attempt: attempt}) => !attempt ||
+        (stepIds.includes(attempt.step_id) && (scope.stepId === null || attempt.step_id === scope.stepId))));
     return value;
   }
   async attempts(scope: EvidenceScope, cursor: string | null = null, signal?: AbortSignal) {

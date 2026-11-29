@@ -1,0 +1,296 @@
+.page {
+  display: grid;
+  gap: 1.25rem;
+  min-width: 0;
+}
+
+.heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .875rem 1.5rem;
+}
+
+.heading h1 {
+  font-size: clamp(1.65rem, 2.2vw, 1.94rem);
+  font-weight: 500;
+  line-height: 1.25;
+}
+
+.heading p, .panelHeading p {
+  margin-top: .375rem;
+  color: var(--muted-foreground);
+  font-size: .875rem;
+}
+
+.filters, .metrics, .loadingMetrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: .875rem;
+}
+
+.filters {
+  padding: .875rem 1rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+}
+
+.filters > div {
+  display: grid;
+  gap: .375rem;
+  min-width: 0;
+}
+
+.filters label {
+  color: var(--muted-foreground);
+  font-size: .8125rem;
+  font-weight: 500;
+}
+
+.filters button {
+  min-height: 2.625rem;
+}
+
+.metric, .panel {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  background: var(--surface);
+}
+
+.metric {
+  display: grid;
+  align-content: start;
+  gap: .375rem;
+  padding: clamp(.875rem, 1.5vw, 1.25rem);
+}
+
+.metric dt {
+  display: flex;
+  align-items: center;
+  gap: .625rem;
+  font-size: .875rem;
+  font-weight: 500;
+}
+
+.metric dt svg, .messageIcon {
+  flex: none;
+  width: 2rem;
+  height: 2rem;
+  padding: .4375rem;
+  border-radius: var(--radius-md);
+  background: var(--accent);
+  color: var(--link);
+}
+
+.metric[data-highlight] dt svg {
+  background: var(--mint-surface);
+  color: var(--mint);
+}
+
+.metric dd:first-of-type {
+  margin-top: .25rem;
+  font-size: clamp(1.75rem, 3.1vw, 2.375rem);
+  line-height: 1.12;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.metric dd:last-child {
+  color: var(--muted-foreground);
+  font-size: .8125rem;
+}
+
+.panel {
+  min-width: 0;
+  padding: clamp(.75rem, 1.5vw, 1.25rem);
+}
+
+.panelHeading { padding: .125rem 0 .875rem; }
+
+.panelHeading h2 {
+  font-size: 1.25rem;
+  font-weight: 500;
+}
+
+.status {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 99px;
+  padding: .25rem .625rem;
+  background: var(--accent);
+  color: var(--muted-foreground);
+  font-size: .75rem;
+  font-weight: 500;
+}
+
+.status[data-passed=true] {
+  background: var(--mint-surface);
+  color: var(--mint);
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: .875rem;
+  text-align: start;
+}
+
+.table th, .table td {
+  padding: .875rem .625rem;
+  text-align: start;
+  vertical-align: middle;
+  overflow-wrap: anywhere;
+}
+
+.table thead th {
+  padding-block: .625rem;
+  color: var(--muted-foreground);
+  font-size: .8125rem;
+  font-weight: 500;
+  vertical-align: bottom;
+}
+
+.table tbody tr {
+  border-block-start: 1px solid var(--border);
+}
+
+.student { width: 22%; }
+.progress { width: 16%; }
+.attempts { width: 9%; font-variant-numeric: tabular-nums; }
+.latest { width: 24%; }
+.score { width: 23%; }
+.action { width: 1%; }
+
+.identity {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  font-weight: 500;
+}
+
+.avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--link);
+  font-size: .75rem;
+}
+
+.avatar svg, .messageIcon svg { width: 1rem; height: 1rem; }
+.table strong { font-weight: 500; }
+.muted, .secondary { color: var(--muted-foreground); }
+.secondary { display: block; margin-top: .2rem; font-size: .75rem; }
+
+.progressValue {
+  display: grid;
+  gap: .375rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.progressValue progress {
+  width: 100%;
+  max-width: 6rem;
+  height: .25rem;
+  border: 0;
+  border-radius: 99px;
+  appearance: none;
+  overflow: hidden;
+  background: var(--accent);
+  color: var(--mint);
+}
+
+.progressValue progress::-webkit-progress-bar { background: var(--accent); }
+.progressValue progress::-webkit-progress-value { background: var(--mint); }
+.progressValue progress::-moz-progress-bar { background: var(--mint); }
+
+.scoreLine {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .375rem .5rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.fieldLabel, .actionText { display: none; }
+
+.pagination, .messageActions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .625rem;
+}
+
+.pagination {
+  justify-content: flex-end;
+  color: var(--muted-foreground);
+  font-size: .875rem;
+}
+
+.page button[aria-disabled=true] { opacity: .55; cursor: default; }
+
+.message {
+  display: grid;
+  justify-items: start;
+  align-content: start;
+  gap: .75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  padding: clamp(1rem, 2.4vw, 2rem);
+}
+
+.messageIcon { display: grid; place-items: center; }
+.message h3 { font-size: 1rem; font-weight: 500; }
+.message p, .loading { color: var(--muted-foreground); font-size: .875rem; }
+.message p { margin-top: .25rem; }
+.loading { display: grid; gap: .875rem; }
+.loadingMetrics i, .loadingTable { border-radius: var(--radius-xl); background: var(--surface); }
+.loadingMetrics i { min-height: 7.5rem; }
+.loadingTable { min-height: 15rem; }
+
+@media (max-width: 900px) {
+  .table, .table tbody { display: block; }
+  .table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: .75rem;
+    padding: .875rem .25rem;
+  }
+
+  .table th, .table td { padding: 0; width: auto; }
+  .table .student, .table .action { grid-column: 1 / -1; }
+  .table .action:empty { display: none; }
+  .table .attemptLink { width: auto; min-height: 2.75rem; padding-inline: .75rem; }
+  .actionText { display: inline; }
+  .fieldLabel {
+    display: block;
+    margin-bottom: .25rem;
+    color: var(--muted-foreground);
+    font-size: .75rem;
+  }
+}
+
+@media (max-width: 540px) {
+  .filters { grid-template-columns: 1fr; }
+  .metrics, .loadingMetrics { grid-template-columns: 1fr; gap: .5rem; }
+  .metric { grid-template-columns: minmax(0, 1fr) auto; gap: .25rem .75rem; }
+  .metric dd:first-of-type { grid-column: 2; grid-row: 1 / span 2; align-self: center; margin: 0; }
+  .metric dd:last-child { grid-column: 1; }
+  .loadingMetrics i { min-height: 4.5rem; }
+}

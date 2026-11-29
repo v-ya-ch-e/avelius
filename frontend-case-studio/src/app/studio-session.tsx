@@ -62,7 +62,7 @@ export function useStudio() {
 }
 export function StudioSession({ children }: { children: ReactNode }) {
   const pathname = usePathname()
-  if (pathname && !["/", "/paths", "/builder", "/characters", "/attempts"].includes(pathname.replace(/\/$/, "") || "/")) {
+  if (pathname && !["/", "/paths", "/builder", "/characters", "/attempts", "/results"].includes(pathname.replace(/\/$/, "") || "/")) {
     return children
   }
   return <StudioWorkspaceSession pathname={pathname}>{children}</StudioWorkspaceSession>

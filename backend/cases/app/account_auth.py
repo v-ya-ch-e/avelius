@@ -535,7 +535,7 @@ def resolver_service_auth(credentials: HTTPAuthorizationCredentials | None = Dep
 
 @router.post("/internal/v2/auth/resolve", dependencies=[Depends(resolver_service_auth)])
 def resolve_auth(request: Request, response: Response, payload: AuthorizationRequest) -> AuthorizationResult:
-    from .course_access import archive_case_ids, check_access
+    from .course_access import archive_case_ids, check_access, course_roster
 
     if payload.kind == "studio":
         if payload.write:
@@ -550,7 +550,9 @@ def resolve_auth(request: Request, response: Response, payload: AuthorizationReq
         check_access(session, claims, path_id=payload.path_id, case_id=payload.case_id,
                      allow_pending_end=payload.allow_pending_end)
         return AuthorizationResult(subject=claims.sub, role=claims.role, account_id=claims.account_id,
-                                   case_ids=archive_case_ids(session, claims) if payload.include_archive else ())
+                                   case_ids=archive_case_ids(session, claims) if payload.include_archive else (),
+                                   course_roster=course_roster(session, claims, payload.path_id)
+                                   if payload.include_course_roster else [])
 
 
 router.include_router(studio)

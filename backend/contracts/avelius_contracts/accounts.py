@@ -3,7 +3,7 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import StringConstraints
+from pydantic import Field, StringConstraints
 
 from .models import Wire
 from .v2 import Label
@@ -90,6 +90,12 @@ class AuthorizationRequest(Wire):
     allow_pending_end: bool = False
     write: bool = False
     include_archive: bool = False
+    include_course_roster: bool = Field(default=False, exclude_if=lambda include: not include)
+
+
+class CourseMember(Wire):
+    subject: str
+    display_name: Label
 
 
 class AuthorizationResult(Wire):
@@ -97,3 +103,4 @@ class AuthorizationResult(Wire):
     role: Role
     account_id: UUID | None = None
     case_ids: tuple[UUID, ...] = ()
+    course_roster: list[CourseMember] = Field(default_factory=list, exclude_if=lambda roster: not roster)

@@ -49,7 +49,9 @@ def resolve_authorization(body: AuthorizationRequest, headers):
         if ((body.role is not None and result.role != body.role)
                 or (body.kind == "legacy") != (result.account_id is None)
                 or (body.kind == "studio" and result.role != "educator")
-                or (body.kind == "learner" and result.role != "learner")):
+                or (body.kind == "learner" and result.role != "learner")
+                or (result.course_roster and (not body.include_course_roster or body.path_id is None
+                                               or result.role != "educator" or result.account_id is None))):
             raise ValueError("Invalid authorization result")
         return result, res.headers.get("Set-Cookie")
     except (httpx.HTTPError, ValidationError, ValueError, AttributeError, OSError):

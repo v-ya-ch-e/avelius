@@ -11,7 +11,7 @@ import { StudioError, type CreateCourse } from "@/lib/api"
 import { useStudio } from "./studio-session"
 
 export function StudioWorkspace({ location, toolbar, onAddCharacter, ...props }: ComponentProps<typeof WorkspacePage> & {
-  location: "paths" | "builder" | "characters" | "attempts"
+  location: "paths" | "builder" | "characters" | "attempts" | "results"
   onAddCharacter?: () => void
 }) {
   const addAction = location === "characters" && onAddCharacter && (

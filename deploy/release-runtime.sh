@@ -79,6 +79,11 @@ verify_serving() {
     chunk=$(echo "$body" | sed -n 's/.*src="\(\/_next\/static\/[^"]*\.js\)".*/\1/p' | head -1)
     [[ -n $chunk ]] || return 1
     "${request[@]}" --fail -o /dev/null "https://$host$chunk" || return 1
+    if [[ -f Caddyfile ]] && grep -q '/results/' Caddyfile; then
+      verify_status 200 "${request[@]}" "https://$host/results/" || return 1
+      verify_status 200 "${request[@]}" "https://$host/results/__next._tree.txt" || return 1
+      protected+=("/v2/studio/paths/$probe_id/results?publication_id=$probe_id")
+    fi
   fi
   for route in "${protected[@]}"; do
     verify_status 401 "${request[@]}" "https://$host$route" || return 1
