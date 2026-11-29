@@ -46,7 +46,6 @@ struct CallView: View {
   @StateObject private var sampleSpeech = SampleSpeech()
   @State private var sampleMuted = false
   @State private var sampleCaptions = true
-  @State private var sampleNoise = false
   private var micMuted: Bool { encounter.isPreview ? sampleMuted : voice.muted }
   private var showCaptions: Bool { encounter.isPreview ? sampleCaptions : captions }
   @State private var checkedGoals = Set<Int>()
@@ -289,19 +288,16 @@ struct CallView: View {
             if !encounter.step.isExam && !encounter.step.objectives.isEmpty {
               if showsLiveChecklist { liveChecklist } else { practiceChecklist }
             }
-            Text("Call settings").font(.headline)
-            VStack(alignment: .leading, spacing: 12) {
-              Toggle(isOn: encounter.isPreview ? $sampleNoise : $noise) {
-                Label("Realistic call noise", systemImage: "waveform")
-              }
-              Text(
-                encounter.isPreview
-                  ? "The live call can include background noise. Sample voice playback stays clear."
-                  : noise
-                    ? "Adds background noise and brief changes in clarity, like a real phone line."
-                    : "Clear audio. Hear the patient without simulated line interference."
-              ).font(.callout).foregroundStyle(Theme.muted)
-            }.panel()
+            if !encounter.isPreview {
+              Text("Call settings").font(.headline)
+              VStack(alignment: .leading, spacing: 12) {
+                Toggle(isOn: $noise) {
+                  Label("Realistic call noise", systemImage: "waveform")
+                }
+                Text("Gives the patient’s voice a phone-line tone with quiet hiss and brief changes in clarity.")
+                  .font(.callout).foregroundStyle(Theme.muted)
+              }.panel()
+            }
           }.padding(.horizontal, Theme.inset).padding(.bottom, 16)
         } footer: {
           EmptyView()

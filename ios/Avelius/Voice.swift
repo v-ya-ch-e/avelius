@@ -3,47 +3,10 @@ import Combine
 import Foundation
 import UIKit
 
-private final class LineNoise {
-  private let engine = AVAudioEngine()
-  private let player = AVAudioPlayerNode()
-  private var prepared = false
-  func setEnabled(_ enabled: Bool) {
-    guard enabled else {
-      player.stop()
-      engine.stop()
-      return
-    }
-    guard !player.isPlaying,
-      let format = AVAudioFormat(standardFormatWithSampleRate: 24000, channels: 1),
-      let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 72000)
-    else { return }
-    buffer.frameLength = buffer.frameCapacity
-    guard let samples = buffer.floatChannelData?[0] else { return }
-    var previous: Float = 0
-    for index in 0..<Int(buffer.frameLength) {
-      let value = Float.random(in: -1...1)
-      let envelope: Float = (index % 39000 < 1100) ? 0.05 : 0.009
-      samples[index] = (value - previous) * envelope
-      previous = value
-    }
-    if !prepared {
-      engine.attach(player)
-      engine.connect(player, to: engine.mainMixerNode, format: format)
-      prepared = true
-    }
-    do {
-      try engine.start()
-      player.scheduleBuffer(buffer, at: nil, options: .loops)
-      player.play()
-    } catch { engine.stop() }
-  }
-}
-
 @MainActor final class Voice: ObservableObject {
   private var relay: LiveMedia?
   private var stopJob: Task<Void, Never>?
   private var backgroundTask = UIBackgroundTaskIdentifier.invalid
-  private let noise = LineNoise()
   private var attempt = ""
   private var accepting = false
   private var noiseEnabled = false
@@ -69,6 +32,7 @@ private final class LineNoise {
       try Task.checkCancellation()
       let media = LiveMedia(output: output)
       relay = media
+      media.noiseEnabled = noiseEnabled
       media.muted = muted
       media.caption = { [weak self] id, speaker, text, startMs in
         guard let self, self.accepting else { return }
@@ -86,7 +50,6 @@ private final class LineNoise {
       guard accepting else { return }
       connected = true
       started = started ?? Date()
-      noise.setEnabled(noiseEnabled)
     } catch {
       if !Task.isCancelled { connectionFailed(.from(error)) }
     }
@@ -110,7 +73,7 @@ private final class LineNoise {
 
   func setNoise(_ enabled: Bool) {
     noiseEnabled = enabled
-    noise.setEnabled(enabled && connected)
+    relay?.noiseEnabled = enabled
   }
 
   func toggleMute() {
@@ -146,7 +109,6 @@ private final class LineNoise {
     accepting = false
     connected = false
     output.reset()
-    noise.setEnabled(false)
     relay?.silence()
   }
 

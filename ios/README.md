@@ -26,6 +26,8 @@ During a live practice call, the info button opens the published tasks and their
 
 Live calls use a one-use admission and a WebSocket to the API origin. The native audio engine streams echo-cancelled 24 kHz mono PCM continuously and meters patient playback. Each new call opens the voice-processing microphone unmuted. Reconnect restores the learner’s mute choice. Mute substitutes silence for every capture frame. End immediately mutes capture and releases the shared iOS mute once the input tap has stopped. A sustained speech onset can interrupt queued patient audio once per utterance. The relay receives a playout or cutoff receipt for each heard or interrupted turn. The API owns the provider session and review. See the [wire contract and rehearsal](../docs/frontend-backend-handoff.md).
 
+In a live call, open **Call details** and switch on **Realistic call noise**. The effect narrows the patient’s voice to a telephone band, adds quiet line hiss under speech and occasionally softens the signal. The switch fades between clear and processed audio during playback and keeps its setting across reconnects. The patient’s orb follows the speech before the effect. Delivery receipts count source samples.
+
 Run the CI checks from this directory with Xcode selected.
 
 ```sh
@@ -35,7 +37,11 @@ plutil -lint Avelius.xcodeproj/project.pbxproj Avelius/Avelius.entitlements Avel
 xcrun --sdk macosx swiftc verify-invite-links.swift Avelius/LearnerInviteLink.swift \
   -o /tmp/avelius-verify-invite-links
 /tmp/avelius-verify-invite-links
+xcrun --sdk macosx swiftc verify-phone-line.swift Avelius/PhoneLine.swift +  -o /tmp/avelius-verify-phone-line
+/tmp/avelius-verify-phone-line
 ```
+
+On a physical iPhone, switch the effect both ways during a patient reply. Listen for a narrow-band voice, low hiss and brief dips in clarity while the speech remains intelligible. Interrupt the patient, reconnect and end the call with the effect on. Verify that the selected mode survives reconnect and that the phone-line sound stops with the patient.
 
 iOS 26 and later use native Liquid Glass controls. Sheets fit their content at a single height and scroll when large text or long transcripts need more space. Earlier versions use system material, and Reduce Transparency selects opaque control backgrounds. Reduce Motion keeps speech feedback visible through brightness while freezing the looping gradient and suppressing orb expansion and directional transitions.
 

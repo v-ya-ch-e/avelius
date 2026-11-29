@@ -124,6 +124,11 @@ jobs:
           xcrun --sdk macosx swiftc ios/verify-invite-links.swift ios/Avelius/LearnerInviteLink.swift \
             -o "$RUNNER_TEMP/verify-invite-links"
           "$RUNNER_TEMP/verify-invite-links"
+      - name: Verify phone-line processing with offline playback
+        run: |
+          xcrun --sdk macosx swiftc ios/verify-phone-line.swift ios/Avelius/PhoneLine.swift \
+            -o "$RUNNER_TEMP/verify-phone-line"
+          "$RUNNER_TEMP/verify-phone-line"
   deploy-api:
     needs: [changes, test, studio]
     if: >-

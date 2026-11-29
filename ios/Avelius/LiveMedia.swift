@@ -6,7 +6,8 @@ import Foundation
   private static let teardownQueue = DispatchQueue(label: "app.avelius.live-audio-teardown", qos: .default)
   private let engine = AVAudioEngine()
   private let player = AVAudioPlayerNode()
-  private let format = AVAudioFormat(standardFormatWithSampleRate: 24_000, channels: 1)!
+  private let format = AVAudioFormat(standardFormatWithSampleRate: PhoneLineUnit.sampleRate, channels: 1)!
+  private lazy var phoneLine = PhoneLineUnit.makeNode()
   private let meter = PatientAudioMeter()
   private var socket: URLSessionWebSocketTask?
   private var reader: Task<Void, Never>?
@@ -23,6 +24,12 @@ import Foundation
   private var active = false
   private var micSequence = 0
   private var bargeIn = SpeechOnset()
+  var noiseEnabled = false {
+    didSet {
+      guard active, engine.isRunning, noiseEnabled != oldValue else { return }
+      PhoneLineUnit.setEnabled(noiseEnabled, on: phoneLine)
+    }
+  }
   var muted = false {
     didSet {
       guard muted != oldValue else { return }
@@ -183,7 +190,9 @@ import Foundation
       throw ClientError(message: "The microphone has no usable audio route.")
     }
     engine.attach(player)
-    engine.connect(player, to: engine.mainMixerNode, format: format)
+    engine.attach(phoneLine)
+    engine.connect(player, to: phoneLine, format: format)
+    engine.connect(phoneLine, to: engine.mainMixerNode, format: format)
     let meter = meter
     player.installTap(onBus: 0, bufferSize: 480, format: format) { buffer, _ in
       meter.didReceive(buffer)
@@ -221,6 +230,7 @@ import Foundation
     }
     inputTap = true
     try engine.start()
+    PhoneLineUnit.setEnabled(noiseEnabled, on: phoneLine)
     player.play()
     capture = Task { [weak self] in
       for await frame in channel.stream {
@@ -247,6 +257,7 @@ import Foundation
     player.stop()
     tail = 0
     try engine.start()
+    PhoneLineUnit.setEnabled(noiseEnabled, on: phoneLine)
     player.play()
   }
 
@@ -362,7 +373,7 @@ import Foundation
   }
   func silence() {
     if ownsAudioSession {
-      player.volume = 0
+      if outputTap { engine.mainMixerNode.outputVolume = 0 }
       if inputTap { engine.inputNode.isVoiceProcessingInputMuted = true }
     }
     if active && !items.isEmpty { cutoff(resume: false) }
