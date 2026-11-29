@@ -277,6 +277,7 @@ private struct LearnerAuthForm: View {
   @State private var password = ""
   @State private var showsPassword = false
   @State private var issue = ""
+  @State private var passwordIssue = ""
   @State private var submitting = false
   let create: Bool
   let invited: Bool
@@ -301,22 +302,28 @@ private struct LearnerAuthForm: View {
           .accessibilityLabel("Email")
           .onSubmit { focus = passwordField }
       }
-      VStack(alignment: .leading, spacing: 7) {
+      VStack(alignment: .leading, spacing: 8) {
         passwordInput
         if create {
-          Text("Use 15 to 256 characters.").font(.footnote).foregroundStyle(Theme.secondary)
+          passwordRequirements
+        }
+        if !passwordIssue.isEmpty {
+          Label(passwordIssue, systemImage: "exclamationmark.circle")
+            .font(.footnote.weight(.medium))
+            .foregroundStyle(Theme.danger)
         }
       }
       if !issue.isEmpty { Problem(text: issue) }
       VStack(spacing: 2) {
         AccountPrimaryButton(title: create ? "Create account" : "Sign in", working: submitting, action: submit)
           .disabled(email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || password.isEmpty
-            || (create && (name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !validPasswordLength)))
+            || (create && (name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !length.isValid)))
         AccountTextButton(title: create ? "Sign in instead" : "Create an account", action: alternate)
         if invited { AccountTextButton(title: "Back to invitation", action: back) }
       }
     }
     .disabled(submitting)
+    .onChange(of: password) { _, _ in passwordIssue = "" }
     .onChange(of: phase) { _, phase in
       if phase != .active && showsPassword {
         focus = nil
@@ -327,8 +334,38 @@ private struct LearnerAuthForm: View {
   }
 
   private var passwordField: Field { showsPassword ? .visiblePassword : .password }
-  private var validPasswordLength: Bool {
-    (15...256).contains(password.precomposedStringWithCanonicalMapping.unicodeScalars.count)
+  private var length: RegistrationPasswordLength { RegistrationPasswordLength(password) }
+
+  private var passwordRequirements: some View {
+    ViewThatFits(in: .horizontal) {
+      HStack(spacing: 8) { lengthChecks }.fixedSize(horizontal: true, vertical: false)
+      VStack(alignment: .leading, spacing: 6) { lengthChecks }
+    }
+  }
+
+  @ViewBuilder private var lengthChecks: some View {
+    let length = length
+    requirement("At least \(RegistrationPasswordLength.minimum) characters", met: length.meetsMinimum)
+    requirement("At most \(RegistrationPasswordLength.maximum) characters",
+                met: !password.isEmpty && length.meetsMaximum, exceeded: !length.meetsMaximum)
+  }
+
+  private func requirement(_ title: String, met: Bool, exceeded: Bool = false) -> some View {
+    let accent = met ? Theme.mint : exceeded ? Theme.danger : Theme.secondary
+    return Label {
+      Text(title).fixedSize(horizontal: false, vertical: true)
+    } icon: {
+      Image(systemName: met ? "checkmark.circle.fill" : exceeded ? "xmark.circle.fill" : "circle")
+        .foregroundStyle(accent)
+    }
+    .font(.footnote.weight(.medium))
+    .foregroundStyle(Theme.secondary)
+    .padding(.horizontal, 9)
+    .padding(.vertical, 6)
+    .background(Theme.surface, in: Capsule())
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(title)
+    .accessibilityValue(password.isEmpty ? "Waiting for input" : met ? "Met" : "Not met")
   }
 
   private var passwordInput: some View {
@@ -370,13 +407,13 @@ private struct LearnerAuthForm: View {
     let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
     let password = password
     guard !submitting, !email.isEmpty, !password.isEmpty, !create || !name.isEmpty else { return }
-    guard !create || validPasswordLength else {
-      issue = "Use a password with 15 to 256 characters."
+    guard !create || length.isValid else {
       focus = passwordField
       return
     }
     submitting = true
     issue = ""
+    passwordIssue = ""
     focus = nil
     showsPassword = false
     Task {
@@ -390,7 +427,13 @@ private struct LearnerAuthForm: View {
         self.password = ""
         complete()
       } catch {
-        issue = error.localizedDescription
+        if create, let error = error as? ClientError, !error.fieldMessages.isEmpty {
+          passwordIssue = error.fieldMessages["/password"] ?? ""
+          issue = error.fieldMessages["/display_name"] ?? error.fieldMessages["/email"]
+            ?? (passwordIssue.isEmpty ? error.localizedDescription : "")
+        } else {
+          issue = error.localizedDescription
+        }
       }
     }
   }

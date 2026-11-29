@@ -6,6 +6,7 @@ struct ClientError: LocalizedError {
   let message: String
   var status = 0
   var code = ""
+  var fieldMessages: [String: String] = [:]
   var errorDescription: String? { message }
   static let expiredSession = Self(message: "Your session ended. Sign in again.", status: 401, code: "session_expired")
 }
@@ -533,9 +534,16 @@ struct API {
       let object =
         (try? JSONSerialization.jsonObject(with: bytes) as? [String: Any])?["error"]
         as? [String: Any]
+      let fieldMessages = (object?["fields"] as? [[String: Any]] ?? []).compactMap { field -> (String, String)? in
+        guard let path = field["path"] as? String, let message = field["message"] as? String else {
+          return nil
+        }
+        return (path, message)
+      }
       throw ClientError(
         message: object?["message"] as? String ?? "Request failed (HTTP " + String(http.statusCode)
-          + ").", status: http.statusCode, code: object?["code"] as? String ?? "")
+          + ").", status: http.statusCode, code: object?["code"] as? String ?? "",
+        fieldMessages: Dictionary(fieldMessages, uniquingKeysWith: { first, _ in first }))
     }
     return bytes
   }

@@ -85,7 +85,14 @@ private final class AccountFixture: @unchecked Sendable {
       let bearer = request.value(forHTTPHeaderField: "Authorization")
       switch request.url!.path {
       case "/v2/auth/learner/register":
-        precondition(bearer == nil && body["display_name"] == "Sam Lane" && body["password"] == "  fictional passphrase  ")
+        precondition(bearer == nil && body["display_name"] == "Sam Lane")
+        if body["password"] == "fictional rejected password" {
+          return (422, """
+          {"error":{"code":"invalid_fields","message":"Check the submitted fields.",
+           "fields":[{"path":"/password","code":"common_password","message":"Choose a less common password."}]}}
+          """)
+        }
+        precondition(body["password"] == "  fictional passphrase  ")
         return (200, session(token: "access-expired", refresh: "refresh-initial", expires: "2000-01-01T00:00:00Z"))
       case "/v2/auth/learner/refresh":
         precondition(bearer == nil, "Refresh must not send an access token.")
@@ -178,9 +185,20 @@ private final class AccountProtocol: URLProtocol {
 @main private struct VerifyCourseAccess {
   static func main() async throws {
     verifyHostStorage()
+    verifyRegistrationPasswordLength()
     try await verifyLegacyAccess()
     try await verifyAccountAccess()
     print("Learner course access and session recovery checks passed.")
+  }
+
+  private static func verifyRegistrationPasswordLength() {
+    precondition(!RegistrationPasswordLength(String(repeating: "a", count: 14)).meetsMinimum)
+    precondition(RegistrationPasswordLength(String(repeating: "a", count: 15)).isValid)
+    precondition(RegistrationPasswordLength(String(repeating: "🐈", count: 256)).isValid)
+    precondition(!RegistrationPasswordLength(String(repeating: "a", count: 257)).meetsMaximum)
+    precondition(!RegistrationPasswordLength(String(repeating: "e\u{0301}", count: 14)).meetsMinimum)
+    precondition(!RegistrationPasswordLength(String(repeating: "e\u{0301}", count: 129)).meetsMaximum)
+    precondition(!RegistrationPasswordLength(String(repeating: "\u{0344}", count: 129)).meetsMaximum)
   }
 
   private static func verifyHostStorage() {
@@ -234,6 +252,14 @@ private final class AccountProtocol: URLProtocol {
     let base = API(session: URLSession(configuration: config))
     let preview = try await base.resolveInvite(code: AccountFixture.invitation)
     precondition(!preview.enrolled && preview.publicationId == nil)
+    do {
+      _ = try await base.signInLearner(
+        email: "sam@example.test", password: "fictional rejected password", displayName: "Sam Lane")
+      preconditionFailure("A rejected registration must surface its password error.")
+    } catch let error as ClientError {
+      precondition(error.status == 422 && error.code == "invalid_fields")
+      precondition(error.fieldMessages["/password"] == "Choose a less common password.")
+    }
     let initial = try await base.signInLearner(email: "sam@example.test", password: "  fictional passphrase  ", displayName: "Sam Lane")
     precondition(initial.account.name == "Sam Lane")
     let store = AccountFixture.state.store

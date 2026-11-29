@@ -1,5 +1,23 @@
 import Foundation
 
+struct RegistrationPasswordLength {
+  static let minimum = 15
+  static let maximum = 256
+  private static let canonicalComposition = StringTransform("NFC")
+
+  let meetsMinimum: Bool
+  let meetsMaximum: Bool
+  var isValid: Bool { meetsMinimum && meetsMaximum }
+
+  init(_ password: String) {
+    let normalized = password.applyingTransform(Self.canonicalComposition, reverse: false)
+      ?? password.precomposedStringWithCanonicalMapping
+    let normalizedCount = normalized.unicodeScalars.count
+    meetsMinimum = normalizedCount >= Self.minimum
+    meetsMaximum = password.unicodeScalars.count <= Self.maximum && normalizedCount <= Self.maximum
+  }
+}
+
 struct Course: Equatable {
   struct LessonLayout: Decodable, Equatable, Identifiable {
     let id, title: String
