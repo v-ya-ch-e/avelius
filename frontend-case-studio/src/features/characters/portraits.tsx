@@ -53,11 +53,11 @@ export function PortraitChoices({ name, value, disabled, catalogue, onChange }: 
   const choices = [{ value: "initials", label: "Initials" }, ...catalogueChoices, ...generatedChoices]
   if (!choices.some(option => option.value === value)) choices.unshift({ value, label: "Current portrait" })
 
-  return <SelectField id="portrait" className="h-14 w-40" value={value} disabled={disabled} options={choices}
-    onValueChange={onChange} renderOption={({ value: key }) => (
-      <span className="flex items-center gap-2">
-        <Portrait name={name} portraitKey={key} size={38} decorative />
-        {key === "initials" && <span aria-hidden="true">Initials</span>}
+  return <SelectField id="portrait" className="h-14 w-fit" value={value} disabled={disabled} options={choices} gridColumns={4}
+    onValueChange={onChange} renderOption={({ value: key }, location) => (
+      <span className={location === "menu" ? "grid place-items-center" : "flex items-center gap-2"}>
+        <Portrait name={name} portraitKey={key} size={location === "menu" && key === "initials" ? 30 : 38} decorative />
+        {key === "initials" && <span aria-hidden="true" className={location === "menu" ? "text-[.625rem]" : undefined}>Initials</span>}
       </span>
     )} />
 }

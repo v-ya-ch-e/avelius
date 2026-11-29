@@ -1,6 +1,6 @@
 # Characters
 
-The grid, reusable assignment picker and settings sheet consume the authorized Cases catalogue. Creates retain one ID across retries. The editor compares concurrent changes against its opened revision. The portrait picker displays unnamed thumbnails from the bundled portrait set and available classic catalogue portraits. The editor saves the selected key through the existing character contract. The grid and assignment picker resolve those keys locally and fall back to labelled initials. Settings preserve voice, attitude, delivery and difficulty separately.
+The grid, reusable assignment picker and settings sheet consume the authorized Cases catalogue. Creates retain one ID across retries. The editor compares concurrent changes against its opened revision. The portrait picker displays unnamed thumbnails in a compact grid with directional keyboard navigation and a check on the selected tile. It includes the bundled portraits and available classic catalogue portraits. The editor saves the selected key through the existing character contract. The character grid and assignment picker resolve those keys locally and fall back to labelled initials. Settings preserve voice, attitude, delivery and difficulty separately.
 
 The card edit button gains the primary fill and a white icon on hover. Voice, attitude and difficulty use keyboard-operable choice buttons. Each group indicates the selection on its chosen button. Unselected difficulty choices use the form surface at rest.
 
