@@ -23,7 +23,7 @@ struct LearnView: View {
   var body: some View {
     VStack(spacing: 0) {
       HStack(spacing: 10) {
-        CourseHeader()
+        CourseHeader { openAccount(.invite()) }
         Spacer()
         Button {
           openAccount(.profile)
@@ -189,9 +189,7 @@ struct LearnView: View {
       ContentUnavailableView {
         Label("No courses yet", systemImage: "books.vertical")
       } description: {
-        Text("Use an invitation from your educator to join a course.")
-      } actions: {
-        Button("Join a course") { openAccount(.invite()) }.buttonStyle(CompactGlassButton())
+        Text("Open the course menu to use an invitation from your educator.")
       }
     } else {
       ProgressView("Loading courses").padding(.vertical, 50)
@@ -202,35 +200,44 @@ struct LearnView: View {
 private struct CourseHeader: View {
   @EnvironmentObject private var session: Session
   @State private var showingCourses = false
+  @State private var joinAfterDismissal = false
+  let joinCourse: () -> Void
   private var title: String { session.course?.title ?? session.selectedCourseTitle ?? "Courses" }
 
   var body: some View {
-    if session.showingPreview {
-      titleLabel.accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
-    } else {
-      Button { showingCourses.toggle() } label: {
-        HStack(spacing: 10) {
-          titleLabel
-          if session.switchingCourse {
-            ProgressView().controlSize(.small).accessibilityHidden(true)
-          } else {
-            Image(systemName: "chevron.down").font(.caption.bold()).foregroundStyle(Theme.mint)
-              .accessibilityHidden(true)
-          }
+    Button { showingCourses.toggle() } label: {
+      HStack(spacing: 10) {
+        titleLabel
+        if session.switchingCourse {
+          ProgressView().controlSize(.small).accessibilityHidden(true)
+        } else {
+          Image(systemName: "chevron.down").font(.caption.bold()).foregroundStyle(Theme.mint)
+            .accessibilityHidden(true)
         }
-        .padding(.horizontal, 14).padding(.vertical, 6).frame(minHeight: 44)
-        .contentShape(Capsule())
-        .learnerGlass(in: Capsule(), tint: Theme.panel.opacity(0.55), interactive: true)
       }
-      .buttonStyle(.plain)
-      .accessibilityLabel(title)
-      .accessibilityHint("Shows your available courses.")
-      .accessibilityAddTraits(.isHeader)
-      .popover(isPresented: $showingCourses) {
-        CourseList { showingCourses = false }
-          .presentationCompactAdaptation(.popover)
-          .presentationBackground(Theme.panel)
-      }
+      .padding(.horizontal, 14).padding(.vertical, 6).frame(minHeight: 44)
+      .contentShape(Capsule())
+      .learnerGlass(in: Capsule(), tint: Theme.panel.opacity(0.55), interactive: true)
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel(title)
+    .accessibilityValue(session.showingPreview ? "Offline sample" : "")
+    .accessibilityHint("Opens the course menu.")
+    .accessibilityAddTraits(.isHeader)
+    .popover(isPresented: $showingCourses) {
+      CourseList(
+        close: { showingCourses = false },
+        joinCourse: {
+          joinAfterDismissal = true
+          showingCourses = false
+        })
+        .presentationCompactAdaptation(.popover)
+        .presentationBackground(Theme.panel)
+        .onDisappear {
+          guard joinAfterDismissal else { return }
+          joinAfterDismissal = false
+          joinCourse()
+        }
     }
   }
 
@@ -255,41 +262,33 @@ private struct CourseList: View {
   @State private var loadIssue = ""
   @State private var selectionIssue = ""
   @State private var reload = 0
-  let close: () -> Void
+  let close, joinCourse: () -> Void
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
-      Text("Your courses").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.secondary)
-        .accessibilityAddTraits(.isHeader)
-        .padding(.horizontal, 10)
-      if let choices {
-        if choices.isEmpty {
-          Text("No available courses yet.").font(.subheadline)
-            .fixedSize(horizontal: false, vertical: true).padding(10)
-        } else {
-          ViewThatFits(in: .vertical) {
-            courseRows(choices).fixedSize(horizontal: false, vertical: true)
-            ScrollView { courseRows(choices) }
-          }.frame(maxHeight: 280)
-        }
-        if session.switchingCourse {
-          ProgressView("Opening course").padding(.horizontal, 10).padding(.vertical, 4)
-        } else if !selectionIssue.isEmpty {
-          Problem(text: selectionIssue).padding(.horizontal, 10)
-        }
-      } else if loadIssue.isEmpty {
-        ProgressView("Loading courses").padding(10)
-      } else {
-        Problem(text: loadIssue).padding(.horizontal, 10)
-        Button("Try again") {
-          loadIssue = ""
-          reload += 1
-        }.buttonStyle(CompactGlassButton())
+      if !session.showingPreview {
+        Text("Your courses").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.secondary)
+          .accessibilityAddTraits(.isHeader)
+          .padding(.horizontal, 10)
+        availableCourses
+        Divider()
       }
+      Button(action: joinCourse) {
+        HStack(spacing: 10) {
+          Image(systemName: "plus").foregroundStyle(Theme.mint).accessibilityHidden(true)
+          Text("Join a course").font(.subheadline.weight(.medium))
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, 10).padding(.vertical, 8).frame(minHeight: 44)
+        .contentShape(RoundedRectangle(cornerRadius: 12))
+      }
+      .buttonStyle(PathPress())
+      .disabled(session.switchingCourse)
     }
     .padding(10).frame(idealWidth: 300, maxWidth: 340, alignment: .leading)
     .foregroundStyle(Theme.text)
     .task(id: reload) {
+      guard !session.showingPreview else { return }
       do {
         let result = try await session.loadCourseChoices()
         try Task.checkCancellation()
@@ -297,6 +296,33 @@ private struct CourseList: View {
       } catch {
         if !Task.isCancelled { loadIssue = coursePickerError(error) }
       }
+    }
+  }
+
+  @ViewBuilder private var availableCourses: some View {
+    if let choices {
+      if choices.isEmpty {
+        Text("No available courses yet.").font(.subheadline)
+          .fixedSize(horizontal: false, vertical: true).padding(10)
+      } else {
+        ViewThatFits(in: .vertical) {
+          courseRows(choices).fixedSize(horizontal: false, vertical: true)
+          ScrollView { courseRows(choices) }
+        }.frame(maxHeight: 280)
+      }
+      if session.switchingCourse {
+        ProgressView("Opening course").padding(.horizontal, 10).padding(.vertical, 4)
+      } else if !selectionIssue.isEmpty {
+        Problem(text: selectionIssue).padding(.horizontal, 10)
+      }
+    } else if loadIssue.isEmpty {
+      ProgressView("Loading courses").padding(10)
+    } else {
+      Problem(text: loadIssue).padding(.horizontal, 10)
+      Button("Try again") {
+        loadIssue = ""
+        reload += 1
+      }.buttonStyle(CompactGlassButton())
     }
   }
 

@@ -30,45 +30,48 @@ struct LearnerWelcome: View {
   let trySample: () -> Void
 
   var body: some View {
-    ScrollView {
-      VStack(alignment: .leading, spacing: 18) {
-        Artwork(name: "wordmark", templated: true)
-          .foregroundStyle(Theme.wordmark)
-          .frame(width: 162, height: 32)
-          .accessibilityRepresentation {
-            Text("doubleU").accessibilityAddTraits(.isHeader)
-          }
-        switch session.accountState {
-        case .restoring:
-          ProgressView("Restoring your account")
-        case .restoreFailed(let message):
-          Text("Couldn’t restore your account").font(.headline)
-          Problem(text: message)
-          ActionButton(title: "Try again") { Task { await session.restoreLearner() } }
-        default:
-          if case .expired = session.accountState {
-            Text("Your session expired. Sign in to open your courses.")
-              .foregroundStyle(Theme.secondary)
-          } else {
-            Text("Sign in to join your course and practice patient interviews.")
-              .foregroundStyle(Theme.secondary)
-          }
-          ActionButton(title: "Sign in") { open(.signIn()) }
-          ActionButton(title: "Create account", primary: false) { open(.create()) }
-          Button("Join a course") { open(.invite()) }.buttonStyle(CompactGlassButton())
-          if session.accountState == .signedOut {
-            Button("Try sample", action: trySample).buttonStyle(CompactGlassButton())
-          }
+    GeometryReader { viewport in
+      ScrollView {
+        VStack(spacing: 18) {
+          Artwork(name: "wordmark", templated: true)
+            .foregroundStyle(Theme.wordmark)
+            .frame(width: 162, height: 32)
+            .accessibilityRepresentation {
+              Text("doubleU").accessibilityAddTraits(.isHeader)
+            }
+          welcomeActions
+          LearnerAppearancePicker(appearance: $appearance)
         }
-        LearnerAppearancePicker(appearance: $appearance)
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: 340)
+        .padding(Theme.inset)
+        .frame(maxWidth: .infinity, minHeight: viewport.size.height)
       }
-      .frame(maxWidth: 420, alignment: .leading)
-      .padding(Theme.inset)
-      .frame(maxWidth: .infinity)
+      .scrollBounceBehavior(.basedOnSize)
     }
-    .scrollBounceBehavior(.basedOnSize)
     .background(Theme.bg.ignoresSafeArea())
     .toolbar(.hidden, for: .navigationBar)
+  }
+
+  @ViewBuilder private var welcomeActions: some View {
+    switch session.accountState {
+    case .restoring:
+      ProgressView("Restoring your account")
+    case .restoreFailed(let message):
+      Text("Couldn’t restore your account").font(.headline)
+      Text(message).foregroundStyle(Theme.secondary)
+      ActionButton(title: "Try again") { Task { await session.restoreLearner() } }
+    default:
+      Text(session.accountState == .expired
+        ? "Your session expired. Sign in to open your courses."
+        : "Sign in to join your course and practice patient interviews.")
+        .foregroundStyle(Theme.secondary)
+      ActionButton(title: "Sign in") { open(.signIn()) }
+      ActionButton(title: "Create account", primary: false) { open(.create()) }
+      if session.accountState == .signedOut {
+        Button("Try sample", action: trySample).buttonStyle(CompactGlassButton())
+      }
+    }
   }
 }
 
@@ -101,7 +104,9 @@ struct LearnerAccountSheet: View {
   @ViewBuilder private var content: some View {
     switch page {
     case .profile:
-      LearnerProfile(appearance: $appearance) { page = $0 }
+      LearnerProfile(
+        appearance: $appearance, open: { page = $0 },
+        close: { if page == .profile { close() } })
     case .signIn(let code), .create(let code):
       let current = page
       LearnerAuthForm(
@@ -124,15 +129,37 @@ struct LearnerAccountSheet: View {
 
 private struct LearnerAppearancePicker: View {
   @Binding var appearance: LearnerAppearance
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 8) {
-      Text("Appearance").font(.headline).accessibilityAddTraits(.isHeader)
-      Picker("Appearance", selection: $appearance) {
-        Text("Light").tag(LearnerAppearance.light)
-        Text("Dark").tag(LearnerAppearance.dark)
-      }.pickerStyle(.segmented)
+    HStack(spacing: 3) {
+      option(.dark, symbol: "moon", label: "Dark theme")
+      option(.light, symbol: "sun.max", label: "Light theme")
     }
+    .background(alignment: appearance == .dark ? .leading : .trailing) {
+      Capsule().fill(Theme.surface)
+        .overlay { Capsule().strokeBorder(Theme.border) }
+        .frame(width: 44, height: 44)
+    }
+    .padding(3)
+    .background(Theme.bg, in: Capsule())
+    .overlay { Capsule().strokeBorder(Theme.border).allowsHitTesting(false) }
+    .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: appearance)
+    .accessibilityElement(children: .contain)
+    .accessibilityLabel("Appearance")
+  }
+
+  private func option(_ value: LearnerAppearance, symbol: String, label: String) -> some View {
+    Button { appearance = value } label: {
+      Image(systemName: symbol)
+        .font(.system(size: 18, weight: .medium))
+        .foregroundStyle(appearance == value ? Theme.mint : Theme.secondary)
+        .frame(width: 44, height: 44)
+        .contentShape(Capsule())
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel(label)
+    .accessibilityAddTraits(appearance == value ? .isSelected : [])
   }
 }
 
@@ -142,19 +169,18 @@ private struct LearnerProfile: View {
   @State private var issue = ""
   @State private var signingOut = false
   let open: (LearnerAccountPage) -> Void
+  let close: () -> Void
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 14) {
+    VStack(alignment: .leading, spacing: 12) {
       switch session.accountState {
       case .signedIn(let account):
-        Text(account.name).font(.headline)
-        Text(account.email).foregroundStyle(Theme.secondary).textSelection(.enabled)
-        ActionButton(title: "Join a course") { open(.invite()) }
-        signOutButton
+        VStack(alignment: .leading, spacing: 4) {
+          Text(account.name).font(.headline)
+          Text(account.email).font(.subheadline).foregroundStyle(Theme.secondary).textSelection(.enabled)
+        }
       case .legacy:
         Text("Team-issued learner access").font(.headline)
-        Button("Join a course") { open(.invite()) }.buttonStyle(CompactGlassButton())
-        signOutButton
       case .restoring:
         ProgressView("Restoring your account")
       case .restoreFailed(let message):
@@ -163,23 +189,39 @@ private struct LearnerProfile: View {
       case .signedOut, .expired:
         ActionButton(title: "Sign in") { open(.signIn()) }
         ActionButton(title: "Create account", primary: false) { open(.create()) }
-        Button("Join a course") { open(.invite()) }.buttonStyle(CompactGlassButton())
+      }
+      LearnerAppearancePicker(appearance: $appearance)
+      switch session.accountState {
+      case .signedIn, .legacy:
+        Divider()
+        signOutButton
+      default:
+        EmptyView()
       }
       Problem(text: issue)
-      LearnerAppearancePicker(appearance: $appearance)
     }
     .disabled(signingOut)
   }
 
   private var signOutButton: some View {
-    Button(signingOut ? "Signing out…" : "Sign out", role: .destructive) {
+    Button(role: .destructive) {
       signingOut = true
       issue = ""
       Task {
         defer { signingOut = false }
-        do { try await session.signOutLearner() } catch { issue = error.localizedDescription }
+        do {
+          try await session.signOutLearner()
+          close()
+        } catch { issue = error.localizedDescription }
       }
-    }.buttonStyle(CompactGlassButton())
+    } label: {
+      Label(signingOut ? "Signing out…" : "Sign out", systemImage: "rectangle.portrait.and.arrow.right")
+        .font(.subheadline.weight(.medium))
+        .foregroundStyle(Theme.text)
+        .padding(.horizontal, 10)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .contentShape(Rectangle())
+    }.buttonStyle(PathPress())
   }
 }
 
