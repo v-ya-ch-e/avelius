@@ -491,18 +491,20 @@ function VoiceChoices({ voices, selected, available, onChange }: {
           const Icon = active ? (preview.loading ? LoaderCircle : Square) : Volume2
           return (
             <div key={voice.key} className={cn(styles.option, "flex min-h-[42px] min-w-0 flex-[1_1_10rem] rounded-lg border")}>
-              <label className="flex min-w-0 flex-1 cursor-inherit items-center justify-center py-2 ps-3 text-center text-sm wrap-anywhere">
+              <label className="flex min-w-0 flex-1 cursor-pointer items-center justify-center py-2 ps-3 text-center text-sm wrap-anywhere has-disabled:cursor-default">
                 <input className="sr-only" type="radio" name="voice" checked={selected === voice.key}
                   onChange={() => onChange(voice.key)} />
                 {voice.label}
               </label>
               <button type="button" aria-label={label} title={label}
                 className={cn(
-                  "grid w-[42px] shrink-0 cursor-inherit place-items-center rounded-lg transition-colors duration-200 ease-(--studio-ease) hover:text-foreground focus-visible:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-ring",
+                  "group/preview grid w-[42px] shrink-0 place-items-center rounded-lg outline-none transition-colors duration-200 ease-(--studio-ease) hover:text-foreground focus-visible:text-foreground disabled:pointer-events-none",
                   active ? "text-(--link)" : "text-muted-foreground",
                 )}
                 onClick={() => togglePreview(voice)}>
-                <Icon aria-hidden="true" className={cn("size-4", active && preview.loading && "motion-safe:animate-spin")} />
+                <span className="grid size-8 place-items-center rounded-full border border-current duration-200 ease-(--studio-ease) group-focus-visible/preview:outline-2 group-focus-visible/preview:outline-offset-2 group-focus-visible/preview:outline-ring motion-safe:transition-transform motion-safe:group-hover/preview:scale-110">
+                  <Icon aria-hidden="true" className={cn("size-4", active && preview.loading && "motion-safe:animate-spin")} />
+                </span>
               </button>
             </div>
           )
