@@ -9,3 +9,5 @@ Invalid credentials return 401, a forbidden role 403, and missing or inaccessibl
 ```json
 {"error":{"code":"stale_draft","message":"Reload the saved draft.","fields":[],"current_revision":8}}
 ```
+
+The [account and enrollment API](account-api.md) adds persistent Studio cookies and learner device sessions with current course authorization. Existing scoped team bearer credentials use the compatibility rules described there.

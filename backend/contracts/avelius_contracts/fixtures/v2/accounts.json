@@ -1,0 +1,152 @@
+{
+  "register_educator": {
+    "display_name": "Alex Finch",
+    "email": "alex@example.test",
+    "password": "fictional account passphrase"
+  },
+  "login_learner": {
+    "email": "sam@example.test",
+    "password": "fictional learner passphrase"
+  },
+  "new_educator": {
+    "account": {
+      "id": "7c21fb13-2026-411d-814b-000000000001",
+      "subject": "account-7c21fb13-2026-411d-814b-000000000001",
+      "role": "educator",
+      "display_name": "Alex Finch",
+      "email": "alex@example.test"
+    }
+  },
+  "unrelated_educator": {
+    "account": {
+      "id": "7c21fb13-2026-411d-814b-000000000002",
+      "subject": "account-7c21fb13-2026-411d-814b-000000000002",
+      "role": "educator",
+      "display_name": "Jo Park",
+      "email": "jo@example.test"
+    }
+  },
+  "unrelated_learner": {
+    "account": {
+      "id": "7c21fb13-2026-411d-814b-000000000004",
+      "subject": "account-7c21fb13-2026-411d-814b-000000000004",
+      "role": "learner",
+      "display_name": "Chris Rowan",
+      "email": "chris@example.test"
+    }
+  },
+  "enrolled_learner": {
+    "account": {
+      "id": "7c21fb13-2026-411d-814b-000000000003",
+      "subject": "account-7c21fb13-2026-411d-814b-000000000003",
+      "role": "learner",
+      "display_name": "Sam Lane",
+      "email": "sam@example.test"
+    },
+    "access_token": "fictional-access-token",
+    "access_expires_at": "2026-11-29T09:10:00Z",
+    "refresh_token": "fictional-refresh-token"
+  },
+  "refresh_learner": {
+    "refresh_token": "fictional-refresh-token",
+    "operation_id": "7c21fb13-2026-411d-814b-000000000007"
+  },
+  "create_course": {
+    "title": "Interview foundations",
+    "summary": "Practice with a fictional patient."
+  },
+  "draft": {
+    "title": "Interview foundations",
+    "description": "Practice with a fictional patient.",
+    "schema_version": 2,
+    "cases": [],
+    "steps": [],
+    "lessons": []
+  },
+  "legacy_subject": {
+    "subject": "legacy-fictional-learner",
+    "role": "learner",
+    "account_id": null
+  },
+  "create_invite": {
+    "action": "create"
+  },
+  "replace_invite": {
+    "action": "replace"
+  },
+  "invite": {
+    "path_id": "7c21fb13-2026-411d-814b-000000000005",
+    "code": "fictional_enrollment_code_example_0001",
+    "publication_id": null
+  },
+  "resolve_invite": {
+    "code": "fictional_enrollment_code_example_0001"
+  },
+  "draft_preview": {
+    "path_id": "7c21fb13-2026-411d-814b-000000000005",
+    "title": "Interview foundations",
+    "publication_id": null,
+    "enrolled": false
+  },
+  "pending_publication": {
+    "path_id": "7c21fb13-2026-411d-814b-000000000005",
+    "title": "Interview foundations",
+    "publication_id": null,
+    "enrolled": true
+  },
+  "already_enrolled": {
+    "path_id": "7c21fb13-2026-411d-814b-000000000005",
+    "title": "Interview foundations",
+    "publication_id": "7c21fb13-2026-411d-814b-000000000006",
+    "enrolled": true
+  },
+  "empty_catalogue": {
+    "courses": []
+  },
+  "published_catalogue": {
+    "courses": [
+      {
+        "path_id": "7c21fb13-2026-411d-814b-000000000005",
+        "title": "Interview foundations",
+        "publication_id": "7c21fb13-2026-411d-814b-000000000006",
+        "enrolled": true
+      }
+    ]
+  },
+  "bad_login": {
+    "error": {
+      "code": "invalid_credentials",
+      "message": "Check your email and password.",
+      "fields": []
+    }
+  },
+  "expired_session": {
+    "error": {
+      "code": "unauthorized",
+      "message": "Authentication required.",
+      "fields": []
+    }
+  },
+  "unavailable_account": {
+    "error": {
+      "code": "email_unavailable",
+      "message": "This email is unavailable.",
+      "fields": []
+    }
+  },
+  "missing_invite": {
+    "error": {
+      "code": "invite_unavailable",
+      "message": "This invitation is unavailable.",
+      "fields": []
+    }
+  },
+  "stale_draft": {
+    "error": {
+      "code": "stale_draft",
+      "message": "Reload the saved draft.",
+      "fields": [],
+      "current_revision": 8
+    }
+  }
+}
