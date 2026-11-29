@@ -2,7 +2,7 @@
 from datetime import datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import ForeignKey, func
+from sqlalchemy import ForeignKey, false, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -79,6 +79,7 @@ class PathReview(Base):
     attempt_id: Mapped[UUID] = mapped_column(path_attempt_fk(), primary_key=True)
     revision: Mapped[int] = mapped_column(primary_key=True)
     content: Mapped[dict]
+    recap_verified: Mapped[bool] = mapped_column(server_default=false())
 
 
 class PathObservation(Base):

@@ -125,6 +125,10 @@ def test_worker_applies_authored_disclosure_rules_and_keeps_findings_private(pat
     def provider_response(request):
         body = json.loads(request.content)
         payload = json.loads(body["input"])
+        if body["text"]["format"]["name"] == "call_recap":
+            assert set(payload) == {"turns", "complete"}
+            part = {"type": "output_text", "text": json.dumps({"text": None, "evidence": []})}
+            return httpx.Response(200, json={"status": "completed", "output": [{"type": "message", "content": [part]}]})
         requests.append(payload)
         assert payload["actor_fact_rules"] == [rule]
         assert payload["objectives"][0]["fact_ids"] == [rule["id"]]

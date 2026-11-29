@@ -33,6 +33,8 @@ A migration or pre-start failure preserves the previous serving project. A faile
 
 The canonical host serves Studio and the legacy /agt recovery route. The `www` host redirects to the canonical host. Existing predecessor manifests own their TLS and routing behavior during rollback.
 
+Encounters migration `encounters_0007` adds a private review flag for recaps that passed verification. It defaults to false for existing reviews and stays compatible with the previous image during rollback.
+
 ## Account rollout
 
 Set the three account keys as separate secrets in the protected GitHub production environment. Set `AVELIUS_ACCOUNTS_ROLLOUT` to `prepare` for the first account-enabled release with signup and enrollment closed. Change it to `open` and deploy the same revision after the prepared release passes verification. Leave `AVELIUS_ACCOUNTS_ROLLOUT` unset to use the account settings in `PRODUCTION_ENV_FILE` for a separately managed rollout.
@@ -61,7 +63,7 @@ The release applies migrations before starting the API and worker. Keep additive
 | `AVELIUS_OPENAI_PROJECT_VERIFIED`, `AVELIUS_OPENAI_RETENTION_VERIFIED` | Set to 1 after verifying project restrictions, retention and spend approval. Verify current settings for each endpoint before using fictional live calls. |
 | `AVELIUS_VOICE_DAILY_CALLS`, `AVELIUS_VOICE_MAX_SECONDS` | Daily admission budget and maximum connected seconds. Set a positive daily quota or the explicit value `unlimited`. Zero disables issuance. Each session supports up to 3,600 seconds. |
 | `MAX_SIMULTANEOUS_CALLS`, `MAX_GLOBAL_CALLS` | Bound concurrent admissions per subject and across the project. |
-| `AVELIUS_REVIEW_DAILY_REQUESTS`, `AVELIUS_REVIEW_DAILY_REQUESTS_PER_SUBJECT` | Worker final review budget per UTC day. Each evaluation reserves two requests. The explicit global setting `unlimited` keeps counting requests without a global daily ceiling. |
+| `AVELIUS_REVIEW_DAILY_REQUESTS`, `AVELIUS_REVIEW_DAILY_REQUESTS_PER_SUBJECT` | Worker final review budget per UTC day. A provider-backed evaluation reserves two assessment requests. It can reserve one additional transcript-only recap request when both speakers have verified dialogue and both budgets have capacity. The explicit global setting `unlimited` keeps counting requests without a global daily ceiling. |
 | `AVELIUS_LIVE_REVIEW_DAILY_REQUESTS`, `AVELIUS_LIVE_REVIEW_DAILY_REQUESTS_PER_SUBJECT`, `AVELIUS_OBSERVATIONS_PER_CALL` | Separate live budget per day, per subject and per attempt. Each provisional check reserves one request. The global live budget defaults to zero and the per-attempt limit defaults to 16 with an allowed range of 0–32. |
 | `AVELIUS_RETENTION_DAYS` | Worker. Retain attempts for 7 days by default. Accepted values are 1 through 90. At expiry, preserve a completion marker for each qualifying published step and delete the attempt and its evidence. |
 | `AVELIUS_MEDIA_ORIGINS` | API. Comma-separated exact browser origins permitted to open the media socket. Native clients can present a ticket without Origin. |

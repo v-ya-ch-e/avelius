@@ -318,8 +318,12 @@ def test_retry_recovers_partial_review_on_same_attempt_and_revision(attempt, mon
         session.execute(delete(PathJob).where(PathJob.attempt_id == attempt))
 
     def respond(request):
-        payload = json.loads(json.loads(request.content)["input"])
+        body = json.loads(request.content)
+        payload = json.loads(body["input"])
         assert not payload["complete"] and len(payload["turns"]) == 26
+        if body["text"]["format"]["name"] == "call_recap":
+            part = {"type": "output_text", "text": json.dumps({"text": None, "evidence": []})}
+            return httpx.Response(200, json={"status": "completed", "output": [{"type": "message", "content": [part]}]})
 
         def cite(index):
             turn = payload["turns"][index]
@@ -346,7 +350,8 @@ def test_retry_recovers_partial_review_on_same_attempt_and_revision(attempt, mon
         assert review["transcript_revision"] == detail["attempt"]["transcript_revision"] == 1
         assert review["objectives"][0]["status"] == "demonstrated"
         assert review["objectives"][1]["status"] == "cannot_assess" and not review["objectives"][1]["evidence"]
-        assert len(review["summary_evidence"]) == 2
+        assert len(review["summary_evidence"]) == 4
+        assert "Some weeks I work evenings" in review["summary"]
 
 
 def test_retry_keeps_previews_private_and_withholds_active_exam_feedback():

@@ -1,6 +1,6 @@
 """Coalesced path observations and revision-fenced, higher-priority final assessments."""
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import timedelta
 from hashlib import sha256
 from uuid import UUID, uuid4
@@ -140,19 +140,22 @@ def _reserve(session, attempt, job, now):
     if observing and attempt.observation_calls >= _cap("AVELIUS_OBSERVATIONS_PER_CALL", 16, 32):
         return False
     if os.getenv("AVELIUS_REVIEW_MODE") == "openai":
-        daily_setting = "AVELIUS_LIVE_REVIEW_DAILY_REQUESTS" if observing else "AVELIUS_REVIEW_DAILY_REQUESTS"
-        subject_setting = f"{daily_setting}_PER_SUBJECT"
-        unlimited = not observing and os.getenv(daily_setting) == "unlimited"
-        limit = None if unlimited else _cap(daily_setting, 0, 100000)
-        key = f"responses:{now.date()}" + (":observe" if observing else "")
-        requests = 1 if observing else 2
-        _reserve_responses(session, key, limit, now, requests)
-        if subject_setting in os.environ:
-            subject_key = f"{key}:{sha256(attempt.owner_sub.encode()).hexdigest()}"
-            _reserve_responses(session, subject_key, _cap(subject_setting, 0, 100000), now, requests)
+        _reserve_allowance(session, attempt, now, observing=observing, requests=1 if observing else 2)
     if observing:
         attempt.observation_calls += 1
     return True
+
+
+def _reserve_allowance(session, attempt, now, *, observing, requests):
+    daily_setting = "AVELIUS_LIVE_REVIEW_DAILY_REQUESTS" if observing else "AVELIUS_REVIEW_DAILY_REQUESTS"
+    subject_setting = f"{daily_setting}_PER_SUBJECT"
+    unlimited = not observing and os.getenv(daily_setting) == "unlimited"
+    limit = None if unlimited else _cap(daily_setting, 0, 100000)
+    key = f"responses:{now.date()}" + (":observe" if observing else "")
+    _reserve_responses(session, key, limit, now, requests)
+    if subject_setting in os.environ:
+        subject_key = f"{key}:{sha256(attempt.owner_sub.encode()).hexdigest()}"
+        _reserve_responses(session, subject_key, _cap(subject_setting, 0, 100000), now, requests)
 
 
 def _reserve_responses(session, key, limit, now, requests):
@@ -192,9 +195,21 @@ def prepare(lease, clock):
         if observing and not any(turn["speaker"] == "student" for turn in eligible):
             session.delete(job)
             return None
-        if eligible and not _reserve(session, attempt, job, clock()):
+        now = clock()
+        if eligible and not _reserve(session, attempt, job, now):
             session.delete(job)
             return None
+        if (not observing and os.getenv("AVELIUS_REVIEW_MODE") == "openai"
+                and {turn["speaker"] for turn in eligible} == {"student", "patient"}):
+            try:
+                # Roll back both optional reservations if either limit is reached.
+                with session.begin_nested():
+                    _reserve_allowance(session, attempt, now, observing=False, requests=1)
+            except AssessmentError as exc:
+                if str(exc) != "review_budget":
+                    raise
+            else:
+                sample = replace(sample, recap_allowed=True)
         return sample
 
 
@@ -222,13 +237,15 @@ def finish(lease, clock, *, content=None, error=None, observed_revision=None):
         elif error:
             attempt.review_status, attempt.review_reason = "failed", error
         else:
+            recap_verified = False
             if isinstance(content, AssessmentResult):
                 from .stream_evidence import store_disclosures
 
                 store_disclosures(session, attempt, content.disclosures)
+                recap_verified = content.recap_verified
                 content = content.review
             session.execute(insert(PathReview).values(attempt_id=attempt.id, revision=job.revision,
-                                                      content=content).on_conflict_do_nothing())
+                content=content, recap_verified=recap_verified).on_conflict_do_nothing())
             attempt.review_status, attempt.review_reason = "available", None
         return True
 

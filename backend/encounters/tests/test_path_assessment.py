@@ -41,7 +41,7 @@ def test_recap_quotes_the_verified_exchange_and_excludes_unplayed_words():
                       ("patient", "My shifts change a lot.")])
     selection = select_labels(data.payload())
     review = build_review(data, data.payload(), selection)
-    assert review["summary"] == "You said “What does a typical week look like for you?” The patient said “My shifts change a lot.”"
+    assert review["summary"] == "You asked, “What does a typical week look like for you?” The patient replied, “My shifts change a lot.”"
     assert [e["turn_id"] for e in review["summary_evidence"]] == [t["id"] for t in data.turns]
     data.turns[1]["delivery"] = "partial"
     one_side = build_review(data, data.payload(), selection)
@@ -95,7 +95,7 @@ def test_review_withholds_a_judgment_if_the_two_checks_find_different_opportunit
         assert selected.results[0].status == "demonstrated"
     choices = iter([first, second])
     monkeypatch.setattr(assessment, "_responses", lambda *_args: next(choices))
-    selected, _ = assessment._adjudicate(data.payload(), None, "fictional")
+    selected, _, _ = assessment._adjudicate(data.payload(), None, "fictional")
     assert selected.results[0].status == "cannot_assess"
 
 

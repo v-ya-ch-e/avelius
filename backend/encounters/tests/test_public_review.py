@@ -1,5 +1,7 @@
 from uuid import uuid4
 
+import pytest
+
 from avelius_contracts.examples import example_v2
 
 from app import attempts_v2
@@ -8,7 +10,8 @@ from app.models_v2 import PathAttempt, PathReview, TranscriptSnapshot
 from test_path_attempts import make_call, path_call, path_token
 
 
-def test_retained_review_rebuilds_the_recap_from_verified_turns(path_call):
+@pytest.mark.parametrize("provenance", ["legacy", "verified", "lost_evidence"])
+def test_review_recap_uses_present_verified_evidence(path_call, provenance):
     client, _, pin = path_call
     headers, _, attempt_id = make_call(path_call)
     url = f"/v2/attempts/{attempt_id}"
@@ -27,19 +30,28 @@ def test_retained_review_rebuilds_the_recap_from_verified_turns(path_call):
              turn(200, "patient", "They change every week.", "played"),
              turn(400, "patient", "Unplayed fictional line.", "partial")]
     stored = example_v2("review")
-    stored["summary"] = "A private fictional detail that was never spoken."
+    narrative = "You asked about the patient's work shifts. The patient said they change each week."
+    stored["summary"] = narrative if provenance == "verified" else "A private fictional detail that was never spoken."
     stored["summary_evidence"] = [{"turn_id": t["id"], "quote": t["text"]} for t in turns[:2]]
+    if provenance == "lost_evidence":
+        stored["summary_evidence"][1] = {"turn_id": turns[2]["id"], "quote": turns[2]["text"]}
     revision = stored["transcript_revision"]
     with transaction() as session:
         attempt = session.get(PathAttempt, attempt_id, with_for_update=True)
-        attempt.transcript_revision, attempt.review_status = revision, "available"
+        attempt.transcript_revision, attempt.review_status, attempt.transcript_status = revision, "available", "partial"
         session.add(TranscriptSnapshot(attempt_id=attempt.id, revision=revision, turns=turns))
-        session.add(PathReview(attempt_id=attempt.id, revision=revision, content=stored))
+        session.add(PathReview(attempt_id=attempt.id, revision=revision, content=stored,
+                               recap_verified=provenance != "legacy"))
 
     educator_url = f"/v2/studio/paths/{pin.path_id}/steps/{pin.step_id}/attempts/{attempt_id}"
     student = client.get(url, headers=headers).raise_for_status().json()["review"]
     educator = client.get(educator_url, headers=path_token("teacher", "educator", [pin.path_id]),
                           params={"publication_id": str(pin.publication_id)}).raise_for_status().json()["review"]
     assert student == educator
-    assert student["summary"] == "You said “How have your shifts been?” The patient said “They change every week.”"
-    assert student["summary_evidence"] == stored["summary_evidence"]
+    if provenance == "verified":
+        assert student["summary"] == narrative
+    else:
+        assert student["summary"] == (
+            "This recap covers the saved part of the call. "
+            "You asked, “How have your shifts been?” The patient said, “They change every week.”")
+    assert student["summary_evidence"] == [{"turn_id": t["id"], "quote": t["text"]} for t in turns[:2]]

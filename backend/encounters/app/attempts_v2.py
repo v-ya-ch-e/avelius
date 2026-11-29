@@ -153,15 +153,15 @@ def start(body: v2.Start, start_key: StartKey, access: ProductAccess = Depends(l
 
 def _evaluated_review(session, attempt):
     if attempt.phase != "ended" or attempt.review_status != "available" or incomplete_exam(attempt):
-        return None, None
-    result = session.execute(select(PathReview.content, _reviewed_original_passes())
+        return None, None, False
+    result = session.execute(select(PathReview.content, _reviewed_original_passes(), PathReview.recap_verified)
         .join(PathAttempt, PathAttempt.id == PathReview.attempt_id)
         .where(PathReview.attempt_id == attempt.id, PathReview.revision == attempt.transcript_revision)).one_or_none()
     if result is None:
-        return None, None
+        return None, None, False
     review = v2.Review.model_validate(result[0])
     passed = bool(result[1]) if attempt.mode in {"practice", "exam"} and review.score_percent is not None else None
-    return review, passed
+    return review, passed, result[2]
 
 
 def current_review(session, attempt):
@@ -169,18 +169,31 @@ def current_review(session, attempt):
 
 
 def assessment_detail(session, attempt):
-    from .assessment import assessable_turns, conversation_recap
+    from .assessment import assessable_turns
+    from .recap import conversation_recap, practice_focus
 
-    review, passed = _evaluated_review(session, attempt)
+    review, passed, recap_verified = _evaluated_review(session, attempt)
     if review is not None:
-        # Retained reviews can contain model-authored prose. Use the verified
-        # transcript of this revision to build the same public recap for every read.
         snapshot = session.get(TranscriptSnapshot, (attempt.id, review.transcript_revision))
-        turns = {turn["id"]: turn for turn in assessable_turns(snapshot.turns if snapshot else [])}
-        cited = {str(source.turn_id) for outcome in review.objectives for source in outcome.evidence}
-        summary, evidence = conversation_recap(turns, cited)
-        review.summary = summary
-        review.summary_evidence = [Evidence.model_validate(source) for source in evidence]
+        saved = snapshot.turns if snapshot else []
+        turns = {turn["id"]: turn for turn in assessable_turns(saved)}
+        # Only recap text with worker provenance and present evidence may survive a read.
+        valid_sources = []
+        if recap_verified:
+            for source in review.summary_evidence:
+                turn = turns.get(str(source.turn_id))
+                if turn and source.quote.strip() and source.quote in turn["text"]:
+                    valid_sources.append(turn["speaker"])
+        if (len(valid_sources) != len(review.summary_evidence)
+                or set(valid_sources) != {"student", "patient"}):
+            cited = {str(source.turn_id) for outcome in review.objectives for source in outcome.evidence}
+            complete = attempt.transcript_status == "complete" and len(turns) == len(saved)
+            review.summary, evidence = conversation_recap(turns, cited, complete=complete)
+            review.summary_evidence = [Evidence.model_validate(source) for source in evidence]
+        if review.next_step is None:
+            review.next_step = practice_focus(review.summary_evidence, attempt.pin["assessment"]["objectives"],
+                                              [outcome.model_dump() for outcome in review.objectives],
+                                              attempt.pin["brief"]["mode"])
     return v2.Detail(attempt=project(attempt), review=review, passed=passed)
 
 
