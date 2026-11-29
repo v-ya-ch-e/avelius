@@ -13,7 +13,7 @@ import {
 } from "@/lib/api"
 import type { Character, DraftView, PathDraft, Workspace } from "@/lib/contracts"
 import { StudioStartup } from "./workspace-loading"
-import { courseLocationFor, readCourseLocation, writeCourseLocation, type CourseLocation } from "./course-location"
+import { coursesLocationFor, readCoursesLocation, writeCoursesLocation, type CoursesLocation } from "./course-location"
 import { serializeStudioAuth, synchronizeStudioSession, type SessionChange } from "./studio-session-sync"
 import { StudioLegacySignIn } from "./studio-legacy-sign-in"
 
@@ -43,8 +43,8 @@ function legacyCredential(value?: string | null) {
 type Session = Identity & {
   signOut: () => void
   recordPath: (saved: DraftView) => void
-  lastCourse: CourseLocation | null
-  rememberCourse: (location: CourseLocation) => void
+  resumeCoursesHref: string | null
+  rememberCoursesLocation: (location: CoursesLocation) => void
   pending: Pending | null
   remember: (pending: Pending | null) => void
 }
@@ -65,7 +65,7 @@ export function StudioSession({ children }: { children: ReactNode }) {
 function StudioWorkspaceSession({ pathname, children }: { pathname: string | null; children: ReactNode }) {
   const [accessGeneration, setAccessGeneration] = useState(0)
   const [session, setSession] = useState<Identity | null>(null)
-  const [courseLocation, setCourseLocation] = useState<CourseLocation | null>(null)
+  const [coursesLocation, setCoursesLocation] = useState<CoursesLocation | null>(null)
   const [restoring, setRestoring] = useState(true)
   const [pending, remember] = useState<Pending | null>(null)
   const [problem, setProblem] = useState<SessionProblem>()
@@ -82,20 +82,25 @@ function StudioWorkspaceSession({ pathname, children }: { pathname: string | nul
   const authentication = useRef<Authentication | null>(null)
   const tabs = useRef<ReturnType<typeof synchronizeStudioSession> | null>(null)
   const legacyPreferred = useRef(false)
-  const lastCourse = session ? courseLocationFor(courseLocation, session.workspace) : null
+  const lastCoursesLocation = session ? coursesLocationFor(coursesLocation, session.workspace) : null
+  const resumeCoursesHref = lastCoursesLocation === "catalogue" ? "/paths/" : lastCoursesLocation
+    ? builderHref(lastCoursesLocation.pathId, lastCoursesLocation.stepId, lastCoursesLocation.lessonId) : null
   const educatorId = session?.workspace.educator_id
   const currentApi = session?.api
   const rememberEdit = useCallback((value: Pending | null) => {
     if (currentApi && currentApi === live.current) remember(value)
   }, [currentApi])
-  const rememberCourse = useCallback((location: CourseLocation) => {
+  const rememberCoursesLocation = useCallback((location: CoursesLocation) => {
     if (!currentApi || currentApi !== live.current) return
-    setCourseLocation(current => current?.pathId === location.pathId && current.lessonId === location.lessonId
-      && current.stepId === location.stepId ? current : location)
+    setCoursesLocation(current => {
+      if (current && current !== "catalogue" && location !== "catalogue" && current.pathId === location.pathId &&
+        current.lessonId === location.lessonId && current.stepId === location.stepId) return current
+      return location
+    })
   }, [currentApi])
   useEffect(() => {
-    if (educatorId) writeCourseLocation(educatorId, lastCourse)
-  }, [educatorId, lastCourse])
+    if (educatorId) writeCoursesLocation(educatorId, lastCoursesLocation)
+  }, [educatorId, lastCoursesLocation])
   useEffect(() => {
     const detect = (e: Event) => {
       const target = e.target
@@ -136,9 +141,9 @@ function StudioWorkspaceSession({ pathname, children }: { pathname: string | nul
     const next = { generation: generation.current, controller: new AbortController() }
     request.current = next
     setSession(null)
-    setCourseLocation(null)
+    setCoursesLocation(null)
     if (forget) {
-      writeCourseLocation(owner.current?.subject ?? "", null)
+      writeCoursesLocation(owner.current?.subject ?? "", null)
       owner.current = null
       remember(null)
     }
@@ -156,7 +161,7 @@ function StudioWorkspaceSession({ pathname, children }: { pathname: string | nul
         if (!isCurrent()) return
         remember(null)
         if (kind === "path") {
-          setCourseLocation(location => location?.pathId === id ? null : location)
+          setCoursesLocation(location => location && location !== "catalogue" && location.pathId === id ? null : location)
           setSession(active => active && {
             ...active,
             workspace: {
@@ -186,7 +191,7 @@ function StudioWorkspaceSession({ pathname, children }: { pathname: string | nul
     if (source.mode !== owner.current?.mode || subject !== owner.current.subject) remember(null)
     owner.current = { mode: source.mode, subject }
     live.current = next.api
-    setCourseLocation(readCourseLocation(next.workspace))
+    setCoursesLocation(readCoursesLocation(next.workspace))
     if (source.mode === "legacy") {
       legacyCredential(source.token.trim())
       setSession({ ...next, mode: "legacy", account: null })
@@ -381,9 +386,9 @@ function StudioWorkspaceSession({ pathname, children }: { pathname: string | nul
           </Button>} />
       )}
       {session ? (
-        <Context.Provider key={accessGeneration} value={{ ...session, signOut, pending, remember: rememberEdit, recordPath, lastCourse, rememberCourse }}>
+        <Context.Provider key={accessGeneration} value={{ ...session, signOut, pending, remember: rememberEdit, recordPath, resumeCoursesHref, rememberCoursesLocation }}>
           <WorkspaceShell pathname={pathname} account={session.account ?? { display_name: session.workspace.display_name }} onSignOut={signOut}
-            resumeCourseHref={lastCourse ? builderHref(lastCourse.pathId, lastCourse.stepId, lastCourse.lessonId) : "/paths/"}>
+            resumeCourseHref={resumeCoursesHref ?? "/paths/"}>
             {children}
           </WorkspaceShell>
         </Context.Provider>

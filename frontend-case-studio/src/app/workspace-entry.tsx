@@ -14,9 +14,8 @@ import { useStudio } from "./studio-session"
 import { WorkspaceLoading, WorkspaceLoadingPage, WorkspaceLoadingToolbar } from "./workspace-loading"
 
 export function WorkspaceEntry() {
-  const { workspace: { current_path_id: currentPathId }, lastCourse } = useStudio()
-  const href = lastCourse ? builderHref(lastCourse.pathId, lastCourse.stepId, lastCourse.lessonId)
-    : currentPathId ? builderHref(currentPathId) : "/paths/"
+  const { workspace: { current_path_id: currentPathId }, resumeCoursesHref } = useStudio()
+  const href = resumeCoursesHref ?? (currentPathId ? builderHref(currentPathId) : "/paths/")
   const router = useRouter()
   useEffect(() => {
     router.replace(href)
@@ -49,7 +48,8 @@ export function Feedback({
   )
 }
 export function PathsRoute() {
-  const { api, workspace } = useStudio()
+  const { api, workspace, rememberCoursesLocation } = useStudio()
+  useEffect(() => { rememberCoursesLocation("catalogue") }, [rememberCoursesLocation])
   const paths = useStudioRead(workspace.educator_id, (s) => api.workspace(s))
   const loading = paths.state === "loading"
   const ready = paths.state === "ready"

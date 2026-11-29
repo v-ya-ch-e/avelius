@@ -1,6 +1,6 @@
 # Educator workspace
 
-WorkspaceShell keeps the sidebar and educator account mounted across authenticated routes. WorkspacePage displays breadcrumbs beside the toolbar and provides the content landmark. The sidebar resumes the last course from Characters, and the Courses breadcrumb opens the catalogue. PathsCatalogue links each authorized row to the builder.
+WorkspaceShell keeps the sidebar and educator account mounted across authenticated routes. WorkspacePage displays breadcrumbs beside the toolbar and provides the content landmark. From Characters, the sidebar resumes the last Courses location, either the catalogue or an authorized course selection. The Courses breadcrumb opens the catalogue. PathsCatalogue links each authorized row to the builder.
 
 The empty catalogue gives the first-course action primary emphasis. The builder opens the course invitation dialog, which loads or creates one reusable link. Keep invitation codes in the share link's fragment, preserve the idempotency key for a retry and confirm replacement before sending it. [Account API](../../../../docs/account-api.md#courses-and-invitations)
 

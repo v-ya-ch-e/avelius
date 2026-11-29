@@ -60,7 +60,7 @@ function BuilderScreen({
   characters: Character[]
   assets: Assets
 }) {
-  const { api, mode, pending, remember, rememberCourse } = useStudio()
+  const { api, mode, pending, remember, rememberCoursesLocation } = useStudio()
   const router = useRouter(),
     params = useSearchParams()
   const [saved, setSaved] = useState(initial)
@@ -92,8 +92,8 @@ function BuilderScreen({
   const lessonId = lesson?.id ?? null
   const stepId = step?.id ?? null
   useEffect(() => {
-    rememberCourse({ pathId: saved.path_id, lessonId, stepId })
-  }, [rememberCourse, saved.path_id, lessonId, stepId])
+    rememberCoursesLocation({ pathId: saved.path_id, lessonId, stepId })
+  }, [rememberCoursesLocation, saved.path_id, lessonId, stepId])
   const editing = overlay?.kind === "step" ? overlay.stepId : null
   const record = useCallback(
     (draft: StepEdits | null) =>

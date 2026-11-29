@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { incomplete, saved, workspace } from "../../tests/fixtures/studio"
-import { readCourseLocation, resolveCourseSelection, writeCourseLocation } from "./course-location"
+import { readCoursesLocation, resolveCourseSelection, writeCoursesLocation } from "./course-location"
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -21,11 +21,17 @@ describe("course navigation", () => {
       removeItem: (key: string) => storage.delete(key),
     })
     const location = { pathId: incomplete.path_id, lessonId: null, stepId: null }
-    writeCourseLocation(workspace.educator_id, location)
-    expect(readCourseLocation(workspace)).toEqual(location)
-    expect(readCourseLocation({ ...workspace, educator_id: "different-educator" })).toBeNull()
-    expect(readCourseLocation({ ...workspace, paths: workspace.paths.slice(0, 1) })).toBeNull()
-    writeCourseLocation(workspace.educator_id, null)
-    expect(readCourseLocation(workspace)).toBeNull()
+    writeCoursesLocation(workspace.educator_id, location)
+    expect(readCoursesLocation(workspace)).toEqual(location)
+    expect(readCoursesLocation({ ...workspace, educator_id: "different-educator" })).toBeNull()
+    expect(readCoursesLocation({ ...workspace, paths: workspace.paths.slice(0, 1) })).toBeNull()
+
+    writeCoursesLocation(workspace.educator_id, "catalogue")
+    expect(readCoursesLocation(workspace)).toBe("catalogue")
+    expect(readCoursesLocation({ ...workspace, paths: [] })).toBe("catalogue")
+    expect(readCoursesLocation({ ...workspace, educator_id: "different-educator" })).toBeNull()
+
+    writeCoursesLocation(workspace.educator_id, null)
+    expect(readCoursesLocation(workspace)).toBeNull()
   })
 })

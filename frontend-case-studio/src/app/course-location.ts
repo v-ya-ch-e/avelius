@@ -1,16 +1,20 @@
 import { z } from "zod"
 import type { PathDraft, Workspace } from "../lib/contracts"
 
-const storedLocation = z.object({
-  educatorId: z.string(),
+const courseLocation = z.object({
   pathId: z.guid(),
   lessonId: z.guid().nullable(),
   stepId: z.guid().nullable(),
 })
-export type CourseLocation = Omit<z.infer<typeof storedLocation>, "educatorId">
+const storedLocation = z.union([
+  courseLocation.extend({ educatorId: z.string() }),
+  z.object({ educatorId: z.string(), catalogue: z.literal(true) }),
+])
+export type CoursesLocation = z.infer<typeof courseLocation> | "catalogue"
 const storageKey = "avelius.studio.course-location"
 
-export function courseLocationFor(location: CourseLocation | null, workspace: Workspace) {
+export function coursesLocationFor(location: CoursesLocation | null, workspace: Workspace) {
+  if (location === "catalogue") return location
   return location && workspace.paths.some(path => path.path_id === location.pathId) ? location : null
 }
 
@@ -20,12 +24,13 @@ export function resolveCourseSelection(draft: PathDraft, lessonId: string | null
   return { lesson, step }
 }
 
-export function readCourseLocation(workspace: Workspace): CourseLocation | null {
+export function readCoursesLocation(workspace: Workspace): CoursesLocation | null {
   try {
     const stored = storedLocation.safeParse(JSON.parse(sessionStorage.getItem(storageKey) ?? "null"))
     if (stored.success && stored.data.educatorId === workspace.educator_id) {
+      if ("catalogue" in stored.data) return "catalogue"
       const { pathId, lessonId, stepId } = stored.data
-      return courseLocationFor({ pathId, lessonId, stepId }, workspace)
+      return coursesLocationFor({ pathId, lessonId, stepId }, workspace)
     }
   } catch {
     // The current tab can still remember the location in memory.
@@ -33,9 +38,12 @@ export function readCourseLocation(workspace: Workspace): CourseLocation | null 
   return null
 }
 
-export function writeCourseLocation(educatorId: string, location: CourseLocation | null) {
+export function writeCoursesLocation(educatorId: string, location: CoursesLocation | null) {
   try {
-    if (location) sessionStorage.setItem(storageKey, JSON.stringify({ educatorId, ...location }))
+    if (location) {
+      const stored = location === "catalogue" ? { educatorId, catalogue: true } : { educatorId, ...location }
+      sessionStorage.setItem(storageKey, JSON.stringify(stored))
+    }
     else sessionStorage.removeItem(storageKey)
   } catch {
     // Storage is optional for sidebar navigation.
