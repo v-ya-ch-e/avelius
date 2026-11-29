@@ -44,7 +44,7 @@ struct Root: View {
         Group {
           if showsLearn {
             LearnView(
-              selectedBrief: $selectedBrief, openAccount: openAccount,
+              appearance: $appearance, selectedBrief: $selectedBrief, openAccount: openAccount,
               briefDismissed: {
                 dismissingBriefForInvite = false
                 presentInviteIfReady()

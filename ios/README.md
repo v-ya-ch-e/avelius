@@ -1,6 +1,6 @@
 # doubleU for iPhone
 
-Use the moon and sun switch on the welcome screen or in the Learn profile to choose Dark or Light. The change applies immediately throughout the app, including the open sheet, and is saved on this device. Dark is the initial appearance. The profile has a **Sign out** row with an exit icon.
+Use the moon and sun switch on the welcome screen or at the top right of Learn beside the profile button. The change applies immediately and is saved on this device. Dark is the initial appearance. The profile has a **Sign out** row with an exit icon.
 
 Open Avelius.xcodeproj in Xcode, select the Avelius scheme, choose the existing signing team and run on an iPhone running iOS 17 or later. Choose **Sign in**, **Create account**, or **Try sample**. A signed-in learner can tap the course title to switch between enrolled courses, including those waiting for publication. The selected course is saved on the device.
 

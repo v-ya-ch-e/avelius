@@ -110,7 +110,7 @@ struct LearnerAccountSheet: View {
     switch page {
     case .profile:
       LearnerProfile(
-        appearance: $appearance, open: { page = $0 },
+        open: { page = $0 },
         close: { if page == .profile { close() } })
     case .signIn(let code), .create(let code):
       let current = page
@@ -132,7 +132,7 @@ struct LearnerAccountSheet: View {
   }
 }
 
-private struct LearnerAppearancePicker: View {
+struct LearnerAppearancePicker: View {
   @Binding var appearance: LearnerAppearance
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -169,7 +169,6 @@ private struct LearnerAppearancePicker: View {
 }
 
 private struct LearnerProfile: View {
-  @Binding var appearance: LearnerAppearance
   @EnvironmentObject private var session: Session
   @State private var issue = ""
   @State private var signingOut = false
@@ -195,7 +194,6 @@ private struct LearnerProfile: View {
         ActionButton(title: "Sign in") { open(.signIn()) }
         ActionButton(title: "Create account", primary: false) { open(.create()) }
       }
-      LearnerAppearancePicker(appearance: $appearance)
       switch session.accountState {
       case .signedIn, .legacy:
         Divider()

@@ -2,10 +2,12 @@ import AVFAudio
 import SwiftUI
 
 struct LearnView: View {
+  @Binding var appearance: LearnerAppearance
   @Binding var selectedBrief: LearningStep?
   @EnvironmentObject var session: Session
   @ScaledMetric(relativeTo: .body) private var rowHeight: CGFloat = 149
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.dynamicTypeSize) private var textSize
   let openAccount: (LearnerAccountPage) -> Void
   let briefDismissed: () -> Void
   @State private var selectedLessonID: String?
@@ -21,23 +23,18 @@ struct LearnView: View {
   @State private var previewVersion = ""
   @State private var retryingCourse = false
   var body: some View {
+    let headerLayout = textSize.isAccessibilitySize
+      ? AnyLayout(VStackLayout(alignment: .trailing, spacing: 8))
+      : AnyLayout(HStackLayout(spacing: 8))
     VStack(spacing: 0) {
-      HStack(spacing: 10) {
+      headerLayout {
         CourseHeader { openAccount(.invite()) }
-        Spacer()
-        Button {
-          openAccount(.profile)
-        } label: {
-          Group {
-            if session.showingPreview {
-              Text("MS").font(.headline)
-            } else {
-              Image(systemName: "person.fill")
-            }
-          }.frame(width: 44, height: 44).learnerGlass(
-            in: Circle(), tint: Theme.border, interactive: true)
-        }.buttonStyle(.plain).accessibilityLabel("Learner account")
-          .disabled(session.switchingCourse || session.busy)
+          .frame(maxWidth: .infinity, alignment: .leading)
+        HStack(spacing: 8) {
+          LearnerAppearancePicker(appearance: $appearance)
+          profileButton
+        }
+        .fixedSize()
       }.padding(.horizontal, 12).padding(.vertical, 9)
         .background {
           LinearGradient(
@@ -175,6 +172,25 @@ struct LearnView: View {
           Text("This step changed.").onAppear { selectedBrief = nil }
         }
       }
+  }
+
+  private var profileButton: some View {
+    Button {
+      openAccount(.profile)
+    } label: {
+      Group {
+        if session.showingPreview {
+          Text("MS").font(.system(size: 17, weight: .semibold))
+        } else {
+          Image(systemName: "person.fill")
+        }
+      }
+      .frame(width: 44, height: 44)
+      .learnerGlass(in: Circle(), tint: Theme.border, interactive: true)
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel("Learner account")
+    .disabled(session.switchingCourse || session.busy)
   }
 
   @ViewBuilder private var emptyCourse: some View {
