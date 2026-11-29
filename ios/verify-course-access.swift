@@ -7,6 +7,10 @@ private enum Fixture {
   static let ungranted = "00000000-0000-0000-0000-00000000000d"
   static let publication = "00000000-0000-0000-0000-00000000001b"
   static let step = "00000000-0000-0000-0000-00000000002b"
+  static let nextStep = "00000000-0000-0000-0000-00000000002c"
+  static let laterStep = "00000000-0000-0000-0000-00000000002d"
+  static let firstLesson = "00000000-0000-0000-0000-00000000003b"
+  static let laterLesson = "00000000-0000-0000-0000-00000000003c"
   static let token = credential([first.uppercased(), second, first, unpublished])
 
   static func credential(_ grants: [String]) -> String {
@@ -41,15 +45,26 @@ private final class CourseProtocol: URLProtocol {
       case "/v2/paths/" + Fixture.second:
         (status, body) = (200, """
           {"path_id":"\(Fixture.second)","title":"First alphabetically","publication_id":"\(Fixture.publication)",
+           "lessons":[{"id":"\(Fixture.firstLesson)","title":"Opening a call","step_ids":["\(Fixture.step)","\(Fixture.nextStep)"]},
+                      {"id":"\(Fixture.laterLesson)","title":"Follow-up care","description":"Explain the next steps.",
+                       "step_ids":["\(Fixture.laterStep)"]}],
            "steps":[{"step_id":"\(Fixture.step)","mode":"practice","title":"Greeting a patient",
                      "topic":"Opening a call","patient_name":"Sample Patient","portrait_key":"avatar-01-v1",
-                     "task":"Say hello","estimated_minutes":2}]}
+                     "task":"Say hello","estimated_minutes":2},
+                    {"step_id":"\(Fixture.nextStep)","mode":"practice","title":"Asking an open question",
+                     "topic":"Opening a call","patient_name":"Sample Patient","portrait_key":"avatar-01-v1",
+                     "task":"Ask an open question","estimated_minutes":2},
+                    {"step_id":"\(Fixture.laterStep)","mode":"practice","title":"Planning follow-up",
+                     "topic":"Follow-up care","patient_name":"Sample Patient","portrait_key":"avatar-01-v1",
+                     "task":"Explain follow-up","estimated_minutes":2}]}
           """)
       case "/v2/paths/" + Fixture.second + "/progress":
         precondition(url.query == "publication_id=" + Fixture.publication)
         (status, body) = (200, """
           {"path_id":"\(Fixture.second)","publication_id":"\(Fixture.publication)",
-           "steps":[{"step_id":"\(Fixture.step)","completed":true,"can_start":true}]}
+           "steps":[{"step_id":"\(Fixture.step)","completed":true,"can_start":true},
+                    {"step_id":"\(Fixture.nextStep)","completed":false,"can_start":true},
+                    {"step_id":"\(Fixture.laterStep)","completed":false,"can_start":false}]}
           """)
       case "/v2/paths/" + Fixture.unpublished:
         (status, body) = (404, "{}")
@@ -312,6 +327,11 @@ private final class AccountProtocol: URLProtocol {
     precondition(course?.steps.first?.title == "Greeting a patient")
     precondition(course?.steps.first?.status == "completed")
     precondition(course?.steps.first?.portraitKey == "avatar-01-v1")
+    precondition(course?.lessonIndex(selecting: nil) == 0)
+    precondition(course?.lessonIndex(selecting: Fixture.laterLesson) == 1)
+    precondition(course?.lessons.last?.description == "Explain the next steps.")
+    precondition(course?.lessons.last?.steps.first?.status == "locked")
+    precondition(course?.lessons.last?.steps.first?.canStart == false)
     let progress = try await secondCourse.liveProgress(for: Fixture.step)
     let goal = progress.objectives[0]
     precondition(goal.status == .partlyDemonstrated)

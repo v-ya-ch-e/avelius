@@ -13,9 +13,7 @@ struct LearnView: View {
   @State private var selectedLessonID: String?
   private var lessons: [Lesson] { session.course?.lessons ?? [] }
   private var lessonIndex: Int? {
-    lessons.firstIndex { $0.id == selectedLessonID && $0.available }
-      ?? lessons.firstIndex { $0.available && $0.completed < $0.steps.count }
-      ?? lessons.lastIndex { $0.available }
+    session.course?.lessonIndex(selecting: selectedLessonID)
   }
   private var visibleSteps: [LearningStep] {
     lessonIndex.map { lessons[$0].steps } ?? []
@@ -112,16 +110,10 @@ struct LearnView: View {
                 Capsule().fill(step.status == "completed" ? Theme.mint : Theme.border).frame(height: 4)
               }
             }.accessibilityHidden(true)
-            if let next, !next.available {
-              Label("Next: " + next.title + " · Locked", systemImage: "lock.fill")
-                .font(.caption2).foregroundStyle(Theme.muted)
-                .accessibilityHint("Complete this lesson to unlock the next one.")
-            }
           }.frame(maxWidth: .infinity, alignment: .leading).accessibilityElement(children: .combine)
-          IconControl(symbol: next?.available == false ? "lock.fill" : "chevron.forward",
-                      label: next.map { ($0.available ? "Next lesson, " : "Locked lesson, ") + $0.title } ?? "Last lesson") {
+          IconControl(symbol: "chevron.forward", label: next.map { "Next lesson, " + $0.title } ?? "Last lesson") {
             selectedLessonID = next?.id
-          }.disabled(next?.available != true)
+          }.disabled(next == nil)
         }.padding(.horizontal, 16).padding(.vertical, 12)
           .learnerGlass(in: RoundedRectangle(cornerRadius: Theme.radius), tint: Theme.panel)
           .padding(.horizontal, Theme.inset).padding(.vertical, 6)

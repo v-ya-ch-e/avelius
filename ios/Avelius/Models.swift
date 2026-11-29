@@ -58,13 +58,18 @@ struct Course: Equatable {
     }
     lessons = result
   }
+
+  func lessonIndex(selecting lessonID: String?) -> Int? {
+    lessons.firstIndex { $0.id == lessonID }
+      ?? lessons.firstIndex { $0.completed < $0.steps.count }
+      ?? lessons.indices.last
+  }
 }
 struct Lesson: Equatable, Identifiable {
   let id, title: String
   let description: String?
   var steps: [LearningStep]
   var completed: Int { steps.filter { $0.status == "completed" }.count }
-  var available: Bool { steps.first?.canStart == true }
 }
 
 struct LearningStep: Codable, Identifiable, Equatable {
