@@ -75,6 +75,8 @@
   --studio-ease: cubic-bezier(.2, .75, .25, 1);
   --studio-enter: 240ms;
   --studio-exit: 170ms;
+  --studio-sheet-enter: 340ms;
+  --studio-sheet-exit: 220ms;
 }
 
 :root.dark {
@@ -147,8 +149,8 @@
   [data-slot=sheet-content][data-side=left] { --sheet-offset: -100%; }
   [data-slot=sheet-content][data-side=top] { --sheet-offset: 0, -100%; }
   [data-slot=sheet-content][data-side=bottom] { --sheet-offset: 0, 100%; }
-  [data-slot=sheet-content][data-state=open] { animation: studio-sheet-in 340ms var(--studio-ease) both; }
-  [data-slot=sheet-content][data-state=closed] { animation: studio-sheet-out 220ms ease-in both; }
+  [data-slot=sheet-content][data-state=open] { animation: studio-sheet-in var(--studio-sheet-enter) var(--studio-ease) both; }
+  [data-slot=sheet-content][data-state=closed] { animation: studio-sheet-out var(--studio-sheet-exit) ease-in both; }
 
   :is([role=menu], [role=listbox])[data-state] {
     transform-origin: var(--radix-dropdown-menu-content-transform-origin, var(--radix-select-content-transform-origin, center));

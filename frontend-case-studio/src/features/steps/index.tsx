@@ -155,7 +155,7 @@ export function StepEditor({api,opened,stepId,lessonId,characters,assets,initial
   return <EditorSheet title={step?.mode==="exam"?"Edit exam":persisted?"Edit practice step":"Add practice step"}
     saveLabel={saveLabel} dirty={dirty} busy={busy} onSave={save} onCancel={abandon} returnFocus={returnFocus}
     context={lesson && <LessonContext key={lesson.id} lesson={lesson} number={lessonIndex + 1} activeStepId={editingId}
-      steps={pending.steps.filter(item=>item.lesson_id===lesson.id)} />}>
+      characters={latestCharacters} steps={pending.steps.filter(item=>item.lesson_id===lesson.id && item.title.trim())} />}>
     <div className="grid gap-5">
       {message && <p role="alert" className="rounded-lg border p-3">{message}</p>}
       {issues.length>0 && <ul aria-label="Fields to review" className="grid gap-2">{issues.map((issue,index)=><li key={index}>

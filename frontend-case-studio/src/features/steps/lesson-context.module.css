@@ -1,112 +1,65 @@
-.card {
+.slot {
   min-width: 0;
   margin-block-end: 1.25rem;
-  padding: .875rem 1rem;
+}
+
+.card {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius-xl);
   background: var(--surface);
   color: var(--foreground);
-  overflow-wrap: anywhere;
 }
 
-.header {
-  display: flex;
-  align-items: flex-start;
-  gap: .875rem;
-}
-
-.icon {
-  display: grid;
-  flex: none;
-  width: 2.5rem;
-  height: 2.5rem;
-  place-items: center;
-  border-radius: var(--radius-md);
-  background: var(--accent);
-  color: var(--link);
-}
-
-.heading { min-width: 0; }
-.caption, .more { color: var(--muted-foreground); font-size: .8125rem; }
-.caption { font-weight: 600; }
-.title { font-size: 1.125rem; font-weight: 600; line-height: 1.25; }
-.description { margin-block-start: .75rem; color: var(--muted-foreground); font-size: .875rem; white-space: pre-wrap; }
-.title, .description, .stepTitle {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  overflow: hidden;
-}
-.steps { display: none; }
+.card > ol { display: none; }
 
 @media (min-width: 70rem) and (min-height: 34rem) {
-  .card {
+  .slot {
     position: absolute;
     inset-block-start: clamp(2rem, 15vh, 8.5rem);
     inset-inline-end: calc(100% + 1.5rem);
-    width: min(24rem, calc(100vw - 47rem));
+    width: min(30rem, calc(100vw - 47rem));
     margin: 0;
-    padding: 1.25rem;
-    background: var(--card);
+  }
+
+  .card {
+    max-block-size: calc(100dvh - clamp(2rem, 15vh, 8.5rem) - 1.5rem);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 16px;
     box-shadow: 0 24px 60px -18px rgb(4 11 24 / .54), 0 3px 10px rgb(4 11 24 / .12);
-    transform-origin: right center;
+    transform-origin: left top;
   }
 
-  .title { font-size: 1.375rem; }
-
-  .steps {
-    display: grid;
-    gap: .375rem;
-    margin-block-start: 1rem;
-    padding-block-start: .75rem;
-    border-block-start: 1px solid var(--border);
-  }
-
-  .step {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    align-items: center;
-    gap: .625rem;
-    padding: .375rem .5rem;
-    border-radius: var(--radius-md);
-    background: var(--surface);
-    font-size: .875rem;
-  }
-
-  .step[aria-current="true"] { background: var(--accent); }
-  .stepTitle { -webkit-line-clamp: 2; }
-
-  .marker {
-    display: grid;
-    width: 1.625rem;
-    height: 1.625rem;
-    place-items: center;
-    border-radius: var(--radius-sm);
-    background: var(--card);
-    color: var(--muted-foreground);
-    font-weight: 600;
-  }
-
-  .marker[data-exam] { background: var(--mint-surface); color: var(--mint); }
-  .more { padding-inline: .5rem; }
+  .card > ol { display: grid; }
+  .step { grid-template-columns: minmax(0, 1fr); }
+  .row { display: flex; gap: 8px; padding: 8px 10px; align-items: center; }
 
   :global([data-slot="sheet-content"][data-state="open"]) .card {
-    animation: lesson-rise 420ms var(--studio-ease) 110ms both;
+    animation: lesson-rise var(--studio-sheet-enter) var(--studio-ease) both;
   }
 
   :global([data-slot="sheet-content"][data-state="closed"]) .card {
-    animation: lesson-fade 155ms ease-in both;
+    animation: lesson-return var(--studio-sheet-exit) ease-in both;
   }
 }
 
 @keyframes lesson-rise {
-  from { opacity: 0; transform: translate3d(.75rem, 1.25rem, 0) scale(.96); }
+  from {
+    opacity: .3;
+    transform: translate3d(calc(var(--lesson-from-x, 12px) - var(--lesson-entry-offset, 0px)), var(--lesson-from-y, 20px), 0) scale(.98);
+  }
   to { opacity: 1; transform: none; }
 }
 
-@keyframes lesson-fade {
+@keyframes lesson-return {
   from { opacity: 1; transform: none; }
-  to { opacity: 0; transform: translate3d(0, .5rem, 0) scale(.99); }
+  to {
+    opacity: 0;
+    transform: translate3d(calc(var(--lesson-from-x, 0px) - var(--lesson-exit-offset, 0px)), var(--lesson-from-y, 12px), 0) scale(.98);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

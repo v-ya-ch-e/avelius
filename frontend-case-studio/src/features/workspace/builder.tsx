@@ -12,6 +12,7 @@ import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { lessonDescriptionLimit, orderStepsByLesson, type Character, type DraftView, type Lesson, type PathDraft, type Step } from "@/lib/contracts"
 import { builderHref, Chip, WorkspaceIcon, WorkspaceLink } from "./shared"
+import { LessonHeading, LessonStepContent, stepAssignment } from "./lesson-rows"
 import { originalPosition, reorderDraft, samePosition, type SortItem, type SortPosition } from "./reorder"
 import { useCourseSort } from "./use-course-sort"
 import styles from "./workspace.module.css"
@@ -29,15 +30,6 @@ type Props = {
   busy?: boolean
 }
 
-function assignment(step: Step, characters: Character[]) {
-  const exact = characters.find(c => c.id === step.character_id && c.revision === step.character_revision)
-  const difficulty = step.difficulty_override || exact?.default_difficulty
-  return {
-    patient: exact?.name ?? (step.character_id ? "Character revision unavailable" : "Choose a character"),
-    level: difficulty ? difficulty[0].toUpperCase() + difficulty.slice(1) : "Difficulty unavailable",
-  }
-}
-
 export function CourseBuilder({ saved, characters, selectedLessonId, selectedStepId, onSelect, onAdd, onEdit, onSave, busy }: Props) {
   const [pendingMove, setPendingMove] = useState<PathDraft | null>(null)
   const [lessonEditor, setLessonEditor] = useState<(Omit<Lesson, "id"> & { id: string | null }) | null>(null)
@@ -48,7 +40,7 @@ export function CourseBuilder({ saved, characters, selectedLessonId, selectedSte
   const { steps, lessons } = pendingMove ?? saved.draft
   const selected = steps.find(step => step.id === selectedStepId)
   const activeLesson = lessons.find(lesson => lesson.id === (selected?.lesson_id ?? selectedLessonId))
-  const activeAssignment = selected && assignment(selected, characters)
+  const activeAssignment = selected && stepAssignment(selected, characters)
   const descriptionLength = [...(lessonEditor?.description?.trim() ?? "")].length
   const descriptionTooLong = descriptionLength > lessonDescriptionLimit
   const busyEditing = Boolean(busy || pendingMove || lessonEditor)
@@ -149,16 +141,13 @@ export function CourseBuilder({ saved, characters, selectedLessonId, selectedSte
                     title="Reorder lesson" aria-label={`Reorder lesson: ${lesson.title}`} {...handle({ kind: "lesson", id: lesson.id })}>
                     <GripVertical aria-hidden="true" />
                   </Button>}
-                  <div className="min-w-0">
-                    <h3 id={`lesson-${lesson.id}`}>
-                      <WorkspaceLink href={builderHref(saved.path_id, null, lesson.id)} allowNavigation={() => !locked}
-                        aria-current={selectedLessonId === lesson.id && !selected ? "location" : undefined}
-                        className="rounded-sm underline-offset-4 hover:underline">
-                        {lessonIndex + 1}. {lesson.title}
-                      </WorkspaceLink>
-                    </h3>
-                    <p>{members.length} {members.length === 1 ? "step" : "steps"}</p>
-                  </div>
+                  <LessonHeading id={`lesson-${lesson.id}`} count={members.length} title={
+                    <WorkspaceLink href={builderHref(saved.path_id, null, lesson.id)} allowNavigation={() => !locked}
+                      aria-current={selectedLessonId === lesson.id && !selected ? "location" : undefined}
+                      className="rounded-sm underline-offset-4 hover:underline">
+                      {lessonIndex + 1}. {lesson.title}
+                    </WorkspaceLink>
+                  } />
                 </div>
                 <div className={lessonStyles.actions}>
                   <Button id={`add-step-${lesson.id}`} size="sm" variant="ghost" onClick={() => onAdd(lesson.id)}
@@ -199,12 +188,7 @@ export function CourseBuilder({ saved, characters, selectedLessonId, selectedSte
                   <Button type="button" variant="ghost" className={styles.stepRow}
                     aria-disabled={locked || undefined} aria-pressed={step.id === selected?.id}
                     onClick={() => { if (!locked) onSelect(step.id) }}>
-                    <span aria-hidden="true" className={styles.ordinal} data-exam={step.mode === "exam"}>{step.mode === "practice" ? order + 1 : "E"}</span>
-                    <span className={styles.stepText}>
-                      <strong>{step.title}</strong>
-                      <small><WorkspaceIcon name="person-small" />{assignment(step, characters).patient}</small>
-                    </span>
-                    <Chip icon={step.mode === "practice" ? "student" : "exam-small"} mint={step.mode === "exam"}>{step.mode === "practice" ? "Practice" : "Exam"}</Chip>
+                    <LessonStepContent step={step} order={order + 1} characters={characters} />
                     <WorkspaceIcon name="chevron-small" />
                   </Button>
                 </li>)}
