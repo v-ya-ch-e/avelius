@@ -1,4 +1,4 @@
-import { orderStepsByLesson, type Character, type DraftView, type FieldIssue, type Objective, type PathDraft, type Step } from "@/lib/contracts"
+import { orderStepsByLesson, type Character, type DraftView, type FieldIssue, type PathDraft, type Step } from "../../lib/contracts"
 
 export type PendingStepEdit = { opened: DraftView; pending: PathDraft; stepId: string }
 
@@ -37,8 +37,10 @@ export function locateIssue(issue: FieldIssue, draft: PathDraft, fallbackId: str
     difficulty_override:"step-difficulty",
   }
   const assignmentFields = new Set(["public_situation","opening","situation","missing_detail_reply","required_patient_name","case_id","estimated_minutes","task"])
+  const references = !nestedKey || nestedKey === "fact_ids" || nestedKey === "reaction_ids"
+  const assessmentId = objective ? `objective-${objective.id}${references ? "-references" : ""}` : "step-objectives"
   const focusId = mainFields[field] || (assignmentFields.has(field) ? "assignment-"+field :
-    objective ? "objective-"+objective.id : "step-assignment")
+    field === "objectives" ? assessmentId : "step-assignment")
   const fieldLabels: Record<string,string> = {
     public_focus: step?.mode === "exam" ? "Private criterion" : "Public practice focus",
     demonstrated:"Observable action for full evidence", partly_demonstrated:"Partial evidence",
@@ -50,35 +52,6 @@ export function locateIssue(issue: FieldIssue, draft: PathDraft, fallbackId: str
     group: field === "facts" ? `Fact ${ordinal+1}` : field === "reactions" ? `Reaction ${ordinal+1}` : undefined,
     nestedLabel:fieldLabels[nestedKey], label:[step?.title || "Draft",field === "lesson_id" ? "Lesson" : field?.replaceAll("_"," "),nestedKey?.replaceAll("_"," ")].filter(Boolean).join(" · ") }
 }
-
-export const templates = {
-  "Open and listen": {
-    public_focus:"Invite the patient to explain what brings them in.",
-    demonstrated:"Use an open invitation and give the patient room to describe their concern.",
-    partly_demonstrated:"Invite the concern but narrow the discussion before the patient can finish.",
-    opportunity:"The learner opens the conversation with the patient.",
-  },
-  "Clarify and summarize": {
-    public_focus:"Clarify one detail and check your summary with the patient.",
-    demonstrated:"Follow up on a detail the patient shares, then check whether a summary captures their meaning.",
-    partly_demonstrated:"Ask a relevant follow-up or offer a summary without checking it.",
-    opportunity:"The patient describes an experience the learner can follow up on.",
-  },
-  "Confirm next steps": {
-    public_focus:"Check what the patient understands about the agreed next step.",
-    demonstrated:"Invite the patient to explain the next step in their own words and respond to their understanding.",
-    partly_demonstrated:"Ask whether the next step makes sense without exploring the patient's understanding.",
-    opportunity:"A next step has been discussed with the patient.",
-  },
-  "Acknowledge concern": {
-    public_focus:"Acknowledge the concern the patient expresses.",
-    demonstrated:"Recognize the specific concern and invite the patient to say more about it.",
-    partly_demonstrated:"Acknowledge a feeling without connecting it to the patient's concern.",
-    opportunity:"The patient expresses a concern.",
-  },
-} satisfies Record<string, Pick<Objective,"public_focus"|"demonstrated"|"partly_demonstrated"|"opportunity">>
-
-export type TemplateName = keyof typeof templates
 
 export function conflictValue(source: PathDraft, pointer: string) {
   let value: unknown = source

@@ -4,40 +4,22 @@ import { useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { SelectField } from "@/components/ui/select-field"
-import { Textarea } from "@/components/ui/textarea"
 import styles from "@/components/ui/choice.module.css"
 import { CharacterPicker, DifficultyChoices, titleCase } from "@/features/characters"
 import type { Assets, Character, Step } from "@/lib/contracts"
 import { cn } from "@/lib/utils"
-import { asPractice, templates, type TemplateName } from "./model"
+import { asPractice } from "./model"
 
-type Props = { step: Step; otherExam?: string; characters: Character[]; assets: Assets; disabled: boolean; onChange: (step:Step)=>void }
+type Props = { step: Step; otherExam?: string; characters: Character[]; assets: Assets; onChange: (step:Step)=>void }
 
-export function StepFields({step, otherExam, characters, assets, disabled, onChange}: Props) {
+export function StepFields({step, otherExam, characters, assets, onChange}: Props) {
   const [confirmMode,setConfirmMode] = useState<Step["mode"] | null>(null)
-  const [template,setTemplate] = useState<TemplateName|null>(null)
-  const [replaceId,setReplaceId] = useState("")
   const character = characters.find(c => c.id === step.character_id)
-  const exam = step.mode === "exam"
-  const suggestions: TemplateName[] = exam ? ["Acknowledge concern","Confirm next steps","Clarify and summarize"] :
-    ["Open and listen","Clarify and summarize","Confirm next steps"]
-  const section = exam ? "Exam grading criteria" : "Practice objectives"
   function changeMode(mode: Step["mode"]) {
     setConfirmMode(null)
-    setTemplate(null)
-    setReplaceId("")
     onChange(mode === "practice"
       ? asPractice(step)
       : {...step, mode})
-  }
-  function applyTemplate(name:TemplateName) {
-    const selected = step.objectives.find(o=>o.id===replaceId)
-    const content = templates[name]
-    const objectives = selected ? step.objectives.map(o=>o.id === replaceId ? {...o,...content} : o)
-      : [...step.objectives,{...content,id:crypto.randomUUID(),fact_ids:[],reaction_ids:[]}]
-    onChange({...step,objectives})
-    setTemplate(null);setReplaceId("")
   }
   return <>
     <fieldset id="step-mode" aria-describedby="step-mode-help">
@@ -78,27 +60,5 @@ export function StepFields({step, otherExam, characters, assets, disabled, onCha
         {step.difficulty_override && <Button type="button" variant="outline" size="sm" onClick={()=>onChange({...step,difficulty_override:null})}>Use character default</Button>}
       </div>
     </div>
-    <fieldset><legend className="mb-2 font-medium">{section}</legend>
-      <div className="grid gap-2">
-        {step.objectives.length===0 && <p className="text-sm text-muted-foreground">Choose a suggestion or add an objective in Case content and assessment.</p>}
-        {step.objectives.map((o,i)=><Textarea key={o.id} aria-label={`${exam?"Private criterion":"Practice focus"} ${i+1}`}
-          className="min-h-[54px] rounded-[24px] px-4" maxLength={160} value={o.public_focus} onChange={e=>onChange({...step,
-            objectives:step.objectives.map(row=>row.id===o.id?{...row,public_focus:e.target.value}:row)})}/>)}
-      </div>
-      <div className="mt-2 grid gap-2 sm:grid-cols-3">{suggestions.map(s=><Button type="button" className="whitespace-normal aria-pressed:border-ring aria-pressed:bg-accent" variant="outline" key={s} aria-pressed={template===s} onClick={()=>{setTemplate(s);setReplaceId("")}}>{s}</Button>)}</div>
-      {template && <div key={template} className="mt-3 grid gap-2 rounded-lg border bg-secondary p-3 text-sm" aria-label="Suggested objective" data-studio-enter>
-        <strong>{templates[template].public_focus}</strong><p>Full evidence · {templates[template].demonstrated}</p>
-        <p>Partial evidence · {templates[template].partly_demonstrated}</p><p>Opportunity · {templates[template].opportunity}</p>
-        <Label htmlFor="step-apply-suggestion">Apply suggestion</Label>
-        <SelectField id="step-apply-suggestion" value={replaceId} onValueChange={setReplaceId} disabled={disabled} options={[
-          { value: "", label: "Add an objective" },
-          ...step.objectives.map((o,i)=>({ value: o.id, label: `Replace objective ${i+1} · ${o.public_focus}` })),
-        ]} />
-        <div className="flex flex-wrap gap-2"><Button type="button" size="sm" disabled={!replaceId && step.objectives.length>=16} onClick={()=>applyTemplate(template)}>
-          {replaceId ? "Replace selected wording" : "Add suggested objective"}</Button>
-        <Button type="button" size="sm" variant="outline" onClick={()=>setTemplate(null)}>Dismiss suggestion</Button></div>
-      </div>}
-      {exam && <p className="mt-3 text-sm text-mint">Learners see the criteria only after completing the call.</p>}
-    </fieldset>
   </>
 }

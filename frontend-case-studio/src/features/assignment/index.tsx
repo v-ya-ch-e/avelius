@@ -21,12 +21,14 @@ function Field({
   value,
   onChange,
   id,
+  maxLength,
   multi = false,
 }: {
   label: string
   value: string
   onChange: (v: string) => void
   id?: string
+  maxLength?: number
   multi?: boolean
 }) {
   const generated = useId()
@@ -36,14 +38,14 @@ function Field({
         {label}
       </label>
       {multi ? (
-        <Textarea id={id ?? generated} value={value} onChange={(e) => onChange(e.target.value)} />
+        <Textarea id={id ?? generated} maxLength={maxLength} value={value} onChange={(e) => onChange(e.target.value)} />
       ) : (
         <Input id={id ?? generated} value={value} onChange={(e) => onChange(e.target.value)} />
       )}
     </div>
   )
 }
-export const emptyObjective = (): Objective => ({
+const emptyObjective = (): Objective => ({
   id: crypto.randomUUID(),
   public_focus: "",
   demonstrated: "",
@@ -81,6 +83,8 @@ export function AssignmentEditor({ step, cases, characters, disabled, onChange, 
   const [review, setReview] = useState<AssignmentReview | null>(null)
   const [reviewState, setReviewState] = useState("")
   const current = cases.find((c) => c.id === step.case_id)
+  const exam = step.mode === "exam"
+  const objectiveName = exam ? "criterion" : "objective"
   const patient = characters.find((c) => c.id === step.character_id)
   const conflict = current?.required_patient_name && current.required_patient_name !== patient?.name
   function update(changes: Partial<Step>) {
@@ -98,6 +102,20 @@ export function AssignmentEditor({ step, cases, characters, disabled, onChange, 
   function editObjective(row: Objective) {
     update({ objectives: step.objectives.map((o) => (o.id === row.id ? row : o)) })
   }
+  function addObjective() {
+    const objective = emptyObjective()
+    update({ objectives: [...step.objectives, objective] })
+    requestAnimationFrame(() => {
+      const row = document.getElementById(`objective-${objective.id}`)
+      const details = row?.querySelector("details")
+      if (details) details.open = true
+      row?.querySelector("textarea")?.focus()
+    })
+  }
+  function removeObjective(id: string) {
+    update({ objectives: step.objectives.filter((row) => row.id !== id) })
+    requestAnimationFrame(() => document.getElementById("step-objectives")?.focus())
+  }
   async function readReview() {
     if (!loadSavedAssignment) return
     setReview(null)
@@ -109,12 +127,113 @@ export function AssignmentEditor({ step, cases, characters, disabled, onChange, 
       setReviewState(reason instanceof Error ? reason.message : "The saved assignment is unavailable.")
     }
   }
-  return (
-    <details className="rounded-xl border p-4">
-      <summary className="cursor-pointer font-medium">Case content and assessment</summary>
+  return <>
+    <section className="grid gap-3" aria-labelledby="step-assessment-heading">
+      <h3 id="step-assessment-heading" className="font-medium">{exam ? "Exam grading criteria" : "Practice objectives"}</h3>
+      {step.objectives.map((o, i) => (
+        <fieldset key={o.id} id={`objective-${o.id}`} className={group}>
+          <legend className="sr-only">{exam ? "Criterion" : "Objective"} {i + 1}</legend>
+          <Field
+            label={exam ? "Private criterion" : "Public practice focus"}
+            value={o.public_focus}
+            onChange={(v) => editObjective({ ...o, public_focus: v })}
+            maxLength={160}
+            multi
+          />
+          <details>
+            <summary className="cursor-pointer text-sm font-medium">Scoring details</summary>
+            <div className="mt-3 grid gap-3">
+              <Field
+                label="Observable action for full evidence"
+                value={o.demonstrated}
+                onChange={(demonstrated) => editObjective({ ...o, demonstrated })}
+              />
+              <Field
+                label="Partial evidence"
+                value={o.partly_demonstrated}
+                onChange={(v) => editObjective({ ...o, partly_demonstrated: v })}
+              />
+              <Field
+                label="Opportunity to demonstrate"
+                value={o.opportunity}
+                onChange={(opportunity) => editObjective({ ...o, opportunity })}
+              />
+              <div id={`objective-${o.id}-references`} className="grid gap-3 empty:hidden">
+                {(["fact_ids", "reaction_ids"] as const).map((key) => {
+                  const options =
+                    key === "fact_ids"
+                      ? (current?.facts ?? []).map((f) => ({ id: f.id, label: f.patient_wording }))
+                      : (current?.reactions ?? []).map((r) => ({ id: r.id, label: r.trigger }))
+                  const missing = o[key].filter((id) => !options.some((r) => r.id === id))
+                  if (!options.length && !missing.length) return null
+                  return (
+                    <fieldset key={key} className="grid gap-1">
+                      <legend className="text-sm">
+                        {key === "fact_ids" ? "Referenced facts" : "Referenced reactions"}
+                      </legend>
+                      {options.map((row) => (
+                        <label key={row.id} className="flex items-start gap-2 text-sm">
+                          <input
+                            type="checkbox"
+                            checked={o[key].includes(row.id)}
+                            onChange={(e) =>
+                              editObjective({
+                                ...o,
+                                [key]: e.target.checked
+                                  ? [...o[key], row.id]
+                                  : o[key].filter((id) => id !== row.id),
+                              })
+                            }
+                          />
+                          {row.label || "Untitled reference"}
+                        </label>
+                      ))}
+                      {missing.length > 0 && (
+                        <div role="alert">
+                          A referenced item is missing.{" "}
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() =>
+                              editObjective({ ...o, [key]: o[key].filter((id) => !missing.includes(id)) })
+                            }
+                          >
+                            Remove broken references
+                          </Button>
+                        </div>
+                      )}
+                    </fieldset>
+                  )
+                })}
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                className="justify-self-start"
+                onClick={() => removeObjective(o.id)}
+              >
+                Remove {objectiveName}
+              </Button>
+            </div>
+          </details>
+        </fieldset>
+      ))}
+      <Button
+        id="step-objectives"
+        type="button"
+        variant="outline"
+        className="justify-self-start"
+        disabled={step.objectives.length >= 16}
+        onClick={addObjective}
+      >
+        Add {objectiveName}
+      </Button>
+    </section>
+    <details id="step-assignment" className="rounded-xl border p-4">
+      <summary className="cursor-pointer font-medium">Case setup</summary>
       <div className="mt-5 grid gap-6">
         <section className="grid gap-3">
-          <h3 className="text-lg font-medium">Learner brief</h3>
           <div className="grid min-w-0 gap-1.5">
             <label htmlFor="assignment-case_id" className="text-sm font-medium">Authored case</label>
             <SelectField
@@ -148,13 +267,15 @@ export function AssignmentEditor({ step, cases, characters, disabled, onChange, 
               multi
             />
           )}
-          <Field
-            id="assignment-task"
-            label="Learner task"
-            value={step.task}
-            onChange={(task) => update({ task })}
-            multi
-          />
+          {!exam && (
+            <Field
+              id="assignment-task"
+              label="Learner task"
+              value={step.task}
+              onChange={(task) => update({ task })}
+              multi
+            />
+          )}
           <label htmlFor="assignment-estimated_minutes">
             Estimated minutes
             <Input
@@ -322,95 +443,6 @@ export function AssignmentEditor({ step, cases, characters, disabled, onChange, 
             </Button>
           </section>
         )}
-        <section className="grid gap-4">
-          <h3 className="text-lg font-medium">Assessment rubric</h3>
-          {step.objectives.map((o, i) => (
-            <fieldset key={o.id} id={`objective-${o.id}`} className={group}>
-              <legend>Objective {i + 1}</legend>
-              <Field
-                label={step.mode === "exam" ? "Private criterion" : "Public practice focus"}
-                value={o.public_focus}
-                onChange={(v) => editObjective({ ...o, public_focus: v })}
-              />
-              <Field
-                label="Observable action for full evidence"
-                value={o.demonstrated}
-                onChange={(demonstrated) => editObjective({ ...o, demonstrated })}
-              />
-              <Field
-                label="Partial evidence"
-                value={o.partly_demonstrated}
-                onChange={(v) => editObjective({ ...o, partly_demonstrated: v })}
-              />
-              <Field
-                label="Opportunity to demonstrate"
-                value={o.opportunity}
-                onChange={(opportunity) => editObjective({ ...o, opportunity })}
-              />
-              {(["fact_ids", "reaction_ids"] as const).map((key) => {
-                const options =
-                  key === "fact_ids"
-                    ? (current?.facts ?? []).map((f) => ({ id: f.id, label: f.patient_wording }))
-                    : (current?.reactions ?? []).map((r) => ({ id: r.id, label: r.trigger }))
-                const missing = o[key].filter((id) => !options.some((r) => r.id === id))
-                return (
-                  <fieldset key={key} className="grid gap-1">
-                    <legend className="text-sm">
-                      {key === "fact_ids" ? "Referenced facts" : "Referenced reactions"}
-                    </legend>
-                    {options.map((row) => (
-                      <label key={row.id} className="flex items-start gap-2 text-sm">
-                        <input
-                          type="checkbox"
-                          checked={o[key].includes(row.id)}
-                          onChange={(e) =>
-                            editObjective({
-                              ...o,
-                              [key]: e.target.checked
-                                ? [...o[key], row.id]
-                                : o[key].filter((id) => id !== row.id),
-                            })
-                          }
-                        />
-                        {row.label || "Untitled reference"}
-                      </label>
-                    ))}
-                    {missing.length > 0 && (
-                      <div role="alert">
-                        A referenced item is missing.{" "}
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          onClick={() =>
-                            editObjective({ ...o, [key]: o[key].filter((id) => !missing.includes(id)) })
-                          }
-                        >
-                          Remove broken references
-                        </Button>
-                      </div>
-                    )}
-                  </fieldset>
-                )
-              })}
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => update({ objectives: step.objectives.filter((row) => row.id !== o.id) })}
-              >
-                Remove objective {i + 1}
-              </Button>
-            </fieldset>
-          ))}
-          <Button
-            type="button"
-            variant="outline"
-            disabled={step.objectives.length >= 16}
-            onClick={() => update({ objectives: [...step.objectives, emptyObjective()] })}
-          >
-            Add objective
-          </Button>
-        </section>
         {loadSavedAssignment && (
           <section className={group}>
             <h3>Saved patient assignment</h3>
@@ -451,5 +483,5 @@ export function AssignmentEditor({ step, cases, characters, disabled, onChange, 
         )}
       </div>
     </details>
-  )
+  </>
 }
