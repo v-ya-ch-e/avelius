@@ -61,7 +61,7 @@
 .stepRow:not([aria-disabled=true]):is(:hover, :focus-visible) > .icon:last-child,
 .pathRow:is(:hover, :focus-within) .rowChevron { transform: translateX(3px); }
 .stepRow[aria-pressed=true] .chip { background: var(--surface); }
-.stepRow[aria-pressed=true] .ordinal[data-exam=false] { background: var(--surface); }
+[data-selected] > .stepRow .ordinal[data-exam=false] { background: var(--surface); }
 .ordinal { display: grid; place-items: center; flex: none; width: 40px; height: 40px; margin-right: 8px; border-radius: 8px; background: var(--accent); color: var(--muted-foreground); font-size: 1.06rem; font-weight: 500; }
 .stepText { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .stepText strong { display: block; font-size: 1.06rem; font-weight: 500; }
