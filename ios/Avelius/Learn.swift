@@ -19,16 +19,12 @@ struct LearnView: View {
   }
   @State private var previewVersion = ""
   @State private var credential = ""
-  @State private var pathID = ""
   @State private var accessIssue = ""
   @State private var signingIn = false
   var body: some View {
     VStack(spacing: 0) {
       HStack(spacing: 10) {
-        Artwork(name: "wordmark").frame(width: 120, height: 20)
-          .padding(.horizontal, 12).frame(height: 44)
-          .learnerGlass(in: Capsule(), tint: Theme.panel.opacity(0.55))
-          .accessibilityElement(children: .ignore).accessibilityLabel("Avelios")
+        CourseHeader()
         Spacer()
         Button {
           accessMenu = true
@@ -41,7 +37,7 @@ struct LearnView: View {
             }
           }.frame(width: 44, height: 44).learnerGlass(
             in: Circle(), tint: Theme.border, interactive: true)
-        }.buttonStyle(.plain).accessibilityLabel("Learner account")
+        }.buttonStyle(.plain).accessibilityLabel("Learner account").disabled(session.switchingCourse)
       }.padding(.horizontal, 12).padding(.vertical, 9)
         .background {
           LinearGradient(
@@ -53,9 +49,6 @@ struct LearnView: View {
           Problem(text: session.courseError)
           Problem(text: session.notice)
           if let course = session.course, !course.steps.isEmpty {
-            Text(course.title).font(.title3.weight(.semibold))
-              .accessibilityAddTraits(.isHeader)
-              .padding(.bottom, 8)
             if let index = lessonIndex, let description = lessons[index].description, !description.isEmpty {
               VStack(alignment: .leading, spacing: 6) {
                 Text("Lesson overview").font(.headline).accessibilityAddTraits(.isHeader)
@@ -95,7 +88,9 @@ struct LearnView: View {
             }
           }
         }.padding(.horizontal, Theme.inset).padding(.top, 8).padding(.bottom, Theme.inset)
-      }.scrollClipDisabled().id(lessonIndex.map { lessons[$0].id })
+      }.scrollClipDisabled()
+        .id([session.course?.versionId, lessonIndex.map { lessons[$0].id }])
+        .disabled(session.switchingCourse)
       if let index = lessonIndex {
         let lesson = lessons[index]
         let next = index + 1 < lessons.count ? lessons[index + 1] : nil
@@ -133,6 +128,7 @@ struct LearnView: View {
               endPoint: .bottom)
           }
           .accessibilityElement(children: .contain).accessibilityIdentifier("path-progress")
+          .disabled(session.switchingCourse)
       }
     }.clipped()
       .animation(reduceMotion ? nil : .smooth(duration: 0.28), value: session.course)
@@ -182,9 +178,8 @@ struct LearnView: View {
           }.padding(.horizontal, Theme.inset).padding(.top, 16).padding(.bottom, 8)
         } content: {
           VStack(alignment: .leading, spacing: 14) {
-            if let access = session.api.access {
+            if session.api.access != nil {
               Text("Connected to doubleu.team").font(.headline)
-              Text(access.pathID).font(.caption.monospaced()).foregroundStyle(Theme.secondary)
               Button("Disconnect") {
                 do {
                   try session.disconnectLearner()
@@ -197,9 +192,6 @@ struct LearnView: View {
             SecureField("Learner credential", text: $credential)
               .textInputAutocapitalization(.never).autocorrectionDisabled().textFieldStyle(
                 .roundedBorder)
-            TextField("Course ID (if granted multiple courses)", text: $pathID)
-              .textInputAutocapitalization(.never).autocorrectionDisabled().textFieldStyle(
-                .roundedBorder)
             Problem(text: accessIssue)
           }.padding(.horizontal, Theme.inset)
         } footer: {
@@ -208,7 +200,7 @@ struct LearnView: View {
             Task {
               defer { signingIn = false }
               do {
-                try await session.connectLearner(token: credential, pathID: pathID)
+                try await session.connectLearner(token: credential)
                 credential = ""
                 accessMenu = false
               } catch { accessIssue = error.localizedDescription }
@@ -218,11 +210,153 @@ struct LearnView: View {
         }.onDisappear {
           credential = ""
           accessIssue = ""
-          pathID = ""
         }
       }
   }
 }
+
+private struct CourseHeader: View {
+  @EnvironmentObject private var session: Session
+  @State private var showingCourses = false
+  private var title: String { session.course?.title ?? "Courses" }
+
+  var body: some View {
+    if session.showingPreview {
+      titleLabel.accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
+    } else {
+      Button { showingCourses.toggle() } label: {
+        HStack(spacing: 10) {
+          titleLabel
+          if session.switchingCourse {
+            ProgressView().controlSize(.small).accessibilityHidden(true)
+          } else {
+            Image(systemName: "chevron.down").font(.caption.bold()).foregroundStyle(Theme.mint)
+              .accessibilityHidden(true)
+          }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 6).frame(minHeight: 44)
+        .contentShape(Capsule())
+        .learnerGlass(in: Capsule(), tint: Theme.panel.opacity(0.55), interactive: true)
+      }
+      .buttonStyle(.plain)
+      .accessibilityLabel(title)
+      .accessibilityHint("Shows your available courses.")
+      .accessibilityAddTraits(.isHeader)
+      .popover(isPresented: $showingCourses) {
+        CourseList { showingCourses = false }
+          .presentationCompactAdaptation(.popover)
+          .presentationBackground(Theme.panel)
+      }
+    }
+  }
+
+  private var titleLabel: some View {
+    VStack(alignment: .leading, spacing: 2) {
+      Text(title).font(.headline).lineLimit(2)
+      if session.showingPreview {
+        Text("Offline sample").font(.caption).foregroundStyle(Theme.secondary)
+      }
+    }
+  }
+}
+
+private struct CourseList: View {
+  @EnvironmentObject private var session: Session
+  @State private var choices: [CourseChoice]?
+  @State private var loadIssue = ""
+  @State private var selectionIssue = ""
+  @State private var reload = 0
+  let close: () -> Void
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      Text("Your courses").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.secondary)
+        .accessibilityAddTraits(.isHeader)
+        .padding(.horizontal, 10)
+      if let choices {
+        if choices.isEmpty {
+          Text("No courses have been published yet.").font(.subheadline)
+            .fixedSize(horizontal: false, vertical: true).padding(10)
+        } else {
+          ViewThatFits(in: .vertical) {
+            courseRows(choices).fixedSize(horizontal: false, vertical: true)
+            ScrollView { courseRows(choices) }
+          }.frame(maxHeight: 280)
+        }
+        if session.switchingCourse {
+          ProgressView("Opening course").padding(.horizontal, 10).padding(.vertical, 4)
+        } else if !selectionIssue.isEmpty {
+          Problem(text: selectionIssue).padding(.horizontal, 10)
+        }
+      } else if loadIssue.isEmpty {
+        ProgressView("Loading courses").padding(10)
+      } else {
+        Problem(text: loadIssue).padding(.horizontal, 10)
+        Button("Try again") {
+          loadIssue = ""
+          reload += 1
+        }.buttonStyle(CompactGlassButton())
+      }
+    }
+    .padding(10).frame(idealWidth: 300, maxWidth: 340, alignment: .leading)
+    .foregroundStyle(Theme.text)
+    .task(id: reload) {
+      do {
+        let result = try await session.api.publishedCourseChoices()
+        try Task.checkCancellation()
+        choices = result
+      } catch {
+        if !Task.isCancelled { loadIssue = coursePickerError(error) }
+      }
+    }
+  }
+
+  private func courseRows(_ choices: [CourseChoice]) -> some View {
+    VStack(spacing: 4) {
+      ForEach(choices) { choice in
+        let selected = choice.id == session.api.access?.pathID
+        Button {
+          if selected {
+            close()
+            return
+          }
+          selectionIssue = ""
+          Task {
+            do {
+              try await session.selectCourse(choice.id)
+              close()
+            } catch { selectionIssue = coursePickerError(error) }
+          }
+        } label: {
+          HStack(spacing: 10) {
+            Image(systemName: "book.closed").foregroundStyle(selected ? Theme.mint : Theme.secondary)
+              .accessibilityHidden(true)
+            Text(choice.title).font(.subheadline.weight(selected ? .semibold : .medium))
+              .fixedSize(horizontal: false, vertical: true)
+              .frame(maxWidth: .infinity, alignment: .leading)
+            if selected {
+              Image(systemName: "checkmark").font(.caption.bold()).foregroundStyle(Theme.mint)
+                .accessibilityHidden(true)
+            }
+          }
+          .padding(.horizontal, 10).padding(.vertical, 8).frame(minHeight: 44)
+          .background(selected ? Theme.mint.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 12))
+          .contentShape(RoundedRectangle(cornerRadius: 12))
+        }
+        .buttonStyle(PathPress())
+        .accessibilityAddTraits(selected ? .isSelected : [])
+      }
+    }.disabled(session.switchingCourse)
+  }
+
+  private func coursePickerError(_ error: Error) -> String {
+    if let error = error as? ClientError, [401, 403].contains(error.status) {
+      return "Update the live credential in your learner account."
+    }
+    return error.localizedDescription
+  }
+}
+
 /// Keep the action visible while a long brief or enlarged text scrolls.
 struct CaseBriefSheet: View {
   let step: LearningStep

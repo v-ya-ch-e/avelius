@@ -144,6 +144,17 @@ struct Encounter: Codable {
   var isReplay: Bool { parent != nil }
   var heading: String { isReplay ? "Replay call" : step.isExam ? "Exam call" : "Practice call" }
 }
+struct PreviewRun: Codable {
+  var started = Date()
+  var offsets = [0]
+  var durationMs: Int?
+  var interrupted = false
+  var learnerOpens: Bool?
+
+  func elapsed() -> Int {
+    max(offsets.last ?? 0, Int(Date().timeIntervalSince(started) * 1000))
+  }
+}
 /// A navigation entry keeps the original review available throughout an interactive pop.
 enum LearnerPage: Hashable {
   case brief(String)

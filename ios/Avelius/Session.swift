@@ -10,6 +10,7 @@ import SwiftUI
   @Published var loaded = false
   @Published var notice = ""
   @Published var busy = false
+  @Published private(set) var switchingCourse = false
   @Published var changedBrief = false
   @Published var voice = Voice()
   private var briefVersion = ""
@@ -164,9 +165,9 @@ import SwiftUI
     guard let access = source.access else { return }
     let next: Course?
     do { next = try await source.publishedCourse() } catch {
-      if access.token == api.access?.token, source.storageScope == api.storageScope,
-        let failure = error as? ClientError, [401, 403].contains(failure.status)
-      {
+      guard !Task.isCancelled, access.token == api.access?.token,
+        access.pathID == api.access?.pathID else { return }
+      if let failure = error as? ClientError, [401, 403].contains(failure.status) {
         course = nil
         loaded = true
         if case .brief = destination { learn() }
@@ -174,7 +175,7 @@ import SwiftUI
       }
       throw error
     }
-    guard source.access?.token == api.access?.token && source.storageScope == api.storageScope
+    guard access.token == api.access?.token, access.pathID == api.access?.pathID
     else { return }
     try Task.checkCancellation()
     applyCourse(next)
@@ -202,17 +203,51 @@ import SwiftUI
     }
     loaded = true
   }
-  func connectLearner(token: String, pathID: String) async throws {
-    let access = try LearnerAccess(
-      token: token, path: pathID.trimmingCharacters(in: .whitespacesAndNewlines))
-    let candidate = api.withAccess(access)
-    let next = try await candidate.publishedCourse()
+  func connectLearner(token: String) async throws {
+    var access = try LearnerAccess(token: token)
+    if let current = api.access, current.subject == access.subject,
+      let retained = access.selectingCourse(current.pathID)
+    {
+      access = retained
+    }
+    var candidate = api.withAccess(access)
+    var next = try await candidate.publishedCourse()
+    if next == nil, access.courseIDs.count > 1,
+      let firstPublished = try await candidate.publishedCourseChoices().first,
+      let available = access.selectingCourse(firstPublished.id)
+    {
+      access = available
+      candidate = api.withAccess(access)
+      next = try await candidate.publishedCourse()
+    }
     try Task.checkCancellation()
     try LearnerAccess.save(access)
     let fromPreview = showingPreview
     api = candidate
     applyCourse(next, fromPreview: fromPreview)
     notice = ""
+  }
+  func selectCourse(_ id: String) async throws {
+    guard case .learn = destination, !busy, !closing, !switchingCourse,
+      let current = api.access, id != current.pathID,
+      let access = current.selectingCourse(id)
+    else { throw ClientError(message: "The course is unavailable. Try again from Learn.") }
+
+    switchingCourse = true
+    defer { switchingCourse = false }
+    let candidate = api.withAccess(access)
+    guard let next = try await candidate.publishedCourse() else {
+      throw ClientError(message: "This course is waiting for publication.")
+    }
+    try Task.checkCancellation()
+    guard case .learn = destination, !busy, !closing,
+      current.token == api.access?.token, current.pathID == api.access?.pathID else {
+      throw ClientError(message: "The course could not be changed. Try again from Learn.")
+    }
+    try LearnerAccess.save(access)
+    api = candidate
+    learn()
+    applyCourse(next)
   }
   func disconnectLearner() throws {
     try LearnerAccess.save(nil)
@@ -386,11 +421,15 @@ import SwiftUI
     defaults.set(commands, forKey: key)
   }
   func flushEnds() async {
-    guard api.access != nil, !sendingEnds else { return }
+    guard let access = api.access, !sendingEnds else { return }
     sendingEnds = true
     defer { sendingEnds = false }
     let client = api
-    let key = "end." + client.storageScope
+    for id in access.courseIDs {
+      await flushEnds(using: client, key: "end." + client.storageScope(for: id))
+    }
+  }
+  private func flushEnds(using client: API, key: String) async {
     let commands = defaults.dictionary(forKey: key) as? [String: String] ?? [:]
     for (id, reason) in commands {
       if case .call(let active) = destination, active.id == id { continue }

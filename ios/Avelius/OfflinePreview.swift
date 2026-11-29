@@ -1,17 +1,5 @@
 import Foundation
 
-struct PreviewRun: Codable {
-  var started = Date()
-  var offsets = [0]
-  var durationMs: Int?
-  var interrupted = false
-  var learnerOpens: Bool?
-
-  func elapsed() -> Int {
-    max(offsets.last ?? 0, Int(Date().timeIntervalSince(started) * 1000))
-  }
-}
-
 /// Fictional examples for exploring the learner screens before a path is published.
 struct PreviewCase {
   let key, name, title, brief: String

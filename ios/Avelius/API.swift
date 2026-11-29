@@ -16,36 +16,52 @@ private final class DirectConnection: NSObject, URLSessionTaskDelegate {
   ) { completionHandler(nil) }
 }
 struct LearnerAccess: Codable {
+  private struct Claims: Decodable {
+    let role, sub: String
+    let pathIds: [String]
+
+    var courseIDs: [String] {
+      var seen = Set<String>()
+      return pathIds.compactMap { UUID(uuidString: $0)?.uuidString.lowercased() }
+        .filter { seen.insert($0).inserted }
+    }
+  }
+
   let token: String
   let pathID: String
   let subject: String
+  var courseIDs: [String] { Self.claims(from: token)?.courseIDs ?? [] }
 
-  init(token input: String, path: String) throws {
+  init(token input: String) throws {
     let token = input.trimmingCharacters(in: .whitespacesAndNewlines)
-    let parts = token.split(separator: ".")
-    guard parts.count == 3 else {
-      throw ClientError(message: "Enter a team-issued learner credential.")
+    guard let claims = Self.claims(from: token), let first = claims.courseIDs.first else {
+      throw ClientError(message: "Enter a team-issued credential with learner access to a course.")
     }
+    self.init(token: token, pathID: first, subject: claims.sub)
+  }
+
+  private init(token: String, pathID: String, subject: String) {
+    self.token = token
+    self.pathID = pathID
+    self.subject = subject
+  }
+
+  func selectingCourse(_ id: String) -> Self? {
+    guard courseIDs.contains(id) else { return nil }
+    return Self(token: token, pathID: id, subject: subject)
+  }
+
+  private static func claims(from token: String) -> Claims? {
+    let parts = token.split(separator: ".")
+    guard parts.count == 3 else { return nil }
     var payload = String(parts[1]).replacingOccurrences(of: "-", with: "+").replacingOccurrences(
       of: "_", with: "/")
     payload += String(repeating: "=", count: (4 - payload.count % 4) % 4)
-    // Routing hint only. Cases and Encounters verify the signature, expiry and grant.
+    // Cases and Encounters verify the signature, expiry and grant on every request.
     guard let data = Data(base64Encoded: payload),
-      let claims = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-      claims["role"] as? String == "learner", let sub = claims["sub"] as? String,
-      let grants = claims["path_ids"] as? [String], !grants.isEmpty
-    else {
-      throw ClientError(message: "This credential needs learner access to a published course.")
-    }
-    let chosen = path.isEmpty && grants.count == 1 ? grants[0] : path
-    guard let id = UUID(uuidString: chosen),
-      grants.contains(where: { $0.lowercased() == chosen.lowercased() })
-    else {
-      throw ClientError(message: "Enter a course ID included in your learner credential.")
-    }
-    self.token = token
-    self.pathID = id.uuidString.lowercased()
-    self.subject = sub
+      let claims = try? API.decoder.decode(Claims.self, from: data), claims.role == "learner"
+    else { return nil }
+    return claims
   }
 
   private static let query: [String: Any] = [
@@ -84,6 +100,12 @@ struct LearnerAccess: Codable {
   }
 }
 
+struct CourseChoice: Decodable, Identifiable {
+  let pathId, title: String
+  let publicationId: String?
+  var id: String { pathId }
+}
+
 struct PublishedCourse: Decodable {
   struct Step: Decodable {
     let stepId, mode, title, patientName, portraitKey, task: String
@@ -109,9 +131,10 @@ struct API {
   static let host = "doubleu.team"
   private static let baseURL = URL(string: "https://\(host)/v2/")!
   let access: LearnerAccess?
-  var storageScope: String {
+  var storageScope: String { storageScope(for: access?.pathID) }
+  func storageScope(for pathID: String?) -> String {
     guard let access else { return Self.host + ".v1.demo" } // Preserve existing offline timeline preferences.
-    let identity = Data((access.subject + "/" + access.pathID).utf8)
+    let identity = Data((access.subject + "/" + (pathID ?? access.pathID)).utf8)
     return Self.host + ".v2."
       + SHA256.hash(data: identity).map { String(format: "%02x", $0) }.joined()
   }
@@ -123,6 +146,33 @@ struct API {
     self.session = session ?? Self.transport
   }
   func withAccess(_ access: LearnerAccess?) -> API { API(session: session, access: access) }
+  func publishedCourseChoices() async throws -> [CourseChoice] {
+    guard let access else { return [] }
+    return try await withThrowingTaskGroup(of: CourseChoice?.self) { group in
+      for id in access.courseIDs {
+        group.addTask {
+          do {
+            let choice = try await fetch("paths/" + id, CourseChoice.self)
+            guard choice.id == id else {
+              throw ClientError(message: "The course list could not be verified.")
+            }
+            return choice.publicationId == nil ? nil : choice
+          } catch let error as ClientError where error.status == 404 {
+            return nil
+          }
+        }
+      }
+      var choices: [CourseChoice] = []
+      for try await choice in group {
+        if let choice { choices.append(choice) }
+      }
+      return choices.sorted {
+        let order = $0.title.localizedStandardCompare($1.title)
+        return order == .orderedSame ? $0.id < $1.id : order == .orderedAscending
+      }
+    }
+  }
+
   func publishedCourse() async throws -> Course? {
     guard let access else { return nil }
     let route = "paths/" + access.pathID

@@ -54,7 +54,7 @@ struct Root: View {
       do {
         let token = try String(contentsOf: file, encoding: .utf8)
         try FileManager.default.removeItem(at: file)
-        try await session.connectLearner(token: token, pathID: "")
+        try await session.connectLearner(token: token)
       } catch {
         session.notice = "Could not connect the learner account. " + error.localizedDescription
       }

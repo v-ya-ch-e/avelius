@@ -114,6 +114,11 @@ jobs:
           xcrun --sdk iphoneos swiftc -typecheck -D DEBUG -target arm64-apple-ios17.0 \
             -sdk "$(xcrun --sdk iphoneos --show-sdk-path)" ios/Avelius/*.swift
       - run: plutil -lint ios/Avelius.xcodeproj/project.pbxproj
+      - name: Verify learner course access with fictional responses
+        run: |
+          xcrun --sdk macosx swiftc ios/verify-course-access.swift ios/Avelius/{API,Models}.swift \
+            -o "$RUNNER_TEMP/verify-course-access"
+          "$RUNNER_TEMP/verify-course-access"
   deploy-api:
     needs: [changes, test, studio]
     if: >-
