@@ -139,7 +139,7 @@ export function CharacterGrid({
                 id={"edit-character-" + c.id}
                 variant="secondary"
                 size="icon"
-                className="bg-accent"
+                className="bg-accent hover:bg-primary hover:[&>img]:[filter:brightness(0)_invert(1)]"
                 onClick={() => onEdit(c)}
                 aria-label={`Edit ${c.name}`}
               >
