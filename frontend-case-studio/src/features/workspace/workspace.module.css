@@ -9,7 +9,7 @@
 .navItem[aria-current=location] { background: var(--accent); border-color: var(--sidebar-border); color: var(--foreground); }
 .account { margin-top: auto; display: grid; gap: 4px; padding-top: 16px; }
 .accountToggle { width: 100%; justify-content: flex-start; padding-inline: 8px; white-space: nowrap; text-align: left; }
-.accountToggle[aria-pressed=true] { background: var(--accent); color: var(--foreground); }
+.themeToggle { margin-inline-start: 8px; margin-block-end: 4px; }
 .header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: 64px; padding: 10px var(--workspace-gutter); background: var(--background); }
 .toolbar, .stepActions, .metadata, .structure { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
 .toolbar { margin-inline-start: auto; }
@@ -72,6 +72,7 @@
   .brand { min-height: 40px; margin: 0; padding: 0; }
   .sidebar nav { display: flex; flex-wrap: wrap; }
   .account { display: flex; flex-wrap: wrap; padding: 0; margin: 0; }
+  .themeToggle { margin: 0; }
   .accountToggle { width: auto; min-height: 34px; }
   .catalogue { border-radius: 18px; padding: 12px; }
   .catalogue .tableHeader { display: none; }

@@ -1,0 +1,46 @@
+.switch {
+  --segment: 36px;
+  --gap: 3px;
+  --inset: 3px;
+  position: relative;
+  display: inline-grid;
+  grid-template-columns: repeat(2, var(--segment));
+  gap: var(--gap);
+  width: max-content;
+  padding: var(--inset);
+  border: 1px solid var(--sidebar-border);
+  border-radius: 999px;
+  background: var(--background);
+  transition: background-color 180ms var(--studio-ease), border-color 180ms var(--studio-ease);
+}
+
+.thumb {
+  position: absolute;
+  inset: var(--inset) auto var(--inset) var(--inset);
+  width: var(--segment);
+  border: 1px solid var(--sidebar-border);
+  border-radius: 999px;
+  background: var(--card);
+  box-shadow: 0 1px 3px rgb(0 0 0 / .14);
+  transform: translateX(calc(100% + var(--gap)));
+  transition: transform 220ms var(--studio-ease), background-color 180ms var(--studio-ease), border-color 180ms var(--studio-ease);
+  pointer-events: none;
+}
+
+:global(.dark) .thumb { transform: translateX(0); }
+
+.option {
+  position: relative;
+  display: grid;
+  min-height: 32px;
+  place-items: center;
+  border-radius: 999px;
+  color: var(--muted-foreground);
+  cursor: pointer;
+  transition: color 180ms var(--studio-ease);
+}
+
+.option[data-theme=light], :global(.dark) .option[data-theme=dark] { color: var(--link); }
+:global(.dark) .option[data-theme=light] { color: var(--muted-foreground); }
+.option:hover { color: var(--foreground); }
+.option:has(input:focus-visible) { outline: 2px solid var(--ring); outline-offset: -1px; }

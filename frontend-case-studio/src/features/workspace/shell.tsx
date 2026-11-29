@@ -36,7 +36,7 @@ export function WorkspaceShell({ pathname, displayName, onSignOut, allowNavigati
             </Button>)}
         </SidebarNav>
         <div className={styles.account}>
-          <StudioThemeToggle className={styles.accountToggle} />
+          <StudioThemeToggle className={styles.themeToggle} />
           <DropdownMenu.Root>
             <DropdownMenu.Trigger asChild>
               <Button type="button" variant="ghost" className={styles.accountToggle} aria-label={`Account for ${displayName}`}>

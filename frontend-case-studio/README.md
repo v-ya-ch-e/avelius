@@ -26,7 +26,7 @@ The release builder uses `node:24.22.3-bookworm-slim@sha256:873f586f3794f52281bd
 
 ## Educator workspace
 
-**Light theme** is available on the sign-in screen and in the workspace sidebar. The browser remembers the theme for the current origin.
+Use the moon and sun appearance switch on the sign-in screen or in the workspace sidebar. The browser remembers the theme for the current origin.
 
 Open the deployed origin or disposable TLS ingress and enter a team-issued educator credential. The server grants access to courses and reusable characters independently. Reload resumes a valid educator session in the same tab. Courses and Characters are the two primary destinations.
 
