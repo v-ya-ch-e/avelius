@@ -63,7 +63,7 @@ def test_repair_cues_one_complete_holding_reply_without_blocking_audio_or_leakin
             assert peer.offer_farewell("farewell-1")
             await peer.farewell_writer
             assert sent[-1]["event_id"] == "farewell-1"
-            assert "Goodbye" in sent[-1]["content"]
+            assert sent[-1]["content"] == "Thank you for talking with me. Goodbye."
         finally:
             peer.reader.cancel()
             await asyncio.gather(peer.reader, return_exceptions=True)

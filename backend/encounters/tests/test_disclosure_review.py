@@ -137,7 +137,7 @@ def test_worker_applies_authored_disclosure_rules_and_keeps_findings_private(pat
         trigger, spoken, followup = payload["turns"]
         result = {
             "results": [
-                {"objective_id": str(obj.id), "status": "demonstrated", "opportunity": None,
+                {"objective_id": str(obj.id), "status": "demonstrated", "opportunity": None, "confirmation": None,
                  "action": {"turn_id": action["id"], "speaker": "student", "quote": action["text"]}}
                 for obj, action in ((objective, trigger), (independent, followup))],
             "disclosures": [{"fact_id": rule["id"], "state": "early" if early else "permitted",

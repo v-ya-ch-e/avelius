@@ -78,7 +78,7 @@ def test_recap_uses_transcript_only_and_needs_independent_support(review_provide
         assert response_format["name"] == "communication_evidence"
         assert payload["case_context"] == [private_context] and payload["actor_fact_rules"]
         judgment = {"objective_id": data.objectives[0]["id"], "status": "demonstrated",
-                    "action": citation(data.turns[2]), "opportunity": None}
+                    "action": citation(data.turns[2]), "opportunity": None, "confirmation": None}
         if outcome == "approved":
             judgment.update(status="cannot_assess", action=None)
         verdict = {"results": [judgment], "disclosures": []}
@@ -143,7 +143,8 @@ def test_recap_request_is_skipped_for_one_sided_recording(review_provider):
     def provider(request):
         requests.append(json.loads(request.content)["text"]["format"]["name"])
         return provider_response({"results": [{"objective_id": data.objectives[0]["id"],
-                                   "status": "cannot_assess", "action": None, "opportunity": None}],
+                                   "status": "cannot_assess", "action": None, "opportunity": None,
+                                   "confirmation": None}],
                                   "disclosures": []})
 
     with httpx.Client(transport=httpx.MockTransport(provider)) as client:
@@ -181,7 +182,8 @@ def test_optional_recap_fits_both_review_quotas(attempt, review_provider, monkey
             return provider_response({"text": None, "evidence": []})
         objective = json.loads(body["input"])["objectives"][0]
         return provider_response({"results": [{"objective_id": objective["id"], "status": "demonstrated",
-                                   "action": citation(data.turns[0]), "opportunity": None}], "disclosures": []})
+                                   "action": citation(data.turns[0]), "opportunity": None,
+                                   "confirmation": None}], "disclosures": []})
 
     try:
         with httpx.Client(transport=httpx.MockTransport(provider)) as client:

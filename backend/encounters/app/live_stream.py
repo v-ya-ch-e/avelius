@@ -198,6 +198,20 @@ class LiveStream(Stream):
     def silent_padding(self, start, end):
         return start >= end or any(first <= start and end <= last for first, last in self.skipped_silence)
 
+    def remember_digital_silence(self, start, end, pcm):
+        if pcm.count(0) != len(pcm):
+            return
+        if self.skipped_silence and self.skipped_silence[-1][1] == start:
+            start, _ = self.skipped_silence.pop()
+        self.skipped_silence.append((start, end))
+
+    async def unavailable_output(self, start, end, key, text):
+        if text.strip() and not self.silent_padding(start, end):
+            missing = self.item("live-gap-" + key, "patient")
+            missing.start_ms = start
+            missing.final = True
+            await self.publish(missing, key)
+
     async def align(self):
         pending = []
         for start, end, key, text in self.fragments:
@@ -212,10 +226,7 @@ class LiveStream(Stream):
             if item is not None:
                 await self.append(item, text, key)
             else:
-                missing = self.item("live-gap-" + key, "patient")
-                missing.start_ms = start
-                missing.final = True
-                await self.publish(missing, key)
+                await self.unavailable_output(start, end, key, text)
         self.fragments = pending
 
     async def finish_audio(self):
@@ -226,11 +237,15 @@ class LiveStream(Stream):
                 await self.emit({"type": "audio_end", "turn_id": str(item.turn_id), "samples": item.sent})
             await self.publish(item, "block-" + item.key)
 
-    async def audio(self, event):
+    def output_chunk(self, event):
         start, end = self.interval(event)
         pcm = pcm_bytes(event.get("delta"), UPSTREAM_MESSAGE_BYTES)
         if (end - start) * (SAMPLE_RATE // 1000) != len(pcm) // 2:
             raise MediaFault("Inconsistent Live audio range")
+        return start, end, pcm
+
+    async def audio(self, event):
+        start, end, pcm = self.output_chunk(event)
         if end <= self.output_end:
             return
         if start < self.output_end:
@@ -257,10 +272,8 @@ class LiveStream(Stream):
         if not audible and (item is None or item.completed or item.stopped or start - self.last_audible_end >= 240):
             if item and not item.completed:
                 await self.finish_audio()
-            if not self.detached and not (item and item.stopped) and pcm.count(0) == len(pcm):
-                if self.skipped_silence and self.skipped_silence[-1][1] == start:
-                    start, _ = self.skipped_silence.pop()
-                self.skipped_silence.append((start, end))
+            if not self.detached and not (item and item.stopped):
+                self.remember_digital_silence(start, end, pcm)
             return
         if audible:
             self.last_audible_end = end
@@ -340,19 +353,24 @@ class LiveStream(Stream):
                     event = await self.peer.reflected.receive()
                     if self.peer.terminal(event):
                         break
-                    if event["type"] in {"session.input_transcript.delta", "session.output_transcript.delta"}:
+                    if event["type"] == "session.output_audio.delta":
+                        start, end, pcm = self.output_chunk(event)
+                        if start >= self.output_end:
+                            # No new PCM is sent to the device, so only exact silence
+                            # can extend the known edge of an already played range.
+                            self.remember_digital_silence(start, end, pcm)
+                            self.output_end = end
+                    elif event["type"] in {"session.input_transcript.delta", "session.output_transcript.delta"}:
                         await self.provider(event)
         except (TimeoutError, MediaFault):
             pass
         finally:
             await self.flush_learner(finishing=True)
             await self.finalize_learner()
-        for start, _, key, _ in self.fragments:
-            missing = self.item("live-gap-" + key, "patient")
-            missing.start_ms = start
-            missing.final = True
-            await self.publish(missing, key)
-        for item, _ in self.spans.values():
-            if not item.played:
-                item.stopped = True
-                await self.publish(item, "end-" + item.key)
+            await self.align()
+            for start, end, key, text in self.fragments:
+                await self.unavailable_output(start, end, key, text)
+            for item, _ in self.spans.values():
+                if not item.played:
+                    item.stopped = True
+                    await self.publish(item, "end-" + item.key)

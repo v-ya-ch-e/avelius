@@ -3,7 +3,7 @@ from uuid import UUID
 
 from avelius_contracts.examples import example_v2
 
-from .assessment import Citation, Judgment, Selection
+from .assessment import Citation, Judgment, Selection, cannot_assess
 from .realtime_fixture import MARA
 
 # (objective, result, learner action, required earlier heard wording).
@@ -59,7 +59,7 @@ def select_labels(payload):
     turns = payload["turns"]
     for obj in payload["objectives"]:
         oid = obj["id"]
-        finding = Judgment(objective_id=oid, status="cannot_assess", action=None, opportunity=None)
+        finding = cannot_assess(oid)
         if all(authored.get(oid, {}).get(k) == v for k, v in obj.items()):
             for number, status, wording, trigger in LABELS:
                 if UUID(oid).int != number or (status == "not_observed" and not payload["complete"]):
@@ -78,7 +78,8 @@ def select_labels(payload):
                     finding = Judgment(objective_id=oid, status=status,
                         action=Citation(turn_id=turn["id"], speaker="student", quote=wording),
                         opportunity=Citation(turn_id=heard["id"], speaker="patient",
-                                             quote=heard["text"]) if heard else None)
+                                             quote=heard["text"]) if heard else None,
+                        confirmation=None)
                     break
                 if finding.status != "cannot_assess":
                     break

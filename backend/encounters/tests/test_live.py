@@ -10,7 +10,7 @@ from websockets.asyncio.server import serve
 from app import live, realtime
 from app.live_stream import LiveStream
 from app.media_protocol import Audio, MediaFault, Receipt
-from app.practice_wrapup import PracticeWrapUp
+from app.practice_wrapup import PracticeWrapUp, is_clear_farewell
 
 
 @pytest.mark.parametrize("command_error,replay", [(False, False), (True, True)])
@@ -126,16 +126,26 @@ def test_practice_farewell_needs_audible_goodbye_and_time_to_respond():
     item.played = True
     item.text = "What should I do before I say goodbye?"
     assert wrapup.confirmed(stream, 5.0) is None
-    item.text = ". Thank you. Goodbye. [click"
+    item.text = ". Thank you, goodbye. [click"
     assert wrapup.confirmed(stream, 6.0) is None
     assert wrapup.confirmed(stream, 7.0) is None
     stream.last_learner_speech = 7.0
     stream.student = SimpleNamespace(start_ms=240, text="What else should I know?")
     assert wrapup.confirmed(stream, 8.1) is None
     stream.student.text = "Thanks, goodbye! [noise]"
-    assert wrapup.confirmed(stream, 8.1) == (item.turn_id, "Thank you. Goodbye.")
+    assert wrapup.confirmed(stream, 8.1) == (item.turn_id, "Thank you, goodbye.")
     item.stopped = True
     assert wrapup.confirmed(stream, 9.0) is None
+
+
+@pytest.mark.parametrize("speech,expected", [
+    ("Goodbye", True), ("Thanks, goodbye!", True), ("Thanks — bye for now.", True),
+    ("That's all. Take care.", True), ("Goodbye. Actually, I have another concern.", False),
+    ("Is it time to say goodbye?", False), ("When should I come in? Goodbye.", False),
+    ("I wasn't ready to say goodbye.", False), ("Thanks for talking with me.", False),
+])
+def test_played_signoff_requires_a_terminal_farewell(speech, expected):
+    assert is_clear_farewell(speech) is expected
 
 
 def test_timestamped_playout_correction_and_caption_isolation():
@@ -220,6 +230,76 @@ def test_patient_caption_at_played_block_boundary(boundary):
             assert item.public()["delivery"] == "partial" and not item.public()["text"]
         else:
             assert not any(event["type"] == "caption" for event in public)
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("kind", ["silence", "unknown_audio", "whitespace"])
+def test_unmatched_output_fragment_requires_possible_spoken_content(kind):
+    async def scenario():
+        evidence = []
+
+        async def emit(_):
+            pass
+
+        stream = LiveStream(uuid4(), None, emit, lambda *args: evidence.append(args[3]))
+        await stream.provider({"type": "session.input_transcript.delta", "event_id": "first",
+                               "start_ms": 10, "end_ms": 40, "delta": "Hello."})
+        await stream.provider({"type": "session.output_audio.delta", "start_ms": 100, "end_ms": 200,
+                               "delta": base64.b64encode(bytes(4800)).decode()})
+        await stream.provider({"type": "session.output_transcript.delta", "event_id": "out",
+                               "start_ms": 110 if kind == "silence" else 90, "end_ms": 190,
+                               "delta": "  " if kind == "whitespace" else "Hello there."})
+        patient = [turn for turn in evidence if turn["speaker"] == "patient"]
+        if kind == "unknown_audio":
+            assert len(patient) == 1 and patient[0]["delivery"] == "unverified" and not patient[0]["text"]
+        else:
+            assert patient == []
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("end_padding", ["digital_silence", "missing_audio", "quiet_audio", "voiced_audio"])
+def test_end_drain_aligns_only_exact_silence_around_previous_playout(end_padding):
+    async def scenario():
+        public, evidence = [], []
+        reflected = asyncio.Queue()
+
+        async def emit(frame):
+            public.append(frame)
+
+        async def request_close():
+            pass
+
+        peer = SimpleNamespace(request_close=request_close, reflected=SimpleNamespace(receive=reflected.get),
+                               terminal=lambda event: event["type"] == "session.closed")
+        stream = LiveStream(uuid4(), peer, emit, lambda *args: evidence.append(args[3]))
+        await stream.provider({"type": "session.input_transcript.delta", "event_id": "first",
+                               "start_ms": 10, "end_ms": 40, "delta": "Hi."})
+        await stream.provider({"type": "session.output_audio.delta", "start_ms": 100, "end_ms": 200,
+                               "delta": base64.b64encode(b"\x00\x10" * 2400).decode()})
+        await stream.finish_audio()
+        item = stream.output
+        await stream.client(Receipt(type="played", turn_id=item.turn_id, samples=item.sent))
+        await stream.provider({"type": "session.output_transcript.delta", "event_id": "out",
+                               "start_ms": 110, "end_ms": 270, "delta": "Hello there."})
+        if end_padding != "missing_audio":
+            pcm = {"digital_silence": b"\x00\x00", "quiet_audio": b"\x01\x00", "voiced_audio": b"\x00\x10"}
+            await reflected.put({"type": "session.output_audio.delta", "start_ms": 200, "end_ms": 300,
+                                 "delta": base64.b64encode(pcm[end_padding] * 2400).decode()})
+        await reflected.put({"type": "session.closed"})
+        audio_before_end = [frame for frame in public if frame["type"] == "audio"]
+
+        await stream.settle()
+
+        assert [frame for frame in public if frame["type"] == "audio"] == audio_before_end
+        turns = {turn["id"]: turn for turn in evidence}
+        if end_padding == "digital_silence":
+            assert item.public()["text"] == "Hello there."
+            assert not any(turn["delivery"] == "unverified" for turn in turns.values())
+        else:
+            assert item.public()["text"] == ""
+            assert evidence[-1]["delivery"] == "unverified" and not evidence[-1]["text"]
 
     asyncio.run(scenario())
 

@@ -69,7 +69,8 @@ def test_full_review_keeps_large_rubric_and_the_last_turn(monkeypatch):
         assert len(payload["objectives"]) == 16 and len(payload["turns"]) == 256 and payload["complete"]
         assert payload["turns"][-1]["id"] == last["id"]
         calls.append(wire)
-        results = [{"objective_id": o["id"], "status": "cannot_assess", "action": None, "opportunity": None}
+        results = [{"objective_id": o["id"], "status": "cannot_assess", "action": None, "opportunity": None,
+                    "confirmation": None}
                    for o in objectives]
         results[-1].update(status="demonstrated", action={"turn_id": last["id"], "speaker": "student",
                                                           "quote": last["text"]})
@@ -116,6 +117,52 @@ def test_review_preserves_supported_partial_credit_when_only_strength_differs(mo
     assert review["assessable_count"] == 1 and review["score_percent"] == 50
     assert review["objectives"][0]["status"] == "partly_demonstrated"
     assert review["objectives"][0]["evidence"][0]["turn_id"] == data.turns[0]["id"]
+
+
+@pytest.mark.parametrize("fault", [None, "different_learner_action", "unplayed_confirmation"])
+def test_partial_follow_up_review_keeps_observed_explanation_and_teach_back(monkeypatch, fault):
+    from app import assessment
+
+    data = replace(sample(1, [
+        ("patient", "Am I meant to call the clinic?"),
+        ("student", "The clinic will call you after the visit to arrange a follow-up."),
+        ("patient", "Okay, thank you."),
+        ("student", "In your own words, what will happen after the appointment?"),
+        ("patient", "The clinic will call me to arrange another visit."),
+        ("patient", "")]), complete=False)
+    data.turns[-1]["delivery"] = "unverified"
+
+    def cite(index):
+        turn = data.turns[index]
+        return Citation(turn_id=turn["id"], speaker=turn["speaker"], quote=turn["text"])
+
+    def result(objective, action, *, opportunity=None, confirmation=None):
+        return assessment.Judgment(objective_id=data.objectives[objective]["id"], status="demonstrated",
+                                   action=cite(action), opportunity=opportunity, confirmation=confirmation)
+
+    first = assessment.Selection(results=[result(0, 1, opportunity=cite(0)),
+        result(1, 3, opportunity=cite(1), confirmation=cite(4))], disclosures=[])
+    second = assessment.Selection(results=[result(0, 1), result(1, 3)], disclosures=[])
+    if fault == "different_learner_action":
+        second.results[1].action = cite(1)
+    if fault == "unplayed_confirmation":
+        second.results[1].confirmation = cite(5)
+    responses = iter([first, second])
+    monkeypatch.setattr(assessment, "_responses", lambda *_args: next(responses))
+
+    payload = data.payload()
+    selection, findings, _ = assessment._adjudicate(payload, None, "fictional")
+    review = build_review(data, payload, selection, findings)
+    explanation, teach_back = review["objectives"]
+    assert explanation["status"] == "demonstrated"
+    assert [item["turn_id"] for item in explanation["evidence"]] == [t["id"] for t in data.turns[:2]]
+    if fault:
+        assert teach_back["status"] == "cannot_assess" and teach_back["evidence"] == []
+    else:
+        assert review["demonstrated_count"] == review["assessable_count"] == 2
+        assert review["score_percent"] == 100
+        assert [item["turn_id"] for item in teach_back["evidence"]] == [data.turns[i]["id"] for i in (1, 3, 4)]
+        assert review["moments"][-1]["excerpt"]["turn_id"] == data.turns[3]["id"]
 
 
 def test_live_checks_only_include_disclosure_rules_referenced_by_unresolved_objectives():

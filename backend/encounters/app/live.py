@@ -234,8 +234,7 @@ class LivePeer:
             return False
         self.farewell_event = event_id
         self.farewell_writer = asyncio.create_task(self.send_commentary(
-            event_id, "When there is a natural pause, thank the caller briefly as the patient. "
-            "Finish with 'Goodbye.' Give the caller room to respond.", "farewell"))
+            event_id, "Thank you for talking with me. Goodbye.", "farewell"))
         return True
 
     def offer_conversation_repair(self, event_id, text):

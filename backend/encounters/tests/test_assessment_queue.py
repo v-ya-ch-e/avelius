@@ -250,7 +250,7 @@ def test_live_observer_uses_luna_and_validates_confirmed_speech(attempt, monkeyp
         nonlocal request_count
         request_count += 1
         body = json.loads(request.content)
-        assert body["model"] == "gpt-6-luna" and body["reasoning"] == {"effort": "low"}
+        assert body["model"] == "gpt-6-luna" and body["reasoning"] == {"effort": "none"}
         assert body["store"] is False and body["text"]["format"]["name"] == "live_objective_evidence"
         payload = json.loads(body["input"])
         turn = payload["turns"][0]
@@ -397,7 +397,8 @@ def test_retry_recovers_partial_review_on_same_attempt_and_revision(attempt, mon
             turn = payload["turns"][index]
             return {"turn_id": turn["id"], "speaker": turn["speaker"], "quote": turn["text"]}
 
-        judgments = [dict(objective_id=obj["id"], status="cannot_assess", action=None, opportunity=None)
+        judgments = [dict(objective_id=obj["id"], status="cannot_assess", action=None, opportunity=None,
+                          confirmation=None)
                      for obj in payload["objectives"]]
         judgments[0].update(status="demonstrated", action=cite(0))
         judgments[1].update(status="not_observed", action=cite(2), opportunity=cite(1))
