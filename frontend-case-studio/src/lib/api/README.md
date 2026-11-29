@@ -8,4 +8,4 @@ Save drafts against the DraftView originally opened. Save a character with its s
 
 The [wire handoff](../../../../docs/studio-contracts.md) lists service ownership and transport availability. Unit tests in this folder use sample responses from the shared wire examples.
 
-For a backend serving flat v2 course revisions, `legacy-courses.ts` groups adjacent steps by clinical area for the builder and learner preview. On that backend, draft saves use the flat format and require each lesson to contain a step and adjacent lessons to have distinct titles. Backends that return explicit lessons use the structured contract.
+For a backend serving flat v2 course revisions, `legacy-courses.ts` groups adjacent steps by clinical area for the builder. On that backend, draft saves use the flat format and require each lesson to contain a step and adjacent lessons to have distinct titles. Backends that return explicit lessons use the structured contract.

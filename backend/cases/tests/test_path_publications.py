@@ -22,13 +22,7 @@ def test_publication_and_private_assignment(authored_path, service):
     base = f"/v2/studio/paths/{key}"
     draft = client.get(draft_url).json()
     assert draft["checks"] == []
-    preview = client.get(base + "/preview", params={"draft_revision": 1})
-    assert preview.status_code == 200 and preview.json()["publication_id"] is None
-    assert "EXAM_PRIVATE" not in preview.text and "ACTOR_PRIVATE" not in preview.text
-    preview_exam = preview.json()["steps"][-1]
-    assert "objectives" not in preview_exam
-    assert preview_exam["patient_name"] == "Unknown patient" and preview_exam["portrait_key"] == "neutral"
-    assert preview_exam["title"] == "Final patient call" and preview_exam["topic"] == "Exam"
+    assert client.get(base + "/preview", params={"draft_revision": 1}).status_code == 404
     with ThreadPoolExecutor(2) as pool:
         both = list(pool.map(lambda _: client.post(base + "/publications", json={"draft_revision": 1}), range(2)))
     assert sorted(r.status_code for r in both) == [200, 201]
@@ -42,8 +36,10 @@ def test_publication_and_private_assignment(authored_path, service):
     path = before.json()
     assert path["publication_id"] == pub and len(path["steps"]) == 3
     assert [s["clinical_area"] for s in path["steps"]] == ["Chronic disease care", "Follow-up care", "Follow-up care"]
-    assert path["lessons"] == preview.json()["lessons"]
-    assert path["steps"][-1] == {**preview_exam, "publication_id": pub}
+    public_exam = path["steps"][-1]
+    assert "objectives" not in public_exam
+    assert public_exam["patient_name"] == "Unknown patient" and public_exam["portrait_key"] == "neutral"
+    assert public_exam["title"] == "Final patient call" and public_exam["topic"] == "Exam"
     mara, leyla, exam = [row["step_id"] for row in path["steps"]]
     assert [lesson["step_ids"] for lesson in path["lessons"]] == [[mara], [leyla, exam]]
     internal = f"/internal/v2/paths/{key}/steps/{mara}/resolve"
@@ -188,7 +184,8 @@ def test_review_model_selection_is_pinned_per_step(authored_path, service, monke
 
     monkeypatch.setenv("AVELIUS_REVIEW_MODELS", luna)
     assert client.get(draft_url).json()["checks"][0]["path"] == "/draft/steps/0/review_model"
-    assert client.get(draft_url.replace("/draft", "/preview"), params={"draft_revision": 3}).status_code == 422
+    assignment_url = draft_url.replace("/draft", f"/steps/{first['id']}/assignment")
+    assert client.get(assignment_url, params={"draft_revision": 3}).status_code == 422
     first["review_model"] = None
     reset = client.put(draft_url, json={"base_revision": 3, "draft": draft}).raise_for_status().json()
     assert "review_model" not in reset["draft"]["steps"][0]
@@ -220,7 +217,8 @@ def test_concurrent_character_edit_and_publication(authored_path, service):
     else:
         assert result.status_code == 409
     assert client.get(url).json()["checks"][0]["code"] == "stale"
-    assert client.get(url.replace("/draft", "/preview"), params={"draft_revision": 2}).status_code == 409
+    assignment_url = url.replace("/draft", f"/steps/{source['steps'][0]['id']}/assignment")
+    assert client.get(assignment_url, params={"draft_revision": 2}).status_code == 409
     source["steps"][0]["character_revision"] = 2
     assert client.put(url, json=dict(base_revision=2, draft=source)).status_code == 200
     assert client.post(publication_url, json={"draft_revision": 3}).status_code == 201

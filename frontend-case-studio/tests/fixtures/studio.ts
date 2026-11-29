@@ -1,7 +1,7 @@
 import wire from "../../../backend/contracts/avelius_contracts/fixtures/v2/path.json";
 import {
-  attemptSchema, characterSchema, detailSchema, draftViewSchema, publicationSchema,
-  publicPathSchema, transcriptSchema, workspaceSchema,
+  assignmentSchema, attemptSchema, briefSchema, characterSchema, detailSchema, draftViewSchema, publicationSchema,
+  transcriptSchema, workspaceSchema,
 } from "../../src/lib/contracts";
 
 export const characters = characterSchema.array().parse(wire.characters);
@@ -33,11 +33,12 @@ export const workspace = workspaceSchema.parse({
 export const emptyWorkspace = workspaceSchema.parse({...workspace, current_path_id:null, paths:[]});
 export const newCharacter = characterSchema.parse({...characters[0], id:"00000000-0000-0000-0000-000000008003", name:"Sam Green"});
 export const stale = {error:{code:"stale_draft",message:"Reload the saved draft.",fields:[],current_revision:saved.draft_revision + 1}};
-export const preview = publicPathSchema.parse({...wire.path, publication_id: null,
-  lessons: lessons.map(lesson => ({
-    ...lesson, step_ids: steps.filter(step => step.lesson_id === lesson.id).map(step => step.id),
-  })),
-  steps: wire.path.steps.map(s => ({...s, publication_id:null}))});
+export const assignment = assignmentSchema.parse({
+  draft_revision: wire.bundle.draft_revision,
+  brief: { ...wire.bundle.brief, publication_id: null },
+  actor: wire.bundle.actor,
+});
+export const examBrief = briefSchema.parse(wire.exam_brief);
 export const attempt = attemptSchema.parse({...wire.attempt, started_at:wire.attempt.created_at, ended_at:"2026-11-28T12:03:00Z",
   duration_ms:180000, phase:"ended", outcome:"ended_by_student", closure:"confirmed",
   transcript_status:"complete", transcript_revision:1, review_status:"available"});

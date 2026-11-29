@@ -30,4 +30,4 @@ The release builder uses `node:24.22.3-bookworm-slim@sha256:873f586f3794f52281bd
 
 Open the deployed origin or disposable TLS ingress and enter a team-issued educator credential. The server grants access to courses and reusable characters independently. Reload resumes a valid educator session in the same tab. Courses and Characters are the two primary destinations.
 
-The builder groups steps under their lessons. Add, rename and reorder lessons, remove empty lessons and change a step’s lesson in the step editor. Each step save includes its case and rubric. Learner preview reads the saved server projection and opens no call. A publication freezes the reviewed revision. [Studio API contracts](../docs/studio-contracts.md) · [Local TLS development](../deploy/README.md)
+The builder groups steps under their lessons. Add, rename and reorder lessons, remove empty lessons and change a step’s lesson in the step editor. Each step save includes its case and rubric. Create courses from **Courses → Add course**. A publication freezes the reviewed revision. [Studio API contracts](../docs/studio-contracts.md) · [Local TLS development](../deploy/README.md)

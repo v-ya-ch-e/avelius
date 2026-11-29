@@ -70,9 +70,8 @@ export function WorkspaceShell({ location, displayName, toolbar, onSignOut, allo
   )
 }
 
-export function BuilderToolbar({ status, onPreview, onPublish, busy }: {
+export function BuilderToolbar({ status, onPublish, busy }: {
   status: "draft" | "published" | null
-  onPreview: () => void
   onPublish: () => void
   busy?: boolean
 }) {
@@ -80,7 +79,6 @@ export function BuilderToolbar({ status, onPreview, onPublish, busy }: {
     {status && <Badge variant="outline" className={styles.publicationStatus} data-status={status}>
       <span aria-hidden="true" />{status === "draft" ? "Draft" : "Published"}
     </Badge>}
-    <Button variant="outline" onClick={onPreview} disabled={busy}><WorkspaceIcon name="preview" />Learner preview</Button>
     <Button onClick={onPublish} disabled={busy}><WorkspaceIcon name="publish" />Publish course</Button>
   </>
 }

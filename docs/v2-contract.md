@@ -2,14 +2,14 @@
 
 Cases owns authoring, publication and public course projections. Encounters owns attempts, media and evidence. Both verify signed bearer claims and return `Cache-Control: no-store`. Course IDs and reusable character IDs have separate issuer grants. Existing `/paths` URLs and `path_id` fields identify courses. The private resolver and metadata routes use the internal service identity. A role mismatch returns 403 and an inaccessible object returns 404. Validation returns safe field paths under the shared error envelope. Conflicts return 409 and an instruction to refresh. Requests over capacity return 429 and a retry interval. Dependency failures return 503. [Access conventions](access.md)
 
-The educator previews a saved draft in Studio. The learner starts a call from a published brief in Learn. Retained single-case attempts use the [read-only archive](attempts.md#historical-single-case-attempts). See the [v2 typed schemas](../backend/contracts/avelius_contracts/v2.py) and [complete JSON examples](../backend/contracts/avelius_contracts/fixtures/v2/path.json).
+The educator publishes a saved draft in Studio. The learner starts a call from a published brief in Learn. Retained single-case attempts use the [read-only archive](attempts.md#historical-single-case-attempts). See the [v2 typed schemas](../backend/contracts/avelius_contracts/v2.py) and [complete JSON examples](../backend/contracts/avelius_contracts/fixtures/v2/path.json).
 
 | Operation | Request | Response or recovery |
 |---|---|---|
 | Save Studio course | PUT `/v2/studio/paths/{path}/draft` with `base_revision` and `draft`. Use 0 when creating a new scoped course. | Saved revision and editable draft. Send ordered `lessons` and a `lesson_id` on each step. Preserve stable IDs when moving lessons or steps. |
 | Select review model | Educator GET `/v2/studio/assets` for the approved models and default. Send the optional `review_model` on a step in the draft PUT. | The effective model is pinned with the published assessment policy. [Examples and errors](review.md#select-the-assessment-model) |
 | Assign a character | GET/POST `/v2/studio/characters` and GET/PUT `/v2/studio/characters/{id}`. Send the expected character revision and the new values. | Scoped catalogue or versioned character. Save its ID and revision on the step. |
-| Preview or publish | GET `/v2/studio/paths/{path}/preview?draft_revision=N`. POST `/v2/studio/paths/{path}/publications` with `{"draft_revision":1}`. | Preview is a public course with a null publication ID. Repeating a successful publication returns the existing publication. |
+| Publish | POST `/v2/studio/paths/{path}/publications` with `{"draft_revision":1}`. | Repeating a successful publication returns the existing publication. |
 | Learn | GET `/v2/paths/{path}` with an optional `publication_id=P` selector. The response contains ordered lessons and briefs. | Practice includes public objectives. The exam brief contains a neutral task. A missing publication returns 404 and a superseded brief selector returns 409. |
 | Internal pin | POST `/internal/v2/paths/{path}/steps/{step}/resolve` with `expected_publication_id`. | Immutable assignment including public brief, patient-known card and private assessment input. A stale selector returns 409. |
 | Historical metadata | GET `/internal/v2/paths/{path}/publications/{P}` or `…/{P}/steps/{step}/objectives`. | Public path metadata or private assessment input for a recorded version, including versions without attempts. |
@@ -26,9 +26,9 @@ Activity counts record calls. Each progress step also reports `completed` and `c
 
 ## Lesson structure
 
-The draft lists lessons as `{id, title}`. Each step names its lesson by `lesson_id`. Cases orders steps by lesson, preserving their submitted order within each lesson. Duplicate lesson IDs or unknown step membership return 422. Empty lessons can be saved. Preview and publication require each lesson to contain a step and the only exam to be last in the course.
+The draft lists lessons as `{id, title}`. Each step names its lesson by `lesson_id`. Cases orders steps by lesson, preserving their submitted order within each lesson. Duplicate lesson IDs or unknown step membership return 422. Empty lessons can be saved. Publication requires each lesson to contain a step and the only exam to be last in the course.
 
-Learn and Studio preview return ordered `lessons` with `id`, `title` and ordered `step_ids`. For example, a fictional lesson can appear as follows.
+Learn returns ordered `lessons` with `id`, `title` and ordered `step_ids`. For example, a fictional lesson can appear as follows.
 
 ```json
 {

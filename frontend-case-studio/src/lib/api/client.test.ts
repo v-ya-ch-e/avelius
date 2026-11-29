@@ -1,5 +1,5 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
-import {characters, completed, incomplete, newCharacter, preview, publication, saved, stale, workspace} from "../../../tests/fixtures/studio";
+import {assignment, characters, completed, examBrief, incomplete, newCharacter, publication, saved, stale, workspace} from "../../../tests/fixtures/studio";
 import {openStudio, rebaseDraft} from ".";
 import {flattenCourseDraft} from "./legacy-courses";
 import type { StudioApi } from ".";
@@ -91,16 +91,17 @@ describe("educator session", () => {
     await expect(earlier).rejects.toMatchObject({name:"AbortError"});
     session.close();
   });
-  it("revokes the parent after a denied saved preview and discards a late projection",async()=>{
+  it("revokes the parent after a denied assignment review and discards a late response",async()=>{
     const lost=vi.fn();
     send.mockResolvedValueOnce(ok(workspace));
     const {api:session}=await openStudio("scope-example",{onObjectLost:lost});
     let finish!: (response:Response)=>void;
     send.mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve}))
       .mockResolvedValueOnce(fail(404)).mockResolvedValueOnce(fail(404));
-    const late=session.preview(saved.path_id,1);
-    await expect(session.preview(saved.path_id,1)).rejects.toMatchObject({status:404});
-    finish(ok(preview));
+    const { step_id: stepId } = assignment.brief;
+    const late=session.assignment(saved.path_id,stepId,assignment.draft_revision);
+    await expect(session.assignment(saved.path_id,stepId,assignment.draft_revision)).rejects.toMatchObject({status:404});
+    finish(ok(assignment));
     await expect(late).rejects.toMatchObject({name:"AbortError"});
     expect(lost.mock.calls).toEqual([[{kind:"path",id:saved.path_id}]]);
     session.close();
@@ -137,10 +138,9 @@ describe("educator session", () => {
   it("rejects mismatched selections and malformed exam projections",async () => {
     send.mockResolvedValueOnce(ok(incomplete));
     await expect(api.draft(saved.path_id)).rejects.toMatchObject({status:502});
-    const invalid = structuredClone(preview);
-    Object.assign(invalid.steps.at(-1)!, {criteria:["private"]});
-    send.mockResolvedValueOnce(ok(invalid));
-    await expect(api.preview(saved.path_id,1)).rejects.toMatchObject({status:502});
+    const brief = {...examBrief, publication_id:null, criteria:["private"]};
+    send.mockResolvedValueOnce(ok({...assignment, brief}));
+    await expect(api.assignment(saved.path_id,brief.step_id,assignment.draft_revision)).rejects.toMatchObject({status:502});
   });
   it("discards a late response even when the fetch implementation ignores cancellation",async () => {
     const controller = new AbortController();

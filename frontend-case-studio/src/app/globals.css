@@ -173,12 +173,6 @@
 @keyframes studio-sheet-in { from { transform: translate(var(--sheet-offset)); } to { transform: none; } }
 @keyframes studio-sheet-out { from { transform: none; } to { transform: translate(var(--sheet-offset)); } }
 
-@media (max-width: 690px) and (prefers-reduced-motion: no-preference) {
-  [data-active-pane=path] [data-pane=path], [data-active-pane=brief] [data-pane=brief] {
-    animation: studio-enter var(--studio-enter) var(--studio-ease) both;
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   [data-studio-enter], details[open] > :not(summary) { animation: none; }
 }

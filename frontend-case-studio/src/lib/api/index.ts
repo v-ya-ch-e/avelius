@@ -5,7 +5,7 @@ import {
   type Character, type DraftView, type PathDraft, type Publication, type Workspace,
 } from "../contracts";
 import { decode, positive, requireMatch, resourceId, StudioError, StudioTransport, type AccessLost } from "./http";
-import { draftReadSchema, flattenCourseDraft, previewReadSchema } from "./legacy-courses";
+import { draftReadSchema, flattenCourseDraft } from "./legacy-courses";
 
 export { StudioError } from "./http";
 export { rebaseDraft } from "./rebase";
@@ -232,12 +232,6 @@ class EducatorClient {
       }
       throw error;
     }
-  }
-  async preview(pathId: string, revision: number, signal?: AbortSignal) {
-    const url=pathUrl(pathId) + "/preview?draft_revision=" + positive(revision);
-    const value = await this.scoped(pathId,()=>this.transport.json(url,previewReadSchema,signal),true);
-    requireMatch(value.path_id === pathId && value.publication_id === null);
-    return value;
   }
   async assignment(pathId: string, stepId: string, revision: number, signal?: AbortSignal) {
     const path = pathUrl(pathId) + "/steps/" + resourceId(stepId) + "/assignment?draft_revision=" + positive(revision);

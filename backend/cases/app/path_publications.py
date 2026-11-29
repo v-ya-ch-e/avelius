@@ -129,7 +129,7 @@ def compile_path(session, head, revision, publication_id=None, claims=None):
                             characters[step.character_id]) for step in draft.steps]
     path = v2.PublicPath(path_id=head.id, publication_id=publication_id, title=draft.title,
                          steps=[b.brief for b in bundles])
-    return Snapshot(public=path, assignments={b.step_id: b for b in bundles}), draft
+    return Snapshot(public=path, assignments={b.step_id: b for b in bundles})
 
 
 def metadata(row):
@@ -196,7 +196,7 @@ def publish(path_id: UUID, payload: v2.Publish, response: Response, claims: Clai
             response.status_code = 200
             return metadata(existing)
         key = uuid4()
-        snapshot, _ = compile_path(session, head, payload.draft_revision, key, claims)
+        snapshot = compile_path(session, head, payload.draft_revision, key, claims)
         number = 1 + (published(session, head.id, head.current_publication_id).version_number
                       if head.current_publication_id else 0)
         row = PathPublication(id=key, path_id=path_id, draft_revision=payload.draft_revision, version_number=number,
@@ -245,15 +245,6 @@ def history(path_id: UUID, draft_revision: Annotated[int | None, Query(ge=1)] = 
                        next_cursor=cursor_for(path_id, rows[limit-1].version_number) if len(rows) > limit else None)
 
 
-@router.get("/v2/studio/paths/{path_id}/preview")
-def preview(path_id: UUID, draft_revision: Annotated[int, Query(ge=1)], claims: Claims = Depends(educator)) -> v2.CourseProjection:
-    require_path(claims, path_id)
-    with transaction() as session:
-        head = path_head(session, path_id, lock=True)
-        snapshot, draft = compile_path(session, head, draft_revision, claims=claims)
-        return course_projection(learner_identity(snapshot.public), published_lessons(draft))
-
-
 class AssignmentReview(Wire):
     draft_revision: Positive
     brief: v2.Brief
@@ -266,7 +257,7 @@ def review_assignment(path_id: UUID, step_id: UUID, draft_revision: Annotated[in
     require_path(claims, path_id)
     with transaction() as session:
         head = path_head(session, path_id, lock=True)
-        snapshot, _ = compile_path(session, head, draft_revision, claims=claims)
+        snapshot = compile_path(session, head, draft_revision, claims=claims)
         pin = bundle_from(snapshot, step_id)
         return AssignmentReview(draft_revision=draft_revision, brief=pin.brief, actor=pin.actor)
 

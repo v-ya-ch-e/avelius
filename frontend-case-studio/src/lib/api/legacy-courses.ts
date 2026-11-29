@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { draftViewSchema, pathDraftSchema, publicPathSchema, stepSchema, type PathDraft } from "../contracts";
+import { draftViewSchema, pathDraftSchema, stepSchema, type PathDraft } from "../contracts";
 import { StudioError } from "./http";
 
 const legacyStep = stepSchema.omit({ lesson_id: true }).extend({
@@ -38,16 +38,7 @@ const flatDraft = draftViewSchema.extend({
   };
 }).pipe(draftViewSchema).transform(view => ({ ...view, legacyStructure: true as const }));
 
-const flatPublicPath = z.strictObject({
-  ...publicPathSchema.shape,
-  lessons: z.never().optional(),
-}).transform(path => ({
-  ...path,
-  lessons: groupByArea(path.steps.map(step => ({ id: step.step_id, area: step.clinical_area }))),
-})).pipe(publicPathSchema);
-
 export const draftReadSchema = z.union([draftViewSchema, flatDraft]);
-export const previewReadSchema = z.union([publicPathSchema, flatPublicPath]);
 
 export function flattenCourseDraft({ lessons, steps, ...draft }: PathDraft) {
   const titles = new Map(lessons.map(lesson => [lesson.id, lesson.title]));

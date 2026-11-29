@@ -1,8 +1,7 @@
 "use client"
 
 import { useRef, useState, type ComponentProps, type FormEvent } from "react"
-import { BookPlus, ChevronDown, Plus, UserPlus } from "lucide-react"
-import { DropdownMenu } from "radix-ui"
+import { BookPlus, UserPlus } from "lucide-react"
 import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -17,6 +16,13 @@ import { useStudio } from "./studio-session"
 export function StudioWorkspace({ toolbar, onAddCharacter, ...props }: ComponentProps<typeof WorkspaceShell> & {
   onAddCharacter?: () => void
 }) {
+  const addAction = props.location === "paths" ? <CreateCourseAction /> : onAddCharacter && (
+    <Button variant="outline" onClick={onAddCharacter}><UserPlus aria-hidden="true" />Add character</Button>
+  )
+  return <WorkspaceShell {...props} toolbar={addAction ? <>{toolbar}{addAction}</> : toolbar} />
+}
+
+function CreateCourseAction() {
   const { api, recordPath } = useStudio()
   const router = useRouter()
   const [open, setOpen] = useState(false)
@@ -69,25 +75,14 @@ export function StudioWorkspace({ toolbar, onAddCharacter, ...props }: Component
     }
   }
 
-  return <WorkspaceShell {...props} toolbar={<>{toolbar}
-    <DropdownMenu.Root>
-      <DropdownMenu.Trigger asChild>
-        <Button ref={trigger} variant="outline"><Plus aria-hidden="true" />Add<ChevronDown aria-hidden="true" /></Button>
-      </DropdownMenu.Trigger>
-      <DropdownMenu.Portal>
-        <DropdownMenu.Content align="end" sideOffset={8}
-          className="z-50 min-w-48 rounded-md border bg-popover p-1.5 text-popover-foreground shadow-md">
-          <DropdownMenu.Item className="flex cursor-default items-center gap-2 rounded-sm px-3 py-2 text-sm outline-none data-highlighted:bg-accent"
-            onSelect={() => { setError(""); setTitle(""); setDescription(""); setSubmission(null); setOpen(true) }}>
-            <BookPlus aria-hidden="true" className="size-4" />Course
-          </DropdownMenu.Item>
-          {onAddCharacter && <DropdownMenu.Item className="flex cursor-default items-center gap-2 rounded-sm px-3 py-2 text-sm outline-none data-highlighted:bg-accent"
-            onSelect={onAddCharacter}><UserPlus aria-hidden="true" className="size-4" />Character</DropdownMenu.Item>}
-        </DropdownMenu.Content>
-      </DropdownMenu.Portal>
-    </DropdownMenu.Root>
-  </>}>
-    {props.children}
+  return <>
+    <Button ref={trigger} type="button" variant="outline" onClick={() => {
+      setError("")
+      setTitle("")
+      setDescription("")
+      setSubmission(null)
+      setOpen(true)
+    }}><BookPlus aria-hidden="true" />Add course</Button>
     <Dialog open={open} onOpenChange={(next) => { if (!saving.current) setOpen(next) }}>
       <DialogContent showCloseButton={!busy} onCloseAutoFocus={(event) => {
         if (trigger.current?.isConnected) { event.preventDefault(); trigger.current.focus() }
@@ -115,5 +110,5 @@ export function StudioWorkspace({ toolbar, onAddCharacter, ...props }: Component
         </form>
       </DialogContent>
     </Dialog>
-  </WorkspaceShell>
+  </>
 }

@@ -55,15 +55,6 @@ export const briefSchema = z.discriminatedUnion("mode", [
   z.strictObject({...briefIdentity, mode: z.literal("practice"), situation: line, task: line, objectives: z.array(label).max(16)}),
   z.strictObject({...briefIdentity, mode: z.literal("exam"), task: z.literal("Begin a conversation with the assigned patient.")}),
 ]);
-export const publicPathSchema = z.strictObject({
-  path_id: id, publication_id: id.nullable(), title: label, steps: z.array(briefSchema),
-  lessons: z.array(z.strictObject({ id, title: label, step_ids: z.array(id).min(1) })),
-}).refine(p => p.steps.every(s => s.path_id === p.path_id && s.publication_id === p.publication_id)
-  && new Set(p.steps.map(s => s.step_id)).size === p.steps.length
-  && new Set(p.lessons.map(l => l.id)).size === p.lessons.length
-  && JSON.stringify(p.lessons.flatMap(l => l.step_ids)) === JSON.stringify(p.steps.map(s => s.step_id)),
-  "Inconsistent course structure");
-
 export const attemptSchema = z.object({
   id, path_id: id, step_id: id, publication_id: id.nullable(), draft_revision: revision,
   parent_attempt_id: id.nullable(), mode: z.enum(["practice", "exam", "preview", "replay"]),
@@ -142,7 +133,6 @@ export type PathDraft = z.infer<typeof pathDraftSchema>;
 export type Lesson = z.infer<typeof lessonSchema>;
 export type DraftView = z.infer<typeof draftViewSchema> & { legacyStructure?: true };
 export type Publication = z.infer<typeof publicationSchema>;
-export type PublicPath = z.infer<typeof publicPathSchema>;
 
 export function orderStepsByLesson(draft: PathDraft) {
   const positions = new Map(draft.lessons.map((lesson, index) => [lesson.id, index]))

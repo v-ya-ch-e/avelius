@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { orderStepsByLesson, publicPathSchema } from "../../src/lib/contracts";
+import { briefSchema, orderStepsByLesson } from "../../src/lib/contracts";
 import { rebaseDraft } from "../../src/lib/api/rebase";
-import { completed, corrected, correctedTranscript, emptyWorkspace, incomplete, preview, saved, transcript, workspace } from "./studio";
+import { completed, corrected, correctedTranscript, emptyWorkspace, examBrief, incomplete, saved, transcript, workspace } from "./studio";
 
 describe("Studio wire contract", () => {
   it("keeps two authorized paths and a saved incomplete exam distinct from no assigned paths", () => {
@@ -9,20 +9,11 @@ describe("Studio wire contract", () => {
     expect(incomplete.draft.steps.map(s => s.mode)).toEqual(["exam"]);
     expect(emptyWorkspace.paths).toEqual([]);
   });
-  it("accepts public examples and rejects rubric or patient-only material at any projection boundary", () => {
-    expect(JSON.stringify(preview)).not.toMatch(/ACTOR_PRIVATE|ASSESSOR_PRIVATE/);
+  it("accepts a public exam brief and rejects rubric or patient-only material", () => {
+    expect(JSON.stringify(examBrief)).not.toMatch(/ACTOR_PRIVATE|ASSESSOR_PRIVATE/);
     for (const key of ["objectives", "criteria", "situation", "expected_actions"]) {
-      const p = structuredClone(preview);
-      Object.assign(p.steps.at(-1)!, { [key]: [] });
-      expect(publicPathSchema.safeParse(p).success).toBe(false);
+      expect(briefSchema.safeParse({ ...examBrief, [key]: [] }).success).toBe(false);
     }
-  });
-  it("accepts adjacent lessons with equal titles and rejects inconsistent step membership", () => {
-    const course = structuredClone(preview);
-    course.lessons[1].title = course.lessons[0].title;
-    expect(publicPathSchema.safeParse(course).success).toBe(true);
-    course.lessons[1].step_ids.unshift(course.lessons[0].step_ids[0]);
-    expect(publicPathSchema.safeParse(course).success).toBe(false);
   });
   it("retains a destination lesson if another editor removed it before a step was moved", () => {
     const empty = { id: crypto.randomUUID(), title: "After discharge" };

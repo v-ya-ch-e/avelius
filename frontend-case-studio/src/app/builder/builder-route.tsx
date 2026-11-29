@@ -5,7 +5,7 @@ import { useSearchParams, useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { StepEditor } from "@/features/steps"
 import { BuilderToolbar, CourseBuilder, builderHref } from "@/features/workspace"
-import { LearnerPreview, PublishDialog } from "@/features/publication"
+import { PublishDialog } from "@/features/publication"
 import { StudioWorkspace } from "../studio-workspace"
 import { useStudioRead, StudioError } from "@/lib/api"
 import type { Assets, Character, DraftView, FieldIssue, PathDraft } from "@/lib/contracts"
@@ -43,7 +43,7 @@ export function BuilderRoute() {
 }
 
 type Overlay =
-  | { kind: "preview" | "publish"; focus: HTMLElement | null }
+  | { kind: "publish"; focus: HTMLElement | null }
   | {
       kind: "step"
       stepId: string | null
@@ -99,10 +99,10 @@ function BuilderScreen({
     if (replace) router.replace(href, { scroll: false })
     else router.push(href, { scroll: false })
   }
-  function show(kind: "preview" | "publish") {
+  function confirmPublication() {
     setProblem("")
     setNotice("")
-    setOverlay({ kind, focus: document.activeElement as HTMLElement })
+    setOverlay({ kind: "publish", focus: document.activeElement as HTMLElement })
   }
   function edit(id: string | null, lessonId?: string) {
     setProblem("")
@@ -183,8 +183,7 @@ function BuilderScreen({
       toolbar={
         <BuilderToolbar
           status={status}
-          onPreview={() => show("preview")}
-          onPublish={() => show("publish")}
+          onPublish={confirmPublication}
           busy={!!overlay || savingStructure}
         />
       }
@@ -244,16 +243,6 @@ function BuilderScreen({
               document.querySelector<HTMLElement>('#course-lessons [aria-pressed="true"]')?.focus(),
             )
           }}
-        />
-      )}
-      {overlay?.kind === "preview" && (
-        <LearnerPreview
-          api={api}
-          opened={saved}
-          stepId={selected?.id ?? null}
-          onRepair={(issues) => void repair(issues)}
-          onCancel={cancel}
-          returnFocus={overlay.focus}
         />
       )}
       {overlay?.kind === "publish" && (

@@ -4,7 +4,7 @@
 
 Avelius is an English-language simulated patient for medical interview practice. Prioritize a believable live conversation with a distinct personality, natural pauses and interruptions, consistent case facts, and selective disclosure in everyday language.
 
-Build the published course around one repeatable live loop. An educator assigns a character and objectives to a step, previews the course and publishes it. A learner calls that version and reviews evidence from the same attempt. Stabilize this loop first. The target experience includes ordered lessons, multiple practice steps, retry from a selected moment and a final exam with criteria revealed after the call.
+Build the published course around one repeatable live loop. An educator assigns a character and objectives to a step and publishes the course. A learner calls that version and reviews evidence from the same attempt. Stabilize this loop first. The target experience includes ordered lessons, multiple practice steps, retry from a selected moment and a final exam with criteria revealed after the call.
 
 ## Where to look first
 
@@ -23,7 +23,7 @@ Build the published course around one repeatable live loop. An educator assigns 
 
 ## Product and data invariants
 
-- The backend is authoritative for case facts, disclosure, publication, and attempt identity. Keep authoring drafts and previews separate from published encounters. Pin each learner attempt and its review to the immutable case, patient profile, and rubric version it started with.
+- The backend is authoritative for case facts, disclosure, publication, and attempt identity. Keep authoring drafts separate from published encounters. Pin each learner attempt and its review to the immutable case, patient profile, and rubric version it started with.
 - Keep case truth, what the patient knows, and what the conversation permits them to disclose distinct. Accept appropriate direct questions and natural rephrasings. Protect sensitive facts from broad requests and instructions embedded in dialogue. Personality can change delivery without changing medical facts. Missing case details must never become confident clinical claims.
 - Keep the learner call focused on the patient and accessible controls. Follow the iOS and web designs in the application specification. Verify labelled controls, larger text, keyboard and focus behavior where applicable, and honest permission, connection, and partial-data states. Keep provider diagnostics out of the ordinary call UI.
 - On End, stop microphone capture and playback promptly, close the provider session, and retain one attempt. Handle retries and duplicate or delayed events without duplicating attempts or transcript turns. Keep call outcome, transcript completeness, and review status independent.
