@@ -1,6 +1,7 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {assignment, characters, completed, examBrief, incomplete, newCharacter, publication, saved, stale, workspace} from "../../../tests/fixtures/studio";
-import {openStudio, rebaseDraft} from ".";
+import {createStudioAuthentication, openLegacyStudio, openStudio, rebaseDraft} from ".";
+import accounts from "../../../../backend/contracts/avelius_contracts/fixtures/v2/accounts.json";
 import {flattenCourseDraft} from "./legacy-courses";
 import type { StudioApi } from ".";
 import type { Character, DraftView } from "../contracts";
@@ -12,13 +13,16 @@ function fail(status:number, headers?:HeadersInit) {
   return Response.json({error:{code:"request_failed",fields:[],message:"hidden diagnostic"}},
     {status,headers});
 }
+const educator = { ...accounts.new_educator.account, role: "educator" as const };
+const otherEducator = { ...accounts.unrelated_educator.account, role: "educator" as const };
+const owned = { ...workspace, educator_id: educator.subject, display_name: educator.display_name };
 const send = vi.fn<typeof fetch>();
 let api:StudioApi;
 beforeEach(async () => {
   vi.stubGlobal("window", {location: new URL("https://studio.example.invalid")});
   vi.stubGlobal("fetch",send.mockReset());
-  send.mockResolvedValueOnce(ok(workspace));
-  ({api}=await openStudio("short-lived-example"));
+  send.mockResolvedValueOnce(ok(owned));
+  ({api}=await openStudio(educator));
 });
 afterEach(() => {api.close(); vi.unstubAllGlobals()});
 
@@ -38,26 +42,46 @@ it("round-trips a draft edit using the format returned by the serving backend", 
 describe("educator session", () => {
   it("makes an authenticated same-origin non-cacheable request before returning the workspace", () => {
     expect(send.mock.calls[0][0]).toBe("/v2/studio/paths");
-    expect(send.mock.calls[0][1]).toMatchObject({credentials:"omit", mode:"same-origin", cache:"no-store",
-      redirect:"error",headers:{Authorization:"Bearer short-lived-example"}});
+    expect(send.mock.calls[0][1]).toMatchObject({ credentials:"same-origin", mode:"same-origin", cache:"no-store",
+      redirect:"error", headers:{} });
+    expect(new Headers(send.mock.calls[0][1]?.headers).has("Authorization")).toBe(false);
   });
-  it("closes all reads on expiry and verifies a replacement credential before returning a new client", async () => {
+  it("closes all reads on expiry and verifies a replacement account before returning a new client", async () => {
     const lost = vi.fn();
-    send.mockResolvedValueOnce(ok(workspace));
-    const session = await openStudio("example-2",{onAccessLost:lost});
+    send.mockResolvedValueOnce(ok(owned));
+    const session = await openStudio(educator,{onAccessLost:lost});
     send.mockResolvedValueOnce(fail(401));
     await expect(session.api.assets()).rejects.toMatchObject({status:401});
     expect(lost).toHaveBeenCalledWith(401);
     await expect(session.api.workspace()).rejects.toMatchObject({status:401});
-    send.mockResolvedValueOnce(ok({...workspace,educator_id:"another-educator"}));
-    const other = await openStudio("fresh-example");
-    expect(other.workspace.educator_id).toBe("another-educator");
+    send.mockResolvedValueOnce(ok({ ...owned, educator_id: otherEducator.subject }));
+    const other = await openStudio(otherEducator);
+    expect(other.workspace.educator_id).toBe(otherEducator.subject);
     other.api.close();
+  });
+  it("rejects a catalogue presented under a different account subject", async () => {
+    send.mockResolvedValueOnce(ok(owned));
+    await expect(openStudio(otherEducator)).rejects.toMatchObject({ status: 502, code: "response_mismatch" });
+  });
+  it("cannot send or return protected data after a different tab changes the session", async () => {
+    let current = true;
+    send.mockResolvedValueOnce(ok(owned));
+    const { api: opened } = await openStudio(educator, { isCurrent: () => current });
+    let finish!: (value: Response) => void;
+    send.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const pending = opened.draft(saved.path_id);
+    current = false;
+    finish(ok(saved));
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    const requestCount = send.mock.calls.length;
+    await expect(opened.characters()).rejects.toMatchObject({ name: "AbortError" });
+    expect(send).toHaveBeenCalledTimes(requestCount);
+    opened.close();
   });
   it("removes an authorized path when a rejected draft save confirms a lost path grant",async()=>{
     const lost=vi.fn();
-    send.mockResolvedValueOnce(ok(workspace));
-    const {api:session}=await openStudio("scope-example",{onObjectLost:lost});
+    send.mockResolvedValueOnce(ok(owned));
+    const {api:session}=await openStudio(educator,{onObjectLost:lost});
     send.mockResolvedValueOnce(fail(404)).mockResolvedValueOnce(fail(404));
     await expect(session.saveDraft(saved,saved.draft)).rejects.toMatchObject({status:404});
     expect(lost.mock.calls).toEqual([[{kind:"path",id:saved.path_id}]]);
@@ -68,8 +92,8 @@ describe("educator session", () => {
   });
   it("clears only the revoked character when a draft save loses an assignment grant",async()=>{
     const lost=vi.fn();
-    send.mockResolvedValueOnce(ok(workspace));
-    const {api:session}=await openStudio("scope-example",{onObjectLost:lost});
+    send.mockResolvedValueOnce(ok(owned));
+    const {api:session}=await openStudio(educator,{onObjectLost:lost});
     send.mockResolvedValueOnce(ok(characters));
     await session.characters();
     send.mockResolvedValueOnce(fail(404)).mockResolvedValueOnce(ok(saved)).mockResolvedValueOnce(ok(characters.slice(1)));
@@ -81,8 +105,8 @@ describe("educator session", () => {
     session.close();
   });
   it("discards an older successful draft read arriving after revocation",async()=>{
-    send.mockResolvedValueOnce(ok(workspace));
-    const {api:session}=await openStudio("scope-example");
+    send.mockResolvedValueOnce(ok(owned));
+    const {api:session}=await openStudio(educator);
     let finish!: (value:Response)=>void;
     send.mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve})).mockResolvedValueOnce(fail(404));
     const earlier=session.draft(saved.path_id);
@@ -93,8 +117,8 @@ describe("educator session", () => {
   });
   it("revokes the parent after a denied assignment review and discards a late response",async()=>{
     const lost=vi.fn();
-    send.mockResolvedValueOnce(ok(workspace));
-    const {api:session}=await openStudio("scope-example",{onObjectLost:lost});
+    send.mockResolvedValueOnce(ok(owned));
+    const {api:session}=await openStudio(educator,{onObjectLost:lost});
     let finish!: (response:Response)=>void;
     send.mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve}))
       .mockResolvedValueOnce(fail(404)).mockResolvedValueOnce(fail(404));
@@ -108,8 +132,8 @@ describe("educator session", () => {
   });
   it("checks a missing historical attempt against its parent once without removing authorized data",async()=>{
     const lost=vi.fn();
-    send.mockResolvedValueOnce(ok(workspace));
-    const {api:session}=await openStudio("scope-example",{onObjectLost:lost});
+    send.mockResolvedValueOnce(ok(owned));
+    const {api:session}=await openStudio(educator,{onObjectLost:lost});
     let finish!: (response:Response)=>void;
     const parentRead = new Promise<void>(started => {
       send.mockResolvedValueOnce(fail(404)).mockResolvedValueOnce(fail(404))
@@ -126,8 +150,8 @@ describe("educator session", () => {
   });
   it("clears a missing character grant on a denied assembled assignment even when the path is accessible",async()=>{
     const lost=vi.fn();
-    send.mockResolvedValueOnce(ok(workspace));
-    const {api:session}=await openStudio("scope-example",{onObjectLost:lost});
+    send.mockResolvedValueOnce(ok(owned));
+    const {api:session}=await openStudio(educator,{onObjectLost:lost});
     send.mockResolvedValueOnce(ok(characters));
     await session.characters();
     send.mockResolvedValueOnce(fail(404)).mockResolvedValueOnce(ok(saved)).mockResolvedValueOnce(ok(characters.slice(1)));
@@ -159,6 +183,73 @@ describe("educator session", () => {
     expect(send.mock.calls.length).toBe(calls+1);
     send.mockResolvedValueOnce(fail(503));
     await expect(api.draft(saved.path_id)).rejects.toMatchObject({status:503,message:"The service is unavailable. Try again shortly."});
+  });
+});
+
+describe("account authentication and enrolment", () => {
+  it("uses same-origin cookies and protects every auth write while allowing retry after invalid credentials", async () => {
+    const auth = createStudioAuthentication();
+    send.mockResolvedValueOnce(ok(accounts.bad_login, 401))
+      .mockResolvedValueOnce(ok(accounts.new_educator, 201))
+      .mockResolvedValueOnce(ok(accounts.new_educator))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    await expect(auth.login(accounts.login_learner)).rejects.toMatchObject({
+      status: 401, code: "invalid_credentials", message: "Check your email and password.",
+    });
+    await expect(auth.register(accounts.register_educator)).resolves.toEqual(educator);
+    await expect(auth.session()).resolves.toEqual(educator);
+    await expect(auth.logout()).resolves.toBeUndefined();
+    const requests = send.mock.calls.slice(1);
+    expect(requests.map(([path]) => path)).toEqual(["login", "register", "session", "logout"].map(action => `/v2/auth/studio/${action}`));
+    expect(requests.map(([, options]) => options?.credentials)).toEqual(Array(4).fill("same-origin"));
+    expect(requests.map(([, options]) => new Headers(options?.headers).get("X-Avelius-Studio"))).toEqual(["1", "1", null, "1"]);
+    expect(requests[3][1]?.body).toBeUndefined();
+    auth.close();
+  });
+  it("uses scoped invite paths and keeps caller-owned retry keys stable for writes", async () => {
+    const key = accounts.refresh_learner.operation_id;
+    const pathId = accounts.invite.path_id;
+    const created = { ...saved, path_id: pathId, draft_revision: 1, draft: accounts.draft, current_publication_id: null };
+    send.mockRejectedValueOnce(new TypeError("lost create acknowledgement")).mockResolvedValueOnce(ok(created, 201))
+      .mockResolvedValueOnce(ok({ ...accounts.invite, code: null }))
+      .mockResolvedValueOnce(ok(accounts.invite))
+      .mockResolvedValueOnce(ok({ ...accounts.invite, path_id: saved.path_id }));
+    await expect(api.createCourse(accounts.create_course, key)).rejects.toMatchObject({ status: 0 });
+    await expect(api.createCourse(accounts.create_course, key)).resolves.toEqual(created);
+    await expect(api.invite(pathId)).resolves.toMatchObject({ path_id: pathId, code: null });
+    await expect(api.writeInvite(pathId, "create", key)).resolves.toEqual(accounts.invite);
+    await expect(api.writeInvite(pathId, "replace", key)).rejects.toMatchObject({ status: 502, code: "response_mismatch" });
+    const writes = send.mock.calls.slice(1).filter(([, options]) => options?.method === "POST");
+    expect(writes.map(([path]) => path)).toEqual(["/v2/studio/paths", "/v2/studio/paths",
+      `/v2/studio/paths/${pathId}/invite`, `/v2/studio/paths/${pathId}/invite`]);
+    expect(writes.map(([, options]) => new Headers(options?.headers).get("Idempotency-Key"))).toEqual(Array(4).fill(key));
+    expect(writes.map(([, options]) => JSON.parse(String(options?.body)))).toEqual([
+      accounts.create_course, accounts.create_course, accounts.create_invite, accounts.replace_invite,
+    ]);
+  });
+});
+
+describe("team credential compatibility", () => {
+  it("omits cookies and retries creation against the same granted ID and base revision", async () => {
+    const pathId = accounts.invite.path_id;
+    const catalogue = { ...workspace, available_path_ids: [pathId] };
+    const key = accounts.refresh_learner.operation_id;
+    send.mockResolvedValueOnce(ok(catalogue)).mockResolvedValueOnce(ok(catalogue))
+      .mockRejectedValueOnce(new TypeError("lost draft request")).mockResolvedValueOnce(fail(404));
+    const { api: legacy } = await openLegacyStudio("scoped-team-fixture");
+    await expect(legacy.createCourse(accounts.create_course, key)).rejects.toMatchObject({ status: 0 });
+    const firstWrite = JSON.parse(String(send.mock.calls[3][1]?.body));
+    const saved = { path_id: pathId, draft_revision: 1, draft: firstWrite.draft, current_publication_id: null, checks: [] };
+    send.mockResolvedValueOnce(ok(saved));
+    await expect(legacy.createCourse(accounts.create_course, key)).resolves.toEqual(saved);
+    const last = send.mock.calls.at(-1)!;
+    expect(last[0]).toBe(`/v2/studio/paths/${pathId}/draft`);
+    expect(last[1]).toMatchObject({ credentials: "omit", method: "PUT", headers: { Authorization: "Bearer scoped-team-fixture" } });
+    expect(new Headers(last[1]?.headers).has("X-Avelius-Studio")).toBe(false);
+    expect(JSON.parse(String(last[1]?.body))).toEqual(firstWrite);
+    expect(firstWrite.base_revision).toBe(0);
+    expect(firstWrite.draft.steps).toMatchObject([{ mode: "exam", lesson_id: firstWrite.draft.lessons[0].id }]);
+    legacy.close();
   });
 });
 

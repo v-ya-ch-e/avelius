@@ -11,7 +11,7 @@ npm ci
 npm run dev
 ```
 
-Open `http://localhost:3000` and enter a team-issued educator credential. The development server forwards `/v2` requests to `https://doubleu.team`. Saves and publication requests reach that backend. Use the disposable TLS stack for isolated data.
+The Next.js development server forwards `/v2` requests to `https://doubleu.team`. Use the [disposable TLS stack](../deploy/README.md) for local account and authoring checks against an API that accepts the same local origin.
 
 ## Verify the export
 
@@ -28,6 +28,8 @@ The release builder uses `node:24.22.3-bookworm-slim@sha256:873f586f3794f52281bd
 
 Use the moon and sun appearance switch on the sign-in screen or in the workspace sidebar. The browser remembers the theme for the current origin.
 
-Open the deployed origin or disposable TLS ingress and enter a team-issued educator credential. The server grants access to courses and reusable characters independently. Reload resumes a valid educator session in the same tab. Courses and Characters are the two primary destinations.
+Open the deployed origin or disposable TLS ingress and sign in or create an educator account. The browser restores valid cookie sessions across tabs and reloads. The server grants access to courses and reusable characters independently. Courses and Characters are the two primary destinations.
+
+During the rollout, **Use a team credential** opens the separate grant-based sign-in. When accounts are disabled that screen opens directly. A team credential stays scoped to the current tab and the course IDs granted to it.
 
 The builder groups steps under their lessons. Add, rename and reorder lessons, remove empty lessons and change a step’s lesson in the step editor. Each step save includes its case and rubric. Create courses from **Courses → Add course**. A publication freezes the reviewed revision. [Studio API contracts](../docs/studio-contracts.md) · [Local TLS development](../deploy/README.md)

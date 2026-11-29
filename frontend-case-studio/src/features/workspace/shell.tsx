@@ -7,19 +7,20 @@ import { Badge } from "@/components/ui/badge"
 import { StudioThemeToggle } from "@/components/studio-theme"
 import { Button } from "@/components/ui/button"
 import { SidebarNav } from "@/components/ui/sidebar"
+import type { StudioAccount } from "@/lib/api"
 import { WorkspaceIcon, WorkspaceLink, type NavigationGuard } from "./shared"
 import styles from "./workspace.module.css"
 
 type Props = {
   pathname: string | null
   resumeCourseHref: string
-  displayName: string
+  account: Pick<StudioAccount, "display_name"> & Partial<Pick<StudioAccount, "email">>
   onSignOut: () => void
   allowNavigation?: NavigationGuard
   children: ReactNode
 }
 
-export function WorkspaceShell({ pathname, resumeCourseHref, displayName, onSignOut, allowNavigation, children }: Props) {
+export function WorkspaceShell({ pathname, resumeCourseHref, account, onSignOut, allowNavigation, children }: Props) {
   const primary = pathname?.replace(/\/$/, "") === "/characters" ? "Characters" : "Courses"
   const coursesHref = primary === "Characters" ? resumeCourseHref : "/paths/"
 
@@ -41,7 +42,7 @@ export function WorkspaceShell({ pathname, resumeCourseHref, displayName, onSign
           <StudioThemeToggle className={styles.themeToggle} />
           <DropdownMenu.Root>
             <DropdownMenu.Trigger asChild>
-              <Button type="button" variant="ghost" className={styles.accountToggle} aria-label={`Account for ${displayName}`}>
+              <Button type="button" variant="ghost" className={styles.accountToggle} aria-label={`Account for ${account.display_name}`}>
                 <CircleUserRound aria-hidden="true" className="size-5" />
                 <span>Educator</span>
                 <ChevronUp aria-hidden="true" className="ml-auto size-4 text-muted-foreground" />
@@ -49,7 +50,12 @@ export function WorkspaceShell({ pathname, resumeCourseHref, displayName, onSign
             </DropdownMenu.Trigger>
             <DropdownMenu.Portal>
               <DropdownMenu.Content align="start" side="top" sideOffset={8}
-                className="z-50 min-w-40 rounded-md border bg-popover p-1.5 text-popover-foreground shadow-md">
+                className="z-50 max-w-[min(18rem,calc(100vw-2rem))] min-w-40 rounded-md border bg-popover p-1.5 text-popover-foreground shadow-md">
+                <DropdownMenu.Label className="grid gap-0.5 px-3 py-2 text-sm wrap-anywhere">
+                  <span className="font-medium">{account.display_name}</span>
+                  {account.email && <span className="text-xs text-muted-foreground">{account.email}</span>}
+                </DropdownMenu.Label>
+                <DropdownMenu.Separator className="my-1 border-t" />
                 <DropdownMenu.Item className="flex cursor-default items-center gap-2 rounded-sm px-3 py-2 text-sm outline-none data-highlighted:bg-accent"
                   onSelect={(event) => {
                     if (allowNavigation && !allowNavigation()) event.preventDefault()

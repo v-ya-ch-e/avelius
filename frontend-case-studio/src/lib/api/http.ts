@@ -3,7 +3,7 @@ import type { FieldIssue } from "../contracts";
 
 const messages: Record<number, string> = {
   0: "The connection was interrupted. Check your connection and try again.",
-  401: "Enter a current educator credential to continue.",
+  401: "Sign in to continue.",
   403: "Educator access is required.",
   404: "This item is unavailable to this workspace.",
   409: "The saved version has changed. Review the current version before trying again.",
@@ -53,30 +53,38 @@ export function decode<T>(schema: z.ZodType<T>, value: unknown, input = false): 
 }
 export type AccessLost = (status: 401 | 403) => void;
 
-/** One bearer, one lifetime. Stale in-flight JSON reads cannot escape the session. */
+/** A same-origin cookie transport with one lifetime for each workspace identity. */
 export class StudioTransport {
-  #token: string;
+  #legacyToken?: string;
   #lifetime = new AbortController();
   #retryAt = new Map<string, number>();
-  constructor(token: string, private onAccessLost?: AccessLost) {
+  constructor(private options: { onAccessLost?: AccessLost; isCurrent?: () => boolean } = {}, legacyToken?: string) {
     const { protocol, hostname } = window.location;
     const isLoopback = ["localhost", "127.0.0.1", "[::1]"].includes(hostname);
     if (protocol !== "https:" && !(protocol === "http:" && isLoopback)) {
       throw new StudioError(403, "tls_required", [], undefined, undefined, "Open Case Studio over HTTPS to sign in.");
     }
-    this.#token = token.trim();
-    if (!this.#token || /\s/.test(this.#token)) throw new StudioError(401);
+    if (legacyToken !== undefined) {
+      const token = legacyToken.trim();
+      if (!token || /\s/.test(token)) throw new StudioError(401, "invalid_credential", [], undefined, undefined,
+        "Enter a current educator credential to continue.");
+      this.#legacyToken = token;
+    }
   }
   close() {
-    this.#token = "";
+    this.#legacyToken = undefined;
     this.#lifetime.abort();
     this.#retryAt.clear();
   }
+  #checkCurrent() {
+    if (this.options.isCurrent?.() === false) throw new DOMException("Session changed", "AbortError");
+  }
   async #request<T>(
     path: string, method: string, body: unknown, signal: AbortSignal | undefined,
-    read: (response: Response) => Promise<T>,
+    read: (response: Response) => Promise<T>, idempotencyKey?: string,
   ): Promise<T> {
-    if (!this.#token) throw new StudioError(401);
+    if (this.#lifetime.signal.aborted) throw new StudioError(401);
+    this.#checkCurrent();
     const key = method + " " + path.split("?")[0];
     const until = this.#retryAt.get(key);
     if (until && until > Date.now()) throw new StudioError(429, "rate_limited", [], undefined, until);
@@ -84,16 +92,25 @@ export class StudioTransport {
     const timeout = AbortSignal.timeout(20000);
     const combined = AbortSignal.any([this.#lifetime.signal, timeout, ...(signal ? [signal] : [])]);
     try {
+      combined.throwIfAborted();
       const response = await fetch(path, {
-        method, mode: "same-origin", redirect: "error", cache: "no-store", credentials: "omit",
+        method, mode: "same-origin", redirect: "error", cache: "no-store",
+        credentials: this.#legacyToken ? "omit" : "same-origin",
         referrerPolicy: "no-referrer", signal: combined,
-        headers: { Authorization: "Bearer " + this.#token, ...(body === undefined ? {} : {"Content-Type":"application/json"}) },
+        headers: {
+          ...(this.#legacyToken ? { Authorization: "Bearer " + this.#legacyToken }
+            : method === "GET" ? {} : { "X-Avelius-Studio": "1" }),
+          ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+          ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
+        },
         body: body === undefined ? undefined : JSON.stringify(body),
       });
       combined.throwIfAborted();
+      this.#checkCurrent();
       if (!response.ok) {
         const parsed = envelope.safeParse(await response.json().catch(() => null));
         combined.throwIfAborted();
+        this.#checkCurrent();
         const error = parsed.success ? parsed.data.error : undefined;
         let retryAt: number | undefined;
         if (response.status === 429) {
@@ -101,29 +118,36 @@ export class StudioTransport {
           retryAt = Date.now() + (Number.isFinite(seconds) && seconds > 0 ? seconds : 1) * 1000;
           this.#retryAt.set(key, retryAt);
         }
-        if (response.status === 401 || response.status === 403) {
+        if ((response.status === 401 || response.status === 403) && this.options.onAccessLost) {
           this.close();
-          this.onAccessLost?.(response.status);
+          this.options.onAccessLost(response.status);
         }
         throw new StudioError(response.status, error?.code, error?.fields, error?.current_revision, retryAt);
       }
       const result = await read(response);
       combined.throwIfAborted();
+      this.#checkCurrent();
       return result;
     } catch (error) {
       if (error instanceof StudioError) throw error;
+      if (error instanceof DOMException && error.name === "AbortError") throw error;
       if (timeout.aborted) throw new StudioError(503, "timeout");
       if (combined.aborted) throw new DOMException("Request cancelled", "AbortError");
       throw new StudioError(0, "connection_lost");
     }
   }
-  json<T>(path: string, schema: z.ZodType<T>, signal?: AbortSignal, method = "GET", body?: unknown) {
+  json<T>(path: string, schema: z.ZodType<T>, signal?: AbortSignal, method = "GET", body?: unknown, idempotencyKey?: string) {
     return this.#request(path, method, body, signal, async response => {
       const value: unknown = await response.json().catch(error => {
         if (error instanceof SyntaxError) throw new StudioError(502, "invalid_json");
         throw error;
       });
       return decode(schema, value);
+    }, idempotencyKey);
+  }
+  empty(path: string, signal?: AbortSignal, method = "POST") {
+    return this.#request(path, method, undefined, signal, async response => {
+      requireMatch(response.status === 204);
     });
   }
 }

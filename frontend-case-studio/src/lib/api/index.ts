@@ -6,8 +6,10 @@ import {
 } from "../contracts";
 import { decode, positive, requireMatch, resourceId, StudioError, StudioTransport, type AccessLost } from "./http";
 import { draftReadSchema, flattenCourseDraft } from "./legacy-courses";
+import type { StudioAccount } from "./auth";
 
 export { StudioError } from "./http";
+export { createStudioAuthentication, type StudioAccount, type StudioLogin, type StudioRegistration } from "./auth";
 export { rebaseDraft } from "./rebase";
 export { useStudioRead } from "./use-studio-read";
 
@@ -24,6 +26,17 @@ const inScope = (a: {path_id:string;step_id:string;publication_id:string|null}, 
 const unique = (ids: string[]) => new Set(ids).size === ids.length;
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const historySchema = z.object({items:z.array(publicationSchema), next_cursor:z.string().nullable()});
+const createCourseSchema = z.object({ title: z.string().trim().min(1).max(160), summary: z.string().trim().max(1000).optional() });
+const inviteSchema = z.object({
+  path_id: z.guid(), code: z.string().regex(/^[A-Za-z0-9_-]{32,128}$/).nullable(), publication_id: z.guid().nullable(),
+});
+export type CreateCourse = z.input<typeof createCourseSchema>;
+export type CourseInvite = z.infer<typeof inviteSchema>;
+
+function operationKey(key: string) {
+  if (!z.guid().safeParse(key).success) throw new StudioError(422, "invalid_idempotency_key");
+  return key;
+}
 
 function ambiguous(error: unknown) {
   return error instanceof StudioError && (error.status === 0 || error.status >= 500);
@@ -41,21 +54,22 @@ function acceptedDraft(opened: DraftView, pending: PathDraft, current: DraftView
     : same(saved, current.draft);
 }
 class EducatorClient {
-  #identity?: string;
+  #legacyCreates = new Map<string, { input: CreateCourse; pathId: string; draft: PathDraft }>();
   #known = {path:new Set<string>(),character:new Set<string>()};
   #revocations = new Map<string,number>();
   #listRevision = {path:0,character:0};
   #accessChecks = new Map<string,Promise<void>>();
   #attemptPaths = new Map<string,string>();
-  constructor(private transport: StudioTransport, private onObjectLost?: ObjectLost) {}
+  constructor(private transport: StudioTransport, private subject: string | undefined,
+    private onObjectLost?: ObjectLost, private legacy = false) {}
   close() {
     this.transport.close();
-    this.#identity=undefined;
     this.#known.path.clear();
     this.#known.character.clear();
     this.#revocations.clear();
     this.#attemptPaths.clear();
     this.#accessChecks.clear();
+    this.#legacyCreates.clear();
   }
   private revoke(kind:StudioObject["kind"],id:string) {
     if (!this.#known[kind].delete(id)) return;
@@ -119,8 +133,8 @@ class EducatorClient {
     const value = await this.transport.json("/v2/studio/paths", workspaceSchema, signal);
     requireMatch(unique([...value.paths.map(p => p.path_id), ...value.available_path_ids]) &&
       (value.current_path_id === null || value.paths.some(p => p.path_id === value.current_path_id)));
-    requireMatch(this.#identity === undefined || this.#identity === value.educator_id);
-    this.#identity = value.educator_id;
+    requireMatch(this.subject === undefined || value.educator_id === this.subject);
+    this.subject = value.educator_id;
     if (opened!==this.#listRevision.path) throw new DOMException("Workspace access changed","AbortError");
     this.reconcileIds("path",previous,value.paths.map(p=>p.path_id));
     return value;
@@ -153,14 +167,42 @@ class EducatorClient {
       return value;
     });
   }
-  async createPath(pathId: string, draft: PathDraft, signal?: AbortSignal) {
-    const pending = decode(pathDraftSchema, draft, true);
+  async createCourse(input: CreateCourse, idempotencyKey: string, signal?: AbortSignal) {
+    const course = decode(createCourseSchema, input, true);
+    const key = operationKey(idempotencyKey);
+    if (this.legacy) return this.createLegacyCourse(course, key, signal);
+    const saved = await this.transport.json("/v2/studio/paths", draftViewSchema, signal, "POST", course, key);
+    requireMatch(saved.draft_revision === 1 && saved.current_publication_id === null &&
+      saved.draft.title === course.title && saved.draft.description === (course.summary ?? ""));
+    this.#known.path.add(saved.path_id);
+    return saved;
+  }
+  private async createLegacyCourse(input: CreateCourse, key: string, signal?: AbortSignal) {
+    let candidate = this.#legacyCreates.get(key);
+    if (candidate && !same(candidate.input, input)) throw new StudioError(409, "idempotency_conflict");
+    if (!candidate) {
+      const [pathId] = (await this.workspace(signal)).available_path_ids;
+      if (!pathId) throw new StudioError(409, "no_unused_course_slot", [], undefined, undefined,
+        "This credential has no unused course slot. Ask your team for a credential with another course ID.");
+      const lessonId = crypto.randomUUID();
+      candidate = { input, pathId, draft: {
+        schema_version: 2, title: input.title, description: input.summary ?? "", cases: [],
+        lessons: [{ id: lessonId, title: "General practice" }],
+        steps: [{ id: crypto.randomUUID(), lesson_id: lessonId, mode: "exam", title: "Final patient call",
+          topic: "Final patient call", task: "Begin a conversation with the assigned patient.",
+          estimated_minutes: 5, case_id: null, character_id: null, character_revision: null,
+          difficulty_override: null, objectives: [] }],
+      } };
+      this.#legacyCreates.set(key, candidate);
+    }
+    const { pathId, draft } = candidate;
     const confirm = (saved: DraftView) => saved.path_id === pathId && saved.draft_revision === 1 &&
-      saved.current_publication_id === null && same(saved.draft, pending);
+      saved.current_publication_id === null && same(saved.draft, draft);
     try {
       const saved = await this.transport.json(pathUrl(pathId) + "/draft", draftViewSchema, signal, "PUT",
-        {base_revision: 0, draft: pending});
+        { base_revision: 0, draft });
       requireMatch(confirm(saved));
+      this.#known.path.add(pathId);
       return saved;
     } catch (error) {
       if (!ambiguous(error) && !(error instanceof StudioError && error.status === 409)) throw error;
@@ -172,6 +214,17 @@ class EducatorClient {
       }
       throw error;
     }
+  }
+  async invite(pathId: string, signal?: AbortSignal) {
+    const invite = await this.scoped(pathId, () => this.transport.json(pathUrl(pathId) + "/invite", inviteSchema, signal));
+    requireMatch(invite.path_id === pathId);
+    return invite;
+  }
+  async writeInvite(pathId: string, action: "create" | "replace", idempotencyKey: string, signal?: AbortSignal) {
+    const invite = await this.scoped(pathId, () => this.transport.json(pathUrl(pathId) + "/invite", inviteSchema, signal,
+      "POST", { action }, operationKey(idempotencyKey)));
+    requireMatch(invite.path_id === pathId && invite.code !== null);
+    return invite;
   }
   async saveDraft(opened: DraftView, pending: PathDraft, signal?: AbortSignal) {
     let draft: PathDraft;
@@ -322,9 +375,23 @@ class EducatorClient {
   }
 }
 export type StudioApi = EducatorClient;
-export async function openStudio(token:string, options: {signal?:AbortSignal; onAccessLost?:AccessLost; onObjectLost?:ObjectLost} = {}):
+type WorkspaceOptions = {
+  signal?: AbortSignal; onAccessLost?: AccessLost; onObjectLost?: ObjectLost; isCurrent?: () => boolean;
+};
+
+export function openStudio(account: StudioAccount, options: WorkspaceOptions = {}) {
+  return openWorkspace(options, account.subject);
+}
+
+export function openLegacyStudio(token: string, options: WorkspaceOptions = {}) {
+  return openWorkspace(options, undefined, token);
+}
+
+async function openWorkspace(options: WorkspaceOptions, subject?: string, legacyToken?: string):
     Promise<{api: StudioApi; workspace: Workspace}> {
-  const api = new EducatorClient(new StudioTransport(token, options.onAccessLost), options.onObjectLost);
+  const api = new EducatorClient(new StudioTransport({
+    onAccessLost: status => options.onAccessLost?.(status), isCurrent: options.isCurrent,
+  }, legacyToken), subject, options.onObjectLost, legacyToken !== undefined);
   try {
     return {api, workspace:await api.workspace(options.signal)};
   } catch (error) {

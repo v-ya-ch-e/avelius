@@ -1,25 +1,45 @@
 "use client"
 
-import Image from "next/image"
 import { usePathname } from "next/navigation"
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react"
 import { StudioNotification, StudioNotifications } from "@/components/studio-notifications"
-import { StudioThemeToggle } from "@/components/studio-theme"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
+import { StudioAuthScreen } from "@/features/auth"
 import { WorkspaceShell } from "@/features/workspace/shell"
 import { builderHref } from "@/features/workspace/shared"
-import { openStudio, StudioError, type StudioApi } from "@/lib/api"
+import {
+  createStudioAuthentication, openLegacyStudio, openStudio, StudioError,
+  type StudioAccount, type StudioApi,
+} from "@/lib/api"
 import type { Character, DraftView, PathDraft, Workspace } from "@/lib/contracts"
 import { StudioStartup } from "./workspace-loading"
 import { courseLocationFor, readCourseLocation, writeCourseLocation, type CourseLocation } from "./course-location"
+import { serializeStudioAuth, synchronizeStudioSession, type SessionChange } from "./studio-session-sync"
+import { StudioLegacySignIn } from "./studio-legacy-sign-in"
 
 export type StepEdits = { opened: DraftView; pending: PathDraft; stepId: string }
 type Pending =
   | { kind: "step"; pathId: string; editing: string | null; draft: StepEdits }
   | { kind: "character"; initial: Character; value: Character; isNew: boolean }
-type Identity = { api: StudioApi; workspace: Workspace }
+type Identity = { api: StudioApi; workspace: Workspace } & (
+  { mode: "account"; account: StudioAccount } | { mode: "legacy"; account: null }
+)
+type WorkspaceSource = { mode: "account"; account: StudioAccount; marker: SessionChange | null } | { mode: "legacy"; token: string }
+type WorkspaceRequest = { generation: number; controller: AbortController }
+type SessionProblem = { message: string; retry?: "restore" | "logout" | "legacy" }
+type Authentication = ReturnType<typeof createStudioAuthentication>
+const unconfirmedLogout: SessionProblem = {
+  message: "You signed out of this browser. We couldn't confirm server sign-out. Try again.", retry: "logout",
+}
+const legacyStorageKey = "avelius.studio.session"
+function legacyCredential(value?: string | null) {
+  try {
+    if (value === undefined) return sessionStorage.getItem(legacyStorageKey)
+    if (value === null) sessionStorage.removeItem(legacyStorageKey)
+    else sessionStorage.setItem(legacyStorageKey, value)
+  } catch { /* Legacy access still works in memory if tab storage is unavailable. */ }
+  return null
+}
 type Session = Identity & {
   signOut: () => void
   recordPath: (saved: DraftView) => void
@@ -27,17 +47,6 @@ type Session = Identity & {
   rememberCourse: (location: CourseLocation) => void
   pending: Pending | null
   remember: (pending: Pending | null) => void
-}
-const sessionKey = "avelius.studio.session"
-function storedCredential(value?: string | null) {
-  try {
-    if (value === undefined) return sessionStorage.getItem(sessionKey)
-    if (value === null) sessionStorage.removeItem(sessionKey)
-    else sessionStorage.setItem(sessionKey, value)
-  } catch {
-    // The workspace still operates when storage is unavailable.
-  }
-  return null
 }
 const Context = createContext<Session | null>(null)
 export function useStudio() {
@@ -47,34 +56,46 @@ export function useStudio() {
 }
 export function StudioSession({ children }: { children: ReactNode }) {
   const pathname = usePathname()
+  if (pathname && !["/", "/paths", "/builder", "/characters", "/attempts"].includes(pathname.replace(/\/$/, "") || "/")) {
+    return children
+  }
+  return <StudioWorkspaceSession pathname={pathname}>{children}</StudioWorkspaceSession>
+}
+
+function StudioWorkspaceSession({ pathname, children }: { pathname: string | null; children: ReactNode }) {
   const [accessGeneration, setAccessGeneration] = useState(0)
   const [session, setSession] = useState<Identity | null>(null)
   const [courseLocation, setCourseLocation] = useState<CourseLocation | null>(null)
   const [restoring, setRestoring] = useState(true)
   const [pending, remember] = useState<Pending | null>(null)
-  const [error, setError] = useState("")
+  const [problem, setProblem] = useState<SessionProblem>()
   const [busy, setBusy] = useState(false)
-  const [credential, setCredential] = useState("")
+  const [legacyOpen, setLegacyOpen] = useState(false)
+  const [accountsUnavailable, setAccountsUnavailable] = useState(false)
   const [staleAssets, setStaleAssets] = useState(false)
-  const owner = useRef("")
+  const owner = useRef<{ mode: Identity["mode"]; subject: string } | null>(null)
   const generation = useRef(0)
   const live = useRef<StudioApi | null>(null)
+  const request = useRef<WorkspaceRequest | null>(null)
+  const waiting = useRef<number | undefined>(undefined)
+  const writeInFlight = useRef(false)
+  const authentication = useRef<Authentication | null>(null)
+  const tabs = useRef<ReturnType<typeof synchronizeStudioSession> | null>(null)
+  const legacyPreferred = useRef(false)
   const lastCourse = session ? courseLocationFor(courseLocation, session.workspace) : null
   const educatorId = session?.workspace.educator_id
+  const currentApi = session?.api
+  const rememberEdit = useCallback((value: Pending | null) => {
+    if (currentApi && currentApi === live.current) remember(value)
+  }, [currentApi])
   const rememberCourse = useCallback((location: CourseLocation) => {
+    if (!currentApi || currentApi !== live.current) return
     setCourseLocation(current => current?.pathId === location.pathId && current.lessonId === location.lessonId
       && current.stepId === location.stepId ? current : location)
-  }, [])
+  }, [currentApi])
   useEffect(() => {
     if (educatorId) writeCourseLocation(educatorId, lastCourse)
   }, [educatorId, lastCourse])
-  useEffect(
-    () => () => {
-      generation.current++
-      live.current?.close()
-    },
-    [],
-  )
   useEffect(() => {
     const detect = (e: Event) => {
       const target = e.target
@@ -97,94 +118,246 @@ export function StudioSession({ children }: { children: ReactNode }) {
       window.removeEventListener("unhandledrejection", detect)
     }
   }, [])
-  const signOut = useCallback(() => {
-    generation.current++
-    storedCredential(null)
-    writeCourseLocation(owner.current, null)
-    setCourseLocation(null)
+  const cancelWorkspace = useCallback(() => {
+    window.clearTimeout(waiting.current)
+    request.current?.controller.abort()
     live.current?.close()
     live.current = null
-    owner.current = ""
-    remember(null)
-    setError("")
-    setCredential("")
-    setSession(null)
+    generation.current++
   }, [])
-  const enter = useCallback(async (token: string) => {
-    if (!token.trim()) return
-    const request = ++generation.current
-    setError("")
-    setBusy(true)
+
+  const chooseLegacy = useCallback((open: boolean) => {
+    legacyPreferred.current = open
+    setLegacyOpen(open)
+  }, [])
+
+  const beginWorkspace = useCallback((forget: boolean) => {
+    cancelWorkspace()
+    const next = { generation: generation.current, controller: new AbortController() }
+    request.current = next
+    setSession(null)
+    setCourseLocation(null)
+    if (forget) {
+      writeCourseLocation(owner.current?.subject ?? "", null)
+      owner.current = null
+      remember(null)
+    }
+    return next
+  }, [cancelWorkspace])
+
+  const attach = useCallback(async (source: WorkspaceSource, opening: WorkspaceRequest) => {
+    const isCurrent = () => opening.generation === generation.current &&
+      !opening.controller.signal.aborted && (source.mode === "legacy" ||
+        (tabs.current?.current()?.id ?? null) === (source.marker?.id ?? null))
+    const options: Parameters<typeof openStudio>[1] = {
+      isCurrent,
+      signal: opening.controller.signal,
+      onObjectLost: ({ kind, id }) => {
+        if (!isCurrent()) return
+        remember(null)
+        if (kind === "path") {
+          setCourseLocation(location => location?.pathId === id ? null : location)
+          setSession(active => active && {
+            ...active,
+            workspace: {
+              ...active.workspace,
+              current_path_id: active.workspace.current_path_id === id ? null : active.workspace.current_path_id,
+              paths: active.workspace.paths.filter(row => row.path_id !== id),
+            },
+          })
+        }
+        setAccessGeneration(n => n + 1)
+      },
+      onAccessLost: status => {
+        if (!isCurrent()) return
+        if (source.mode === "legacy") legacyCredential(null)
+        beginWorkspace(status === 403)
+        setProblem({ message: status === 403 ? new StudioError(status).message : source.mode === "legacy"
+          ? "Enter a current educator credential to continue." : "Your session expired. Sign in again to continue." })
+        setRestoring(false)
+      },
+    }
+    const next = source.mode === "legacy" ? await openLegacyStudio(source.token, options) : await openStudio(source.account, options)
+    if (!isCurrent()) {
+      next.api.close()
+      return
+    }
+    const subject = next.workspace.educator_id
+    if (source.mode !== owner.current?.mode || subject !== owner.current.subject) remember(null)
+    owner.current = { mode: source.mode, subject }
+    live.current = next.api
+    setCourseLocation(readCourseLocation(next.workspace))
+    if (source.mode === "legacy") {
+      legacyCredential(source.token.trim())
+      setSession({ ...next, mode: "legacy", account: null })
+    } else {
+      legacyCredential(null)
+      setSession({ ...next, mode: "account", account: source.account })
+    }
+  }, [beginWorkspace])
+
+  const authClient = useCallback(() => authentication.current ??= createStudioAuthentication(), [])
+
+  const restore = useCallback(async function restoreSession(marker: SessionChange | null) {
+    const opening = beginWorkspace(marker?.signedOut === true)
+    setProblem(undefined)
+    const delay = (marker?.pendingUntil ?? 0) - Date.now()
+    if (delay > 0) {
+      setRestoring(true)
+      waiting.current = window.setTimeout(() => { void restoreSession(tabs.current?.current() ?? null) }, delay)
+      return
+    }
+    if (marker?.signedOut) {
+      if (marker.logoutUnconfirmed) setProblem(unconfirmedLogout)
+      setRestoring(false)
+      return
+    }
+    setRestoring(true)
     try {
-      const next = await openStudio(token, {
-        onObjectLost: ({ kind, id }) => {
-          if (request !== generation.current) return
-          remember(null)
-          if (kind === "path") {
-            setCourseLocation(location => location?.pathId === id ? null : location)
-            setSession(
-              (active) =>
-                active && {
-                  ...active,
-                  workspace: {
-                    ...active.workspace,
-                    current_path_id:
-                      active.workspace.current_path_id === id ? null : active.workspace.current_path_id,
-                    paths: active.workspace.paths.filter((row) => row.path_id !== id),
-                  },
-                },
-            )
-          }
-          setAccessGeneration((n) => n + 1)
-        },
-        onAccessLost: (status) => {
-          if (request !== generation.current) return
-          storedCredential(null)
-          writeCourseLocation(owner.current, null)
-          setCourseLocation(null)
-          setSession(null)
-          setCredential("")
-          setError(new StudioError(status).message)
-          if (status === 403) {
-            remember(null)
-            owner.current = ""
-          }
-        },
-      })
-      if (request !== generation.current) {
-        next.api.close()
+      const account = await authClient().session(opening.controller.signal)
+      if (opening.generation === generation.current) await attach({ mode: "account", account, marker }, opening)
+    } catch (error) {
+      if (opening.generation !== generation.current) return
+      if (error instanceof StudioError && error.status === 401) return
+      if (error instanceof StudioError && error.status === 404) {
+        setAccountsUnavailable(true)
+        chooseLegacy(true)
         return
       }
-      if (next.workspace.educator_id !== owner.current) remember(null)
-      owner.current = next.workspace.educator_id
-      live.current = next.api
-      storedCredential(token.trim())
-      setCourseLocation(readCourseLocation(next.workspace))
-      setSession(next)
-      setCredential("")
-    } catch (e) {
-      if (request === generation.current) {
-        if (e instanceof StudioError && (e.status === 401 || e.status === 403)) storedCredential(null)
-        setError(e instanceof Error ? e.message : "Workspace unavailable.")
+      if (error instanceof StudioError && error.status === 403) {
+        beginWorkspace(true)
+        setRestoring(false)
+        setProblem({ message: error.message })
+        return
+      }
+      setProblem({ message: error instanceof Error ? error.message : "Workspace unavailable.", retry: "restore" })
+    } finally {
+      if (opening.generation === generation.current) setRestoring(false)
+    }
+  }, [attach, authClient, beginWorkspace, chooseLegacy])
+
+  const enterLegacy = useCallback(async (token: string) => {
+    const opening = beginWorkspace(false)
+    setProblem(undefined)
+    try {
+      await attach({ mode: "legacy", token }, opening)
+    } catch (error) {
+      if (opening.generation !== generation.current) return
+      if (error instanceof StudioError && (error.status === 401 || error.status === 403)) legacyCredential(null)
+      throw error
+    } finally {
+      if (opening.generation === generation.current) setRestoring(false)
+    }
+  }, [attach, beginWorkspace])
+
+  const resumeLegacy = useCallback((token: string) => {
+    chooseLegacy(true)
+    setRestoring(true)
+    void enterLegacy(token).catch(error => setProblem({
+      message: error instanceof Error ? error.message : "Workspace unavailable.",
+      retry: legacyCredential() ? "legacy" : undefined,
+    }))
+  }, [chooseLegacy, enterLegacy])
+
+  useEffect(() => {
+    const sync = synchronizeStudioSession(change => { if (!legacyPreferred.current) void restore(change) })
+    tabs.current = sync
+    queueMicrotask(() => {
+      if (tabs.current !== sync) return
+      const token = legacyCredential()
+      if (token) resumeLegacy(token)
+      else void restore(sync.current())
+    })
+    return () => {
+      tabs.current = null
+      sync.close()
+      cancelWorkspace()
+      authentication.current?.close()
+      authentication.current = null
+      writeInFlight.current = false
+    }
+  }, [restore, resumeLegacy, cancelWorkspace])
+
+  const authenticate = useCallback(async (write: (client: Authentication, signal: AbortSignal) => Promise<StudioAccount>) => {
+    if (writeInFlight.current) return
+    const sync = tabs.current
+    if (!sync) return
+    writeInFlight.current = true
+    setBusy(true)
+    setProblem(undefined)
+    try {
+      const result = await serializeStudioAuth(async () => {
+        if (tabs.current !== sync) return
+        const opening = beginWorkspace(false)
+        const prior = sync.current()
+        const previousState = { signedOut: prior?.signedOut ?? false, logoutUnconfirmed: prior?.logoutUnconfirmed }
+        const changing = sync.publish({ ...previousState, pendingUntil: Date.now() + 25_000 })
+        try {
+          const account = await write(authClient(), opening.controller.signal)
+          if (tabs.current !== sync || opening.generation !== generation.current || sync.current()?.id !== changing.id) return
+          return { account, opening, marker: sync.publish({ signedOut: false }) }
+        } catch (error) {
+          if (tabs.current === sync && sync.current()?.id === changing.id) {
+            sync.publish(previousState)
+            if (previousState.logoutUnconfirmed) setProblem(unconfirmedLogout)
+            if (error instanceof StudioError && error.status === 404) {
+              setProblem(undefined)
+              setAccountsUnavailable(true)
+              chooseLegacy(true)
+              return
+            }
+          }
+          throw error
+        }
+      })
+      if (!result) return
+      try {
+        await attach({ mode: "account", account: result.account, marker: result.marker }, result.opening)
+      } catch (error) {
+        if (result.opening.generation !== generation.current) return
+        setProblem({ message: error instanceof Error ? error.message : "Workspace unavailable.", retry: "restore" })
       }
     } finally {
-      if (request === generation.current) setBusy(false)
+      if (tabs.current === sync) {
+        writeInFlight.current = false
+        setBusy(false)
+      }
     }
-  }, [])
-  useEffect(() => {
-    let disposed = false
-    queueMicrotask(async () => {
-      if (disposed) return
-      const token = storedCredential()
-      if (token) await enter(token)
-      if (!disposed) setRestoring(false)
+  }, [attach, authClient, beginWorkspace, chooseLegacy])
+
+  const signOut = useCallback(() => {
+    if (session?.mode === "legacy") {
+      legacyCredential(null)
+      beginWorkspace(true)
+      setProblem(undefined)
+      return
+    }
+    if (writeInFlight.current || !tabs.current) return
+    const sync = tabs.current
+    writeInFlight.current = true
+    const closing = beginWorkspace(true)
+    setProblem(undefined)
+    setRestoring(false)
+    setBusy(true)
+    void serializeStudioAuth(async () => {
+      if (tabs.current !== sync || closing.generation !== generation.current) return
+      const marker = sync.publish({ signedOut: true, logoutUnconfirmed: true })
+      await authClient().logout(closing.controller.signal)
+      if (tabs.current === sync && sync.current()?.id === marker.id) sync.publish({ signedOut: true })
+    }).catch(() => {
+      if (closing.generation === generation.current) setProblem(unconfirmedLogout)
+    }).finally(() => {
+      if (tabs.current === sync) {
+        writeInFlight.current = false
+        setBusy(false)
+      }
     })
-    return () => { disposed = true }
-  }, [enter])
+  }, [authClient, beginWorkspace, session?.mode])
+
   function recordPath(saved: DraftView) {
     const { path_id, draft } = saved
     setSession((active) => {
-      if (!active || active.workspace.paths.some((row) => row.path_id === path_id)) return active
+      if (!active || active.api !== session?.api || active.workspace.paths.some((row) => row.path_id === path_id)) return active
       return {
         ...active,
         workspace: {
@@ -197,11 +370,6 @@ export function StudioSession({ children }: { children: ReactNode }) {
       }
     })
   }
-  if (
-    pathname &&
-    !["/", "/paths", "/builder", "/characters", "/attempts"].includes(pathname.replace(/\/$/, "") || "/")
-  )
-    return children
   return (
     <StudioNotifications>
       <StudioStartup active={restoring} />
@@ -213,56 +381,32 @@ export function StudioSession({ children }: { children: ReactNode }) {
           </Button>} />
       )}
       {session ? (
-        <Context.Provider key={accessGeneration} value={{ ...session, signOut, pending, remember, recordPath, lastCourse, rememberCourse }}>
-          <WorkspaceShell pathname={pathname} displayName={session.workspace.display_name} onSignOut={signOut}
+        <Context.Provider key={accessGeneration} value={{ ...session, signOut, pending, remember: rememberEdit, recordPath, lastCourse, rememberCourse }}>
+          <WorkspaceShell pathname={pathname} account={session.account ?? { display_name: session.workspace.display_name }} onSignOut={signOut}
             resumeCourseHref={lastCourse ? builderHref(lastCourse.pathId, lastCourse.stepId, lastCourse.lessonId) : "/paths/"}>
             {children}
           </WorkspaceShell>
         </Context.Provider>
-      ) : !restoring && (
-        <div className="min-h-dvh bg-background">
-          <header className="flex min-h-16 flex-wrap items-center gap-3 border-b bg-sidebar px-4 py-2 sm:gap-6 sm:px-6">
-            <Image src="/workspace/sponsor.svg" alt="Avelios" width={127} height={21} className="h-auto" data-studio-wordmark />
-            <span className="border-l pl-3 text-muted-foreground sm:pl-6">Case Studio</span>
-            <StudioThemeToggle className="ml-auto" />
-          </header>
-          <main className="mx-auto flex min-h-[min(680px,78dvh)] max-w-[520px] items-center px-5">
-            <section className="w-full rounded-[24px] border bg-secondary p-7 sm:p-9" data-studio-enter>
-              <h1 className="text-[32px] leading-tight font-medium">Educator sign in</h1>
-              <p className="mt-3 text-muted-foreground">
-                Enter your team-issued credential to open your Case Studio workspace.
-              </p>
-              <form
-                className="mt-7 grid gap-3"
-                onSubmit={(e) => {
-                  e.preventDefault()
-                  if (!busy) void enter(credential)
-                }}
-              >
-                <Label htmlFor="educator-credential">Educator credential</Label>
-                <Input
-                  id="educator-credential"
-                  type="password"
-                  autoComplete="off"
-                  autoCapitalize="none"
-                  spellCheck={false}
-                  required
-                  value={credential}
-                  onChange={(e) => setCredential(e.target.value)}
-                />
-                {error && (
-                  <p role="alert" className="text-sm text-destructive">
-                    {error}
-                  </p>
-                )}
-                <Button disabled={busy || !credential.trim()} type="submit" className="mt-2">
-                  {busy ? "Opening workspace…" : "Open workspace"}
-                </Button>
-              </form>
-            </section>
-          </main>
-        </div>
-      )}
+      ) : !restoring && (legacyOpen ? (
+        <StudioLegacySignIn onSignIn={enterLegacy} sessionError={problem?.message}
+          onRetrySession={problem?.retry === "legacy" ? () => {
+            const token = legacyCredential()
+            if (token) resumeLegacy(token)
+          } : undefined}
+          onBack={accountsUnavailable ? undefined : () => {
+            legacyCredential(null)
+            chooseLegacy(false)
+            void restore(tabs.current?.current() ?? null)
+          }} />
+      ) : (
+        <StudioAuthScreen disabled={busy}
+          onSignIn={input => authenticate((client, signal) => client.login(input, signal))}
+          onRegister={input => authenticate((client, signal) => client.register(input, signal))}
+          onLegacyAccess={() => { setProblem(undefined); chooseLegacy(true) }}
+          sessionError={problem?.message}
+          onRetrySession={problem?.retry === "logout" ? signOut : problem?.retry === "restore"
+            ? () => { void restore(tabs.current?.current() ?? null) } : undefined} />
+      ))}
     </StudioNotifications>
   )
 }
