@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation"
 import { useCallback, useEffect, useState } from "react"
 import { StudioNotification } from "@/components/studio-notifications"
 import { Button } from "@/components/ui/button"
-import { StudioWorkspace } from "./studio-workspace"
+import { CreateCourseAction, StudioWorkspace } from "./studio-workspace"
 import { useStudioRead } from "@/lib/api"
 import { CharacterGrid, CharacterSettings, newCharacter } from "@/features/characters"
 import { PathsCatalogue, builderHref } from "@/features/workspace"
@@ -52,10 +52,13 @@ export function PathsRoute() {
   const { api, workspace } = useStudio()
   const paths = useStudioRead(workspace.educator_id, (s) => api.workspace(s))
   const loading = paths.state === "loading"
+  const ready = paths.state === "ready"
+  const empty = ready && paths.data.paths.length === 0
   return (
-    <StudioWorkspace location="paths" loading={loading}>
+    <StudioWorkspace location="paths" loading={loading} toolbar={ready && !empty ? <CreateCourseAction /> : undefined}>
       {loading ? <WorkspaceLoading message="Loading courses…" /> : <PathsCatalogue
         paths={paths.data?.paths ?? []} error={paths.error?.message} onRetry={paths.reload}
+        emptyAction={empty ? <CreateCourseAction firstCourse /> : undefined}
       />}
     </StudioWorkspace>
   )

@@ -1,6 +1,6 @@
 "use client"
 
-import { useRef, useState, type ComponentProps, type FormEvent } from "react"
+import { useEffect, useRef, useState, type ComponentProps, type FormEvent } from "react"
 import { BookPlus, UserPlus } from "lucide-react"
 import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
@@ -9,81 +9,73 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { WorkspacePage, builderHref } from "@/features/workspace"
-import { StudioError } from "@/lib/api"
-import type { PathDraft } from "@/lib/contracts"
+import { StudioError, type CreateCourse } from "@/lib/api"
 import { useStudio } from "./studio-session"
 
 export function StudioWorkspace({ location, toolbar, onAddCharacter, ...props }: ComponentProps<typeof WorkspacePage> & {
   location: "paths" | "builder" | "characters" | "attempts"
   onAddCharacter?: () => void
 }) {
-  const addAction = location === "paths" ? <CreateCourseAction /> : onAddCharacter && (
+  const addAction = location === "characters" && onAddCharacter && (
     <Button variant="outline" onClick={onAddCharacter}><UserPlus aria-hidden="true" />Add character</Button>
   )
   return <WorkspacePage {...props} toolbar={addAction ? <>{toolbar}{addAction}</> : toolbar} />
 }
 
-function CreateCourseAction() {
+export function CreateCourseAction({ firstCourse = false }: { firstCourse?: boolean }) {
   const { api, recordPath } = useStudio()
   const router = useRouter()
   const [open, setOpen] = useState(false)
   const [title, setTitle] = useState("")
   const [description, setDescription] = useState("")
-  const [error, setError] = useState("")
+  const [error, setError] = useState<Error | null>(null)
   const [busy, setBusy] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
-  const [submission, setSubmission] = useState<{ pathId: string; draft: PathDraft } | null>(null)
-  const saving = useRef(false)
+  const [submission, setSubmission] = useState<{ key: string; input: CreateCourse } | null>(null)
+  const saving = useRef<AbortController | null>(null)
+  const fields = error instanceof StudioError ? error.fields : []
+  const titleError = fields.find((field) => field.path === "/title")?.message
+  const descriptionError = fields.find((field) => field.path === "/summary")?.message
+
+  useEffect(() => () => saving.current?.abort(), [])
 
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (saving.current || !title.trim()) return
-    saving.current = true
+    const request = new AbortController()
+    saving.current = request
     setBusy(true)
-    setError("")
+    setError(null)
+    const candidate = submission ?? {
+      key: crypto.randomUUID(),
+      input: { title: title.trim(), summary: description.trim() || undefined },
+    }
+    setSubmission(candidate)
     try {
-      let candidate = submission
-      if (!candidate) {
-        const [pathId] = (await api.workspace()).available_path_ids
-        if (!pathId) {
-          setError("This credential has no unused course slot. Ask your team for a credential with another course ID.")
-          return
-        }
-        const lesson = { id: crypto.randomUUID(), title: "General practice" }
-        candidate = { pathId, draft: {
-          schema_version: 2, title: title.trim(), description: description.trim(), cases: [],
-          lessons: [lesson],
-          steps: [{
-            id: crypto.randomUUID(), mode: "exam", title: "Final patient call", topic: "Final patient call",
-            lesson_id: lesson.id, task: "Begin a conversation with the assigned patient.",
-            estimated_minutes: 5, case_id: null, character_id: null, character_revision: null,
-            difficulty_override: null, objectives: [],
-          }],
-        } }
-        setSubmission(candidate)
-      }
-      const { pathId, draft } = candidate
-      const saved = await api.createPath(pathId, draft)
+      const saved = await api.createCourse(candidate.input, candidate.key, request.signal)
+      request.signal.throwIfAborted()
       recordPath(saved)
       setOpen(false)
       router.push(builderHref(saved.path_id))
     } catch (failure) {
-      if (failure instanceof StudioError && failure.status >= 400 && failure.status < 500) setSubmission(null)
-      setError(failure instanceof Error ? failure.message : "Could not create the course.")
+      if (request.signal.aborted) return
+      if (failure instanceof StudioError && (failure.status === 422 || failure.status === 409)) setSubmission(null)
+      setError(failure instanceof Error ? failure : new Error("Could not create the course. Try again."))
     } finally {
-      saving.current = false
-      setBusy(false)
+      saving.current = null
+      if (!request.signal.aborted) setBusy(false)
     }
   }
 
   return <>
-    <Button ref={trigger} type="button" variant="outline" onClick={() => {
-      setError("")
-      setTitle("")
-      setDescription("")
-      setSubmission(null)
+    <Button ref={trigger} type="button" variant={firstCourse ? "default" : "outline"} onClick={() => {
+      if (!submission) {
+        setError(null)
+        setTitle("")
+        setDescription("")
+      }
       setOpen(true)
-    }}><BookPlus aria-hidden="true" />Add course</Button>
+    }}><BookPlus aria-hidden="true" />{firstCourse ? "Create your first course" : "Add course"}</Button>
     <Dialog open={open} onOpenChange={(next) => { if (!saving.current) setOpen(next) }}>
       <DialogContent showCloseButton={!busy} onCloseAutoFocus={(event) => {
         if (trigger.current?.isConnected) { event.preventDefault(); trigger.current.focus() }
@@ -96,14 +88,18 @@ function CreateCourseAction() {
           <div className="grid gap-2">
             <Label htmlFor="new-path-title">Course title</Label>
             <Input id="new-path-title" required maxLength={160} value={title} disabled={busy || !!submission}
+              aria-invalid={!!titleError} aria-describedby={titleError ? "new-path-title-error" : undefined}
               onChange={(event) => setTitle(event.target.value)} />
+            {titleError && <p id="new-path-title-error" role="alert" className="text-sm text-destructive">{titleError}</p>}
           </div>
           <div className="grid gap-2">
-            <Label htmlFor="new-path-description">Description</Label>
+            <Label htmlFor="new-path-description">Description (optional)</Label>
             <Textarea id="new-path-description" maxLength={1000} value={description} disabled={busy || !!submission}
+              aria-invalid={!!descriptionError} aria-describedby={descriptionError ? "new-path-description-error" : undefined}
               onChange={(event) => setDescription(event.target.value)} />
+            {descriptionError && <p id="new-path-description-error" role="alert" className="text-sm text-destructive">{descriptionError}</p>}
           </div>
-          {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+          {error && !titleError && !descriptionError && <p role="alert" className="text-sm text-destructive">{error.message}</p>}
           <DialogFooter>
             <Button variant="outline" type="button" disabled={busy} onClick={() => setOpen(false)}>Cancel</Button>
             <Button type="submit" disabled={busy || !title.trim()}>{busy ? "Creating…" : "Create draft"}</Button>

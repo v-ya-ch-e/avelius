@@ -2,11 +2,13 @@
 
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useSearchParams, useRouter } from "next/navigation"
+import { UserPlus } from "lucide-react"
 import { StudioNotification } from "@/components/studio-notifications"
 import { Button } from "@/components/ui/button"
 import { StepEditor } from "@/features/steps"
 import { BuilderToolbar, CourseBuilder, builderHref } from "@/features/workspace"
 import { CourseBreadcrumb } from "@/features/workspace/course-breadcrumb"
+import { InviteDialog } from "@/features/workspace/invite-dialog"
 import { PublishDialog } from "@/features/publication"
 import { StudioWorkspace } from "../studio-workspace"
 import { useStudioRead, StudioError } from "@/lib/api"
@@ -40,6 +42,7 @@ export function BuilderRoute() {
 
 type Overlay =
   | { kind: "publish"; focus: HTMLElement | null }
+  | { kind: "invite"; focus: HTMLElement | null }
   | {
       kind: "step"
       stepId: string | null
@@ -57,7 +60,7 @@ function BuilderScreen({
   characters: Character[]
   assets: Assets
 }) {
-  const { api, pending, remember, rememberCourse } = useStudio()
+  const { api, mode, pending, remember, rememberCourse } = useStudio()
   const router = useRouter(),
     params = useSearchParams()
   const [saved, setSaved] = useState(initial)
@@ -202,11 +205,15 @@ function BuilderScreen({
         { label: "Courses", href: "/paths/" }, { label: saved.draft.title },
       ]} />}
       toolbar={
-        <BuilderToolbar
+        <><BuilderToolbar
           status={status}
           onPublish={confirmPublication}
           busy={!!overlay || savingStructure}
         />
+        {mode === "account" && <Button type="button" variant="outline" disabled={!!overlay || savingStructure}
+          onClick={(event) => setOverlay({ kind: "invite", focus: event.currentTarget })}>
+          <UserPlus aria-hidden="true" />Invite students
+        </Button>}</>
       }
     >
       {problem && (
@@ -233,6 +240,14 @@ function BuilderScreen({
         busy={!!overlay || savingStructure}
       />
       {history.error && <Feedback message={history.error.message} retry={history.reload} />}
+      {overlay?.kind === "invite" && (
+        <InviteDialog
+          read={(signal) => api.invite(saved.path_id, signal)}
+          write={(action, key, signal) => api.writeInvite(saved.path_id, action, key, signal)}
+          onClose={() => setOverlay(null)}
+          returnFocus={overlay.focus}
+        />
+      )}
       {overlay?.kind === "step" && (
         <StepEditor
           api={api}
