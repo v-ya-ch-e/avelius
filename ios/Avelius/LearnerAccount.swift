@@ -83,10 +83,15 @@ struct LearnerAccountSheet: View {
   var body: some View {
     FittedSheet {
       HStack {
-        Text(page.title).font(Theme.sheetTitle).accessibilityAddTraits(.isHeader)
+        Text(page.title).font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
         Spacer()
-        SheetClose(action: close)
-      }.padding(.horizontal, Theme.inset).padding(.top, 16).padding(.bottom, 8)
+        Button(action: close) {
+          Image(systemName: "xmark").font(.subheadline.weight(.semibold))
+            .foregroundStyle(Theme.secondary)
+            .frame(width: 36, height: 36).background(Theme.surface, in: Circle())
+            .frame(width: 44, height: 44).contentShape(Rectangle())
+        }.buttonStyle(PathPress()).accessibilityLabel("Close")
+      }.padding(.horizontal, Theme.inset).padding(.top, 16).padding(.bottom, 4)
     } content: {
       content.id(page)
         .padding(.horizontal, Theme.inset).padding(.vertical, 12)
@@ -225,14 +230,54 @@ private struct LearnerProfile: View {
   }
 }
 
+private struct AccountPrimaryButton: View {
+  @Environment(\.isEnabled) private var enabled
+  let title: String
+  var working = false
+  let action: () -> Void
+
+  var body: some View {
+    Button(action: action) {
+      HStack(spacing: 8) {
+        if working { ProgressView().tint(Theme.mint).accessibilityHidden(true) }
+        Text(title).font(.headline).multilineTextAlignment(.center)
+      }
+      .foregroundStyle(enabled ? Theme.bg : Theme.secondary)
+      .padding(.horizontal, 16)
+      .padding(.vertical, 4)
+      .frame(maxWidth: .infinity, minHeight: 52)
+      .background(enabled ? Theme.mint : Theme.surface, in: RoundedRectangle(cornerRadius: Theme.inputRadius))
+      .contentShape(RoundedRectangle(cornerRadius: Theme.inputRadius))
+    }.buttonStyle(PathPress())
+  }
+}
+
+private struct AccountTextButton: View {
+  @Environment(\.isEnabled) private var enabled
+  let title: String
+  let action: () -> Void
+
+  var body: some View {
+    Button(action: action) {
+      Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.mint)
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity, minHeight: 44)
+        .contentShape(Rectangle())
+        .opacity(enabled ? 1 : 0.65)
+    }.buttonStyle(PathPress())
+  }
+}
+
 private struct LearnerAuthForm: View {
-  private enum Field: Hashable { case name, email, password }
+  private enum Field: Hashable { case name, email, password, visiblePassword }
 
   @EnvironmentObject private var session: Session
+  @Environment(\.scenePhase) private var phase
   @FocusState private var focus: Field?
   @State private var name = ""
   @State private var email = ""
   @State private var password = ""
+  @State private var showsPassword = false
   @State private var issue = ""
   @State private var submitting = false
   let create: Bool
@@ -240,37 +285,86 @@ private struct LearnerAuthForm: View {
   let complete, alternate, back: () -> Void
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 12) {
+    VStack(alignment: .leading, spacing: 14) {
       if create {
-        TextField("Name", text: $name, prompt: Text("Name").foregroundStyle(Theme.muted))
-          .textContentType(.name).textInputAutocapitalization(.words)
-          .focused($focus, equals: .name).submitLabel(.next)
-          .onSubmit { focus = .email }
+        LearnerInput(title: "Name", isFocused: focus == .name, focus: { focus = .name }) {
+          TextField("Name", text: $name, prompt: Text(""))
+            .textContentType(.name).textInputAutocapitalization(.words).autocorrectionDisabled()
+            .focused($focus, equals: .name).submitLabel(.next)
+            .accessibilityLabel("Name")
+            .onSubmit { focus = .email }
+        }
       }
-      TextField("Email", text: $email, prompt: Text("Email").foregroundStyle(Theme.muted))
-        .textContentType(.username).keyboardType(.emailAddress)
-        .textInputAutocapitalization(.never).autocorrectionDisabled()
-        .focused($focus, equals: .email).submitLabel(.next)
-        .onSubmit { focus = .password }
-      SecureField("Password", text: $password, prompt: Text("Password").foregroundStyle(Theme.muted))
-        .textContentType(create ? .newPassword : .password)
-        .focused($focus, equals: .password).submitLabel(.go)
-        .onSubmit(submit)
-      if create {
-        Text("Use 15 to 256 characters.").font(.footnote).foregroundStyle(Theme.secondary)
+      LearnerInput(title: "Email", isFocused: focus == .email, focus: { focus = .email }) {
+        TextField("Email", text: $email, prompt: Text(""))
+          .textContentType(.username).keyboardType(.emailAddress)
+          .textInputAutocapitalization(.never).autocorrectionDisabled()
+          .focused($focus, equals: .email).submitLabel(.next)
+          .accessibilityLabel("Email")
+          .onSubmit { focus = passwordField }
       }
-      Problem(text: issue)
-      ActionButton(title: submitting ? "Please wait…" : create ? "Create account" : "Sign in", action: submit)
-        .disabled(email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || password.isEmpty
-          || (create && name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
-      Button(create ? "Sign in" : "Create account", action: alternate).buttonStyle(CompactGlassButton())
-      if invited {
-        Button("Back to invitation", action: back).buttonStyle(CompactGlassButton())
+      VStack(alignment: .leading, spacing: 7) {
+        passwordInput
+        if create {
+          Text("Use 15 to 256 characters.").font(.footnote).foregroundStyle(Theme.secondary)
+        }
+      }
+      if !issue.isEmpty { Problem(text: issue) }
+      VStack(spacing: 2) {
+        AccountPrimaryButton(title: create ? "Create account" : "Sign in", working: submitting, action: submit)
+          .disabled(email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || password.isEmpty
+            || (create && (name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !validPasswordLength)))
+        AccountTextButton(title: create ? "Sign in instead" : "Create an account", action: alternate)
+        if invited { AccountTextButton(title: "Back to invitation", action: back) }
       }
     }
-    .textFieldStyle(.roundedBorder)
     .disabled(submitting)
+    .onChange(of: phase) { _, phase in
+      if phase != .active && showsPassword {
+        focus = nil
+        showsPassword = false
+      }
+    }
     .onDisappear { password = "" }
+  }
+
+  private var passwordField: Field { showsPassword ? .visiblePassword : .password }
+  private var validPasswordLength: Bool {
+    (15...256).contains(password.precomposedStringWithCanonicalMapping.unicodeScalars.count)
+  }
+
+  private var passwordInput: some View {
+    LearnerInput(title: "Password", isFocused: focus == passwordField, focus: { focus = passwordField }) {
+      HStack(spacing: 4) {
+        Group {
+          if showsPassword {
+            TextField("Password", text: $password, prompt: Text(""))
+              .focused($focus, equals: .visiblePassword)
+          } else {
+            SecureField("Password", text: $password, prompt: Text(""))
+              .focused($focus, equals: .password)
+          }
+        }
+        .textContentType(create ? .newPassword : .password)
+        .textInputAutocapitalization(.never)
+        .autocorrectionDisabled()
+        .submitLabel(.go)
+        .accessibilityLabel("Password")
+        .onSubmit(submit)
+        Button(action: togglePasswordVisibility) {
+          Image(systemName: showsPassword ? "eye.slash" : "eye")
+            .font(.body.weight(.medium)).foregroundStyle(Theme.secondary)
+            .frame(width: 44, height: 44).contentShape(Rectangle())
+        }.buttonStyle(PathPress())
+          .accessibilityLabel(showsPassword ? "Hide password" : "Show password")
+      }
+    }
+  }
+
+  private func togglePasswordVisibility() {
+    let wasFocused = focus == passwordField
+    showsPassword.toggle()
+    if wasFocused { focus = passwordField }
   }
 
   private func submit() {
@@ -278,14 +372,15 @@ private struct LearnerAuthForm: View {
     let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
     let password = password
     guard !submitting, !email.isEmpty, !password.isEmpty, !create || !name.isEmpty else { return }
-    guard !create || (15...256).contains(password.precomposedStringWithCanonicalMapping.unicodeScalars.count) else {
+    guard !create || validPasswordLength else {
       issue = "Use a password with 15 to 256 characters."
-      focus = .password
+      focus = passwordField
       return
     }
     submitting = true
     issue = ""
     focus = nil
+    showsPassword = false
     Task {
       defer { submitting = false }
       do {
@@ -341,22 +436,24 @@ private struct LearnerInvitation: View {
       switch resolution {
       case .entry:
         Text("Use the link or code your educator shared.").foregroundStyle(Theme.secondary)
-        TextField("Invitation link or code", text: $text,
-                  prompt: Text("Invitation link or code").foregroundStyle(Theme.muted))
-          .textFieldStyle(.roundedBorder).textInputAutocapitalization(.never).autocorrectionDisabled()
-          .keyboardType(.URL).focused($editingCode).submitLabel(.go).onSubmit { enter(text) }
+        LearnerInput(title: "Invitation link or code", isFocused: editingCode, focus: { editingCode = true }) {
+          TextField("Invitation link or code", text: $text, prompt: Text(""))
+            .textInputAutocapitalization(.never).autocorrectionDisabled()
+            .keyboardType(.URL).focused($editingCode).submitLabel(.go).onSubmit { enter(text) }
+            .accessibilityLabel("Invitation link or code")
+        }
         PasteButton(payloadType: String.self) { values in
           if let value = values.first { enter(value) }
-        }.accessibilityLabel("Paste invitation")
-        ActionButton(title: "Check invitation") { enter(text) }
+        }.buttonStyle(.borderless).accessibilityLabel("Paste invitation")
+        AccountPrimaryButton(title: "Check invitation") { enter(text) }
           .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
       case .loading:
         ProgressView("Checking invitation")
       case .failed(let code):
         if retryable {
-          ActionButton(title: "Try again") { load(code) }
+          AccountPrimaryButton(title: "Try again") { load(code) }
         }
-        Button("Use another link or code", action: reset).buttonStyle(CompactGlassButton())
+        AccountTextButton(title: "Use another link or code", action: reset)
       case .course(let code, let course):
         Text(course.title).font(.title3.bold()).accessibilityAddTraits(.isHeader)
         if course.publicationId == nil {
@@ -365,7 +462,7 @@ private struct LearnerInvitation: View {
             .foregroundStyle(Theme.secondary)
         }
         actions(for: course, code: code)
-        Button("Use another link or code", action: reset).buttonStyle(CompactGlassButton())
+        AccountTextButton(title: "Use another link or code", action: reset)
       }
       Problem(text: issue)
     }
@@ -402,7 +499,7 @@ private struct LearnerInvitation: View {
   @ViewBuilder private func actions(for course: CourseChoice, code: LearnerInviteCode) -> some View {
     switch session.accountState {
     case .signedIn:
-      ActionButton(title: joining ? "Opening course…" : course.enrolled ? "Open course" : "Enroll") {
+      AccountPrimaryButton(title: course.enrolled ? "Open course" : "Enroll", working: joining) {
         join(course, code: code)
       }
     case .restoring:
@@ -411,8 +508,8 @@ private struct LearnerInvitation: View {
       Problem(text: message)
       Button("Try again") { Task { await session.restoreLearner() } }.buttonStyle(CompactGlassButton())
     case .signedOut, .expired, .legacy:
-      ActionButton(title: "Create account") { open(.create(code)) }
-      ActionButton(title: "Sign in", primary: false) { open(.signIn(code)) }
+      AccountPrimaryButton(title: "Create account") { open(.create(code)) }
+      AccountTextButton(title: "Sign in") { open(.signIn(code)) }
     }
   }
 

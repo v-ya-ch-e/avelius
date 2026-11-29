@@ -37,7 +37,7 @@ enum Theme {
   static let wordmark = color("wordmark")
   static let disabledOpacity = 0.38
   static let sheetTitle = Font.headline.weight(.semibold)
-  static let radius = tokens.radius["panel"]!, inset = tokens.space["large"]!
+  static let radius = tokens.radius["panel"]!, inputRadius = tokens.radius["row"]!, inset = tokens.space["large"]!
 }
 struct Artwork: View {
   let name: String
@@ -122,6 +122,47 @@ extension View {
           Theme.border.opacity(0.8), lineWidth: 1
         ).allowsHitTesting(false)
       }
+  }
+}
+
+struct LearnerInput<Content: View>: View {
+  @Environment(\.isEnabled) private var enabled
+  @Environment(\.colorSchemeContrast) private var contrast
+  let title: String
+  let isFocused: Bool
+  let focus: () -> Void
+  @ViewBuilder var content: Content
+
+  var body: some View {
+    let shape = RoundedRectangle(cornerRadius: Theme.inputRadius)
+    let border = contrast == .increased ? Theme.secondary : Theme.border
+    VStack(alignment: .leading, spacing: 6) {
+      Text(title)
+        .font(.subheadline.weight(.semibold))
+        .foregroundStyle(Theme.secondary)
+        .accessibilityHidden(true)
+      content
+        .textFieldStyle(.plain)
+        .font(.body)
+        .foregroundStyle(Theme.text)
+        .multilineTextAlignment(.leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.leading, 14)
+        .padding(.trailing, 8)
+        .padding(.vertical, 4)
+        .frame(minHeight: 52)
+        .background {
+          shape.fill(Theme.surface)
+            .contentShape(shape)
+            .onTapGesture(perform: focus)
+            .accessibilityHidden(true)
+        }
+        .overlay {
+          shape.strokeBorder(isFocused ? Theme.mint : border, lineWidth: isFocused ? 1.5 : 1)
+            .allowsHitTesting(false)
+        }
+    }
+    .opacity(enabled ? 1 : 0.65)
   }
 }
 
