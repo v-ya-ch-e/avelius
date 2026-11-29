@@ -130,23 +130,30 @@ export function CharacterGrid({
         {characters.map((c) => (
           <Card
             key={c.id}
-            className="min-h-[170px] gap-4 rounded-[24px] border bg-secondary p-4 shadow-none"
+            className="min-w-0 gap-3 rounded-[20px] p-4 shadow-none"
           >
-            <div className="flex items-center gap-4 border-b pb-3">
-              <Portrait name={c.name} portraitKey={c.portrait_key} />
-              <h2 className="min-w-0 flex-1 break-words text-xl font-medium">{c.name}</h2>
-              <Button
-                id={"edit-character-" + c.id}
-                variant="secondary"
-                size="icon"
-                className="bg-accent hover:bg-primary hover:[&>img]:[filter:brightness(0)_invert(1)]"
-                onClick={() => onEdit(c)}
-                aria-label={`Edit ${c.name}`}
-              >
-                <Glyph name="edit" size={16} />
-              </Button>
+            <div className="flex items-start gap-3.5">
+              <div aria-hidden="true" className="grid shrink-0 rounded-full ring-1 ring-border [&>span]:text-2xl">
+                <Portrait name={c.name} portraitKey={c.portrait_key} size={72} />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="min-w-0 text-xl leading-tight font-semibold wrap-anywhere">{c.name}</h2>
+                  <Button
+                    id={"edit-character-" + c.id}
+                    variant="secondary"
+                    size="icon"
+                    className="bg-accent hover:bg-primary hover:[&>img]:[filter:brightness(0)_invert(1)]"
+                    onClick={() => onEdit(c)}
+                    aria-label={`Edit ${c.name}`}
+                  >
+                    <Glyph name="edit" size={16} />
+                  </Button>
+                </div>
+                <p className="mt-1 line-clamp-2 text-sm leading-snug wrap-anywhere text-muted-foreground">{c.delivery}</p>
+              </div>
             </div>
-            <div className="flex flex-wrap content-start gap-2">
+            <div className="mt-auto flex flex-wrap gap-1.5 border-t pt-3">
               {[
                 [assets.voices.find((v) => v.key === c.voice_key)?.label ?? "Voice unavailable", "mic"],
                 [titleCase(c.attitude), "attitude"],
@@ -155,10 +162,10 @@ export function CharacterGrid({
                 <Badge
                   key={glyph}
                   variant="secondary"
-                  className="h-7 gap-1 rounded-full bg-accent px-2 font-normal"
+                  className="min-h-7 max-w-full gap-1 bg-accent px-2 whitespace-normal"
                 >
                   <Glyph name={glyph} size={14} />
-                  {label}
+                  <span className="min-w-0 wrap-anywhere">{label}</span>
                 </Badge>
               ))}
             </div>

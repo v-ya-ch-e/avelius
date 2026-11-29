@@ -68,7 +68,7 @@ For example, Mara’s practice brief can invite the learner to explore a typical
 
 ## Manage characters
 
-At desktop width, **Characters** shows a three-column grid. Each card has a portrait or initials, full name, a labelled edit button and chips for voice, attitude and default difficulty. **Add character** opens the same sheet as edit with new-entry values. Require a nonblank name, available voice, attitude and default difficulty. Use a stable character ID to distinguish entries and keep assignments valid after renaming.
+At desktop width, **Characters** shows a three-column grid. Each card groups a prominent portrait or initials, the full name, a labelled edit button and a short excerpt of the saved patient delivery. Show the voice, attitude and default difficulty in wrapping chips below. **Add character** opens the same sheet as edit with new-entry values. Require a nonblank name, available voice, attitude and default difficulty. Use a stable character ID to distinguish entries and keep assignments valid after renaming.
 
 In **Portrait and patient delivery**, show unnamed thumbnails in a compact grid that supports directional keyboard navigation. Mark the selected tile and show its thumbnail in the closed picker. Give each thumbnail a distinct accessible label and retain an **Initials** option. A saved selection appears on the character card and in the assignment picker.
 
