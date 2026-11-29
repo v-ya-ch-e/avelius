@@ -17,6 +17,8 @@ A learner passes a published step when a normally ended original has an availabl
 
 Each service owns its schema and migration history. Encounters resolves the published assignment over authenticated service HTTP before the call. The live session operates on that immutable pin. Keep OpenAI and service credentials, private role cards and assessment input server-side. Attempt, task, draft and score mutations remain under application authority.
 
+Cases enforces the same password registration rules for educators and learners. New registrations require at least eight Unicode code points after normalization, a letter and a decimal digit. The service rejects common passwords and bounds password inputs. Login continues to verify existing credentials. [Account API](../docs/account-api.md)
+
 ## 2. Authoring, publication and private projections
 
 | Object | Content and invariants |

@@ -145,6 +145,7 @@ def test_first_course_invite_rotation_enrollment_and_publication(live_accounts, 
 
 
 def test_reviewed_legacy_mapping_reuses_subject_and_preserves_publication(live_accounts):
+    legacy_password = "Velvet salamanders test a stethoscope"
     path, archive = uuid4(), uuid4()
     teacher_sub, learner_sub = f"legacy-teacher-{uuid4()}", f"legacy-student-{uuid4()}"
     teacher_email, learner_email = [f"{uuid4()}@avelius.example" for _ in range(2)]
@@ -165,10 +166,10 @@ def test_reviewed_legacy_mapping_reuses_subject_and_preserves_publication(live_a
         ],
     })
     assert run_import(manifest, "dry-run")["to_stage"] == 2
-    assert run_import(manifest, "stage", lambda _: PASSWORD)["staged"] == 2
+    assert run_import(manifest, "stage", lambda _: legacy_password)["staged"] == 2
     assert run_import(manifest, "stage", lambda _: pytest.fail("Staging repeated accounts must skip passwords."))["staged"] == 2
     student = live_accounts()
-    login = {"email": learner_email, "password": PASSWORD}
+    login = {"email": learner_email, "password": legacy_password}
     assert student.post("/v2/auth/learner/login", json=login).status_code == 401
     assert educator.get(route + "/draft", headers=legacy).status_code == 200
     assert run_import(manifest, "cutover") == run_import(manifest, "cutover")
@@ -180,6 +181,6 @@ def test_reviewed_legacy_mapping_reuses_subject_and_preserves_publication(live_a
     assert student.get(f"/v2/paths/{path}").json()["publication_id"] == publication["publication_id"]
     assert len(student.get("/v2/learner/courses").json()["courses"]) == 1
     linked = educator.post("/v2/auth/studio/login", headers=STUDIO,
-                           json={"email": teacher_email, "password": PASSWORD}).raise_for_status().json()
+                           json={"email": teacher_email, "password": legacy_password}).raise_for_status().json()
     assert linked["account"]["subject"] == teacher_sub
     assert educator.get(route + "/publications").json()["items"] == [publication]

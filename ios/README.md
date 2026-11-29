@@ -4,7 +4,7 @@ Use the moon and sun switch on the welcome screen or at the top right of Learn b
 
 Open Avelius.xcodeproj in Xcode, select the Avelius scheme, choose the existing signing team and run on an iPhone running iOS 17 or later. Choose **Sign in**, **Create account**, or **Try sample**. A signed-in learner can tap the course title to switch between enrolled courses, including those waiting for publication. The selected course is saved on the device.
 
-During account creation, the password length indicators update as you type or paste. A password rejected by the server shows its specific error below the field.
+During account creation, the eight-character, letter and digit checks update as you type or paste. A password rejected by the server shows its specific error below the field.
 
 Open an educator’s invitation at `https://doubleu.team/join#code=<code>`, or tap the course title on Learn, choose **Join a course**, and paste the link or its code. To paste an invitation before signing in, open Learn with **Try sample**. Sign in or create an account, then choose **Enroll**. Existing members can choose **Open course**. A course awaiting its first publication shows its title and a waiting state. An unavailable invitation can be replaced from the join sheet. Opening a link during a call queues it until the call ends.
 

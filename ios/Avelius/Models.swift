@@ -1,20 +1,26 @@
 import Foundation
 
-struct RegistrationPasswordLength {
-  static let minimum = 15
-  static let maximum = 256
+struct RegistrationPasswordRequirements {
+  static let minimum = 8
   private static let canonicalComposition = StringTransform("NFC")
 
   let meetsMinimum: Bool
-  let meetsMaximum: Bool
-  var isValid: Bool { meetsMinimum && meetsMaximum }
+  let hasLetter: Bool
+  let hasDigit: Bool
+  var isValid: Bool { meetsMinimum && hasLetter && hasDigit }
 
   init(_ password: String) {
     let normalized = password.applyingTransform(Self.canonicalComposition, reverse: false)
       ?? password.precomposedStringWithCanonicalMapping
-    let normalizedCount = normalized.unicodeScalars.count
-    meetsMinimum = normalizedCount >= Self.minimum
-    meetsMaximum = password.unicodeScalars.count <= Self.maximum && normalizedCount <= Self.maximum
+    let scalars = normalized.unicodeScalars
+    meetsMinimum = scalars.count >= Self.minimum
+    hasLetter = scalars.contains { scalar in
+      switch scalar.properties.generalCategory {
+      case .uppercaseLetter, .lowercaseLetter, .titlecaseLetter, .modifierLetter, .otherLetter: true
+      default: false
+      }
+    }
+    hasDigit = scalars.contains { $0.properties.generalCategory == .decimalNumber }
   }
 }
 

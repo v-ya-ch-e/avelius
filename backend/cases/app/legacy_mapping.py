@@ -99,7 +99,7 @@ def stage_import(session, planned, password_for):
         account_id = uuid4()
         account = AccountRow(id=account_id, subject=profile.legacy_subject, role=profile.role,
                              display_name=profile.display_name, email=profile.email, normalized_email=normalized,
-                             password_hash=hash_password(password_for(number)))
+                             password_hash=hash_password(password_for(number), registration=False))
         session.add(account)
         session.flush()
         session.execute(text("""

@@ -4,13 +4,15 @@ from secrets import token_bytes
 from unicodedata import category, normalize
 
 from avelius_contracts.access import SafeError
+from avelius_contracts.accounts import PASSWORD_MAXIMUM
 from cryptography.exceptions import InvalidKey
 from cryptography.hazmat.primitives.kdf.argon2 import Argon2id
 
 LOCAL_PART = re.compile(r"[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*")
 DOMAIN_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 COMMON_PASSWORDS = frozenset({
-    "administrator", "avelius", "changeme", "correcthorsebatterystaple", "defaultpassword",
+    "abc12345", "abc123456", "abc123456789", "administrator", "avelius", "changeme",
+    "correcthorsebatterystaple", "defaultpassword",
     "iloveyou", "letmein", "password", "passwordpassword", "passwordqwerty", "qwerty",
     "qwertyuiopasdfgh", "qwertyuiopasdfghjkl", "qwertyuiopasdfghjklzxcvbnm", "qwertyqwerty",
     "qwertyuiopqwerty", "qwerty1234567890", "supersecurepassword", "thisismypassword",
@@ -53,10 +55,17 @@ def password_bytes(value: str) -> bytes:
     return normalize("NFC", value).encode("utf-8")
 
 
-def hash_password(value: str) -> str:
+def hash_password(value: str, *, registration: bool) -> str:
     normalized = normalize("NFC", value)
-    if not 15 <= len(normalized) <= 256:
-        raise invalid("password", "Use 15 to 256 characters.", "password_length")
+    minimum = 8 if registration else 15
+    if len(normalized) < minimum:
+        raise invalid("password", f"Use at least {minimum} characters.", "password_length")
+    if len(normalized) > PASSWORD_MAXIMUM:
+        raise invalid("password", f"Use at most {PASSWORD_MAXIMUM} characters.", "password_length")
+    if registration:
+        categories = {category(char) for char in normalized}
+        if not any(kind.startswith("L") for kind in categories) or "Nd" not in categories:
+            raise invalid("password", "Use at least one letter and one digit.", "password_composition")
     canonical = re.sub(r"[^a-z0-9]", "", normalize("NFKC", value).casefold())
     simple = re.sub(r"[0-9]+$", "", canonical)
     repeated = [canonical[:size] for size in range(1, min(10, len(canonical) // 2) + 1)]

@@ -150,8 +150,14 @@ def install(app: FastAPI):
 
     @app.exception_handler(RequestValidationError)
     async def invalid(request, exc):
-        fields = [{"path": field_path(e["loc"]), "code": "invalid", "message": "Invalid field."}
-                  for e in exc.errors()]
+        fields = []
+        for issue in exc.errors():
+            path = field_path(issue["loc"])
+            if path == "/password" and issue["type"] == "string_too_long":
+                maximum = issue["ctx"]["max_length"]
+                fields.append({"path": path, "code": "password_length", "message": f"Use at most {maximum} characters."})
+            else:
+                fields.append({"path": path, "code": "invalid", "message": "Invalid field."})
         return response(SafeError(422, "invalid_fields", "Check the submitted fields.", fields=fields))
 
     @app.exception_handler(HTTPException)

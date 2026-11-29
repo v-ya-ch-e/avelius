@@ -9,8 +9,17 @@ export type AuthProblem = {
   retryAt?: number
 }
 
-export const passwordHint = "Use 15 to 256 characters."
 const characters = (value: string) => [...value].length
+const minimumPasswordLength = 8
+
+export function registrationPasswordChecks(value: string) {
+  const password = value.normalize("NFC")
+  return [
+    { label: `${minimumPasswordLength}+ characters`, met: characters(password) >= minimumPasswordLength },
+    { label: "1 letter", met: /\p{L}/u.test(password) },
+    { label: "1 digit", met: /\p{Nd}/u.test(password) },
+  ]
+}
 
 export function readAuthForm(form: FormData) {
   return {
@@ -28,11 +37,10 @@ export function validateAuthForm(values: StudioRegistration, mode: AuthMode): Au
   if (!/^[^\s@]+@[^\s@]+$/u.test(values.email) || characters(values.email) > 320) {
     fields.email = "Enter a valid email address."
   }
-  const passwordLength = characters(values.password)
-  if (mode === "register") {
-    if (characters(values.password.normalize("NFC")) < 15 || passwordLength > 256) fields.password = passwordHint
-  } else if (passwordLength === 0 || passwordLength > 256) {
-    fields.password = passwordLength === 0 ? "Enter your password." : "Use up to 256 characters."
+  if (!values.password) {
+    fields.password = "Enter your password."
+  } else if (mode === "register" && registrationPasswordChecks(values.password).some(check => !check.met)) {
+    fields.password = `Use at least ${minimumPasswordLength} characters, including one letter and one digit.`
   }
   return Object.keys(fields).length ? { fields } : null
 }

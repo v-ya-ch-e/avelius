@@ -1,6 +1,6 @@
 "use client"
 
-import { Eye, EyeOff } from "lucide-react"
+import { Circle, CircleCheck, Eye, EyeOff } from "lucide-react"
 import { useEffect, useRef, useState, type FormEvent } from "react"
 import { StudioThemeToggle } from "@/components/studio-theme"
 import { StudioWordmark } from "@/components/studio-wordmark"
@@ -9,7 +9,7 @@ import { Card } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import type { StudioLogin, StudioRegistration } from "@/lib/api"
-import { authenticationProblem, passwordHint, readAuthForm, validateAuthForm, type AuthMode, type AuthProblem } from "./model"
+import { authenticationProblem, readAuthForm, registrationPasswordChecks, validateAuthForm, type AuthMode, type AuthProblem } from "./model"
 import styles from "./auth.module.css"
 
 type Props = {
@@ -62,11 +62,14 @@ function AuthForm({ mode, initialEmail, disabled, onSignIn, onRegister, onLegacy
   const passwordInput = useRef<HTMLInputElement>(null)
   const inFlight = useRef(false)
   const [visiblePassword, setVisiblePassword] = useState(false)
+  const [passwordChecks, setPasswordChecks] = useState(() => registrationPasswordChecks(""))
   const [submitting, setSubmitting] = useState(false)
   const [problem, setProblem] = useState<AuthProblem | null>(null)
   const [retryAt, setRetryAt] = useState<number>()
   const busy = disabled || submitting
   const fields = problem?.fields
+  const passwordDescription = [register && "studio-auth-password-help", fields?.password && "studio-auth-password-error"]
+    .filter(Boolean).join(" ") || undefined
 
   useEffect(() => {
     if (window.matchMedia("(pointer: fine)").matches) {
@@ -93,6 +96,7 @@ function AuthForm({ mode, initialEmail, disabled, onSignIn, onRegister, onLegacy
     event.preventDefault()
     if (busy || inFlight.current || retryAt !== undefined) return
     const values = readAuthForm(new FormData(event.currentTarget))
+    if (register) setPasswordChecks(registrationPasswordChecks(values.password))
     const invalid = validateAuthForm(values, mode)
     setProblem(invalid)
     if (invalid) return
@@ -104,6 +108,7 @@ function AuthForm({ mode, initialEmail, disabled, onSignIn, onRegister, onLegacy
       if (register) await onRegister(values)
       else await onSignIn({ email: values.email, password: values.password })
       if (passwordInput.current) passwordInput.current.value = ""
+      if (register) setPasswordChecks(registrationPasswordChecks(""))
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") return
       const failure = authenticationProblem(error, mode)
@@ -137,14 +142,20 @@ function AuthForm({ mode, initialEmail, disabled, onSignIn, onRegister, onLegacy
           <Input ref={passwordInput} id="studio-auth-password" name="password" type={visiblePassword ? "text" : "password"}
             autoComplete={register ? "new-password" : "current-password"} autoCapitalize="none" spellCheck={false} required
             aria-invalid={Boolean(fields?.password) || undefined}
-            aria-describedby={fields?.password ? "studio-auth-password-error" : register ? "studio-auth-password-help" : undefined} />
+            aria-describedby={passwordDescription}
+            onChange={register ? event => setPasswordChecks(registrationPasswordChecks(event.currentTarget.value)) : undefined} />
           <Button type="button" size="icon" variant="ghost" className={styles.reveal} aria-controls="studio-auth-password"
             aria-label={visiblePassword ? "Hide password" : "Show password"} onClick={() => setVisiblePassword(value => !value)}>
             {visiblePassword ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
           </Button>
         </div>
-        {fields?.password ? <p id="studio-auth-password-error" className={styles.error}>{fields.password}</p>
-          : register && <p id="studio-auth-password-help" className={styles.hint}>{passwordHint}</p>}
+        {register && <ul id="studio-auth-password-help" className={styles.requirements} role="list">
+          {passwordChecks.map(({ label, met }) => <li key={label} data-met={met}>
+            {met ? <CircleCheck aria-hidden="true" /> : <Circle aria-hidden="true" />}
+            {label}<span className="sr-only">{met ? " met." : " not met."}</span>
+          </li>)}
+        </ul>}
+        {fields?.password && <p id="studio-auth-password-error" className={styles.error}>{fields.password}</p>}
       </div>
     </fieldset>
     {problem?.message && <p role="alert" data-auth-error tabIndex={-1} className={styles.error}>{problem.message}</p>}

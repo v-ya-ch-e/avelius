@@ -284,6 +284,7 @@ private struct LearnerAuthForm: View {
   let complete, alternate, back: () -> Void
 
   var body: some View {
+    let requirements = create ? RegistrationPasswordRequirements(password) : nil
     VStack(alignment: .leading, spacing: 14) {
       if create {
         LearnerInput(title: "Name", isFocused: focus == .name, focus: { focus = .name }) {
@@ -304,8 +305,8 @@ private struct LearnerAuthForm: View {
       }
       VStack(alignment: .leading, spacing: 8) {
         passwordInput
-        if create {
-          passwordRequirements
+        if let requirements {
+          passwordRequirements(requirements)
         }
         if !passwordIssue.isEmpty {
           Label(passwordIssue, systemImage: "exclamationmark.circle")
@@ -317,7 +318,8 @@ private struct LearnerAuthForm: View {
       VStack(spacing: 2) {
         AccountPrimaryButton(title: create ? "Create account" : "Sign in", working: submitting, action: submit)
           .disabled(email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || password.isEmpty
-            || (create && (name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !length.isValid)))
+            || (create && name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            || requirements?.isValid == false)
         AccountTextButton(title: create ? "Sign in instead" : "Create an account", action: alternate)
         if invited { AccountTextButton(title: "Back to invitation", action: back) }
       }
@@ -334,29 +336,25 @@ private struct LearnerAuthForm: View {
   }
 
   private var passwordField: Field { showsPassword ? .visiblePassword : .password }
-  private var length: RegistrationPasswordLength { RegistrationPasswordLength(password) }
-
-  private var passwordRequirements: some View {
+  private func passwordRequirements(_ requirements: RegistrationPasswordRequirements) -> some View {
     ViewThatFits(in: .horizontal) {
-      HStack(spacing: 8) { lengthChecks }.fixedSize(horizontal: true, vertical: false)
-      VStack(alignment: .leading, spacing: 6) { lengthChecks }
+      HStack(spacing: 8) { passwordChecks(requirements) }.fixedSize(horizontal: true, vertical: false)
+      VStack(alignment: .leading, spacing: 6) { passwordChecks(requirements) }
     }
   }
 
-  @ViewBuilder private var lengthChecks: some View {
-    let length = length
-    requirement("At least \(RegistrationPasswordLength.minimum) characters", met: length.meetsMinimum)
-    requirement("At most \(RegistrationPasswordLength.maximum) characters",
-                met: !password.isEmpty && length.meetsMaximum, exceeded: !length.meetsMaximum)
+  @ViewBuilder private func passwordChecks(_ requirements: RegistrationPasswordRequirements) -> some View {
+    requirement("\(RegistrationPasswordRequirements.minimum)+ characters", met: requirements.meetsMinimum)
+    requirement("1 letter", met: requirements.hasLetter)
+    requirement("1 digit", met: requirements.hasDigit)
   }
 
-  private func requirement(_ title: String, met: Bool, exceeded: Bool = false) -> some View {
-    let accent = met ? Theme.mint : exceeded ? Theme.danger : Theme.secondary
-    return Label {
+  private func requirement(_ title: String, met: Bool) -> some View {
+    Label {
       Text(title).fixedSize(horizontal: false, vertical: true)
     } icon: {
-      Image(systemName: met ? "checkmark.circle.fill" : exceeded ? "xmark.circle.fill" : "circle")
-        .foregroundStyle(accent)
+      Image(systemName: met ? "checkmark.circle.fill" : "circle")
+        .foregroundStyle(met ? Theme.mint : Theme.secondary)
     }
     .font(.footnote.weight(.medium))
     .foregroundStyle(Theme.secondary)
@@ -407,7 +405,7 @@ private struct LearnerAuthForm: View {
     let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
     let password = password
     guard !submitting, !email.isEmpty, !password.isEmpty, !create || !name.isEmpty else { return }
-    guard !create || length.isValid else {
+    guard !create || RegistrationPasswordRequirements(password).isValid else {
       focus = passwordField
       return
     }

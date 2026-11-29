@@ -60,8 +60,28 @@
   color: var(--muted-foreground);
 }
 
-.hint, .error, .sessionError, .switchMode { font-size: .875rem; }
-.hint, .switchMode { color: var(--muted-foreground); }
+.requirements {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .375rem;
+  font-size: .8125rem;
+  color: var(--muted-foreground);
+}
+.requirements li {
+  display: flex;
+  align-items: center;
+  gap: .375rem;
+  padding: .25rem .5rem;
+  border-radius: 999px;
+  background: var(--surface);
+}
+.requirements li[data-met="true"] {
+  color: var(--mint);
+  background: var(--mint-surface);
+}
+.requirements svg { width: .875rem; height: .875rem; }
+.error, .sessionError, .switchMode { font-size: .875rem; }
+.switchMode { color: var(--muted-foreground); }
 .error, .sessionError { color: var(--destructive); overflow-wrap: anywhere; }
 .sessionError {
   display: grid;

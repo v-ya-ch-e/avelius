@@ -355,7 +355,7 @@ def register(request: Request, response: Response, payload: Register, role: Role
     name = normalize_name(payload.display_name)
     email, normalized = normalize_email(payload.email)
     rate_limit(request, "register", source_limit=10, identifier=normalized, identifier_limit=4)
-    password_hash = hash_password(payload.password)
+    password_hash = hash_password(payload.password, registration=True)
     account_id = uuid4()
     with transaction() as session:
         row = session.scalar(insert(AccountRow)

@@ -10,7 +10,8 @@ from .v2 import Label
 
 Role = Literal["educator", "learner"]
 EmailInput = Annotated[str, StringConstraints(min_length=1, max_length=320)]
-PasswordInput = Annotated[str, StringConstraints(min_length=1, max_length=256)]
+PASSWORD_MAXIMUM = 256
+PasswordInput = Annotated[str, StringConstraints(min_length=1, max_length=PASSWORD_MAXIMUM)]
 RefreshToken = Annotated[str, StringConstraints(min_length=1, max_length=512)]
 InviteCode = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{32,128}$")]
 

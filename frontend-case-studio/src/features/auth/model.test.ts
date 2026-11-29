@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { StudioError } from "../../lib/api/http"
-import { authenticationProblem, passwordHint, readAuthForm, validateAuthForm } from "./model"
+import { authenticationProblem, readAuthForm, registrationPasswordChecks, validateAuthForm } from "./model"
 
 const values = {
   display_name: "Fictional Educator",
@@ -17,14 +17,25 @@ describe("Studio authentication forms", () => {
     expect(readAuthForm(form)).toEqual(values)
   })
 
-  it("uses registration password length rules without applying them to login", () => {
+  it("requires eight characters, a letter and a digit only for registration", () => {
     const invalid = { ...values, display_name: "", email: "missing-at", password: "short" }
     expect(validateAuthForm(invalid, "register")).toEqual({
-      fields: { display_name: "Enter a name of up to 160 characters.", email: "Enter a valid email address.", password: passwordHint },
+      fields: {
+        display_name: "Enter a name of up to 160 characters.",
+        email: "Enter a valid email address.",
+        password: "Use at least 8 characters, including one letter and one digit.",
+      },
     })
-    expect(validateAuthForm({ ...values, password: "short" }, "login")).toBeNull()
-    expect(validateAuthForm({ ...values, password: "🐈".repeat(256) }, "register")).toBeNull()
-    expect(validateAuthForm({ ...values, password: "a\u0301".repeat(14) }, "register")?.fields.password).toBe(passwordHint)
+    expect(validateAuthForm(values, "login")).toBeNull()
+    expect(validateAuthForm({ ...values, password: "orchids7" }, "register")).toBeNull()
+    for (const password of ["orchid7", "orchids²", "1234🐈567"]) {
+      expect(validateAuthForm({ ...values, password }, "register")?.fields.password).toBeDefined()
+    }
+    expect(registrationPasswordChecks("e\u0301clair7").map(check => check.met)).toEqual([false, true, true])
+    expect(registrationPasswordChecks("e\u0301clairs٧").map(check => check.met)).toEqual([true, true, true])
+    const longPassword = { ...values, password: `a7${"🐈".repeat(257)}` }
+    expect(validateAuthForm(longPassword, "register")).toBeNull()
+    expect(validateAuthForm(longPassword, "login")).toBeNull()
   })
 
   it("keeps login failures generic and uses field-specific signup feedback", () => {

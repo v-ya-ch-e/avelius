@@ -20,7 +20,7 @@ from app.main import app
 ORIGIN = "https://studio.example.invalid"
 STUDIO = {"Origin": ORIGIN, "X-Avelius-Studio": "1"}
 SERVICE = {"Authorization": "Bearer local-service-aaaaaaaaaaaaaaaaaaaaaaaa"}
-PASSWORD = "  Appointments follow coffee and a walk.  "
+PASSWORD = "  Appointments follow coffee and a walk at 7.  "
 
 
 @pytest.fixture
@@ -219,7 +219,6 @@ def test_limits_and_password_policy(client, person):
     http, clock = client
     for invalid, field in (({"email": "email..invalid@example.invalid"}, "/email"),
                            ({"display_name": "\x00"}, "/display_name"),
-                           ({"password": "too short"}, "/password"),
                            ({"password": "PasswordPassword1234567!"}, "/password")):
         response = http.post("/v2/auth/studio/register", json={**person, **invalid}, headers=STUDIO)
         assert response.status_code == 422
@@ -235,6 +234,32 @@ def test_limits_and_password_policy(client, person):
     assert limited.status_code == 429 and 1 <= int(limited.headers["retry-after"]) <= 60
     clock[0] += timedelta(minutes=1)
     assert http.post(path, json=login, headers=STUDIO).status_code == 401
+
+
+@pytest.mark.parametrize("channel,headers", [("studio", STUDIO), ("learner", {})])
+def test_registration_password_requirements(client, person, channel, headers):
+    http, _ = client
+    path = f"/v2/auth/{channel}/register"
+    for password, code, message in (
+        ("e\u0301clair7", "password_length", "Use at least 8 characters."),
+        ("orchids²", "password_composition", "Use at least one letter and one digit."),
+        ("1234🐈567", "password_composition", "Use at least one letter and one digit."),
+    ):
+        response = http.post(path, json={**person, "password": password}, headers=headers)
+        assert response.status_code == 422
+        assert response.json()["error"]["fields"] == [{"path": "/password", "code": code, "message": message}]
+
+    response = http.post(path, json={**person, "password": "a7" + "🐈" * 255}, headers=headers)
+    assert response.status_code == 422
+    assert response.json()["error"]["fields"] == [
+        {"path": "/password", "code": "password_length", "message": "Use at most 256 characters."},
+    ]
+
+    created = http.post(path, json={**person, "password": "e\u0301clairs٧"}, headers=headers)
+    assert created.status_code == 201
+    signed_in = http.post(f"/v2/auth/{channel}/login",
+                          json={"email": person["email"], "password": "éclairs٧"}, headers=headers)
+    assert signed_in.json()["account"] == created.json()["account"]
 
 
 def legacy_token(role, subject, **extras):

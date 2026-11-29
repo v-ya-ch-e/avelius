@@ -2,7 +2,7 @@
   "register_educator": {
     "display_name": "Alex Finch",
     "email": "alex@example.test",
-    "password": "fictional account passphrase"
+    "password": "fictional account passphrase 7"
   },
   "login_learner": {
     "email": "sam@example.test",
