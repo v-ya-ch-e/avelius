@@ -18,14 +18,21 @@ import { useStudioRead, StudioError } from "@/lib/api"
 import { summarizeCourseDraft, type Assets, type Character, type DraftView, type FieldIssue, type PathDraft } from "@/lib/contracts"
 import { useStudio, type StepEdits } from "../studio-session"
 import { resolveCourseSelection } from "../course-location"
-import { Feedback } from "../workspace-entry"
+import { Feedback, ReturnToCourses } from "../workspace-entry"
 import { WorkspaceLoading, WorkspaceLoadingToolbar } from "../workspace-loading"
 
 export function BuilderRoute() {
   const pathId = useSearchParams().get("path")
   const { api, workspace } = useStudio()
   const read = useStudioRead(pathId ? JSON.stringify([workspace.educator_id, pathId]) : null, (s) =>
-    Promise.all([api.draft(pathId!, s), api.characters(s), api.assets(s)]),
+    Promise.all([
+      api.draft(pathId!, s).catch(error => {
+        if (error instanceof StudioError && error.status === 404) return null
+        throw error
+      }),
+      api.characters(s),
+      api.assets(s),
+    ]),
   )
   const pendingCourse = workspace.paths.find(path => path.path_id === pathId)
   const breadcrumbs = <CourseBreadcrumb items={[
@@ -40,6 +47,7 @@ export function BuilderRoute() {
   </StudioWorkspace>
 
   const [initial, characters, assets] = read.data
+  if (!initial) return <ReturnToCourses />
   return <BuilderScreen key={initial.path_id} initial={initial} characters={characters} assets={assets} />
 }
 

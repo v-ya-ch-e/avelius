@@ -6,7 +6,7 @@ import { builderHref } from "@/features/workspace"
 import { CourseBreadcrumb } from "@/features/workspace/course-breadcrumb"
 import { StudioWorkspace } from "../studio-workspace"
 import { useStudio } from "../studio-session"
-import { Feedback } from "../workspace-entry"
+import { Feedback, ReturnToCourses } from "../workspace-entry"
 import { WorkspaceLoading } from "../workspace-loading"
 export function AttemptsRoute() {
   const { workspace, api } = useStudio(),
@@ -15,6 +15,7 @@ export function AttemptsRoute() {
   const path = params.get("path"),
     step = params.get("step")
   const authorized = workspace.paths.find((p) => p.path_id === path)
+  if (path && !authorized) return <ReturnToCourses />
   return (
     <StudioWorkspace
       location="attempts"

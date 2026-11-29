@@ -4,4 +4,6 @@ The root layout hosts the educator session and the shared sidebar. On reload a w
 
 During the compatibility window, an existing team credential restores only in its current tab. A new session offers team access separately, and offers it first when the account endpoint is disabled. A tab on team access keeps its bearer separate from account cookies and clears the bearer on sign-out.
 
+Sign-out replaces the current workspace URL with the course catalogue URL. Explicit sign-in and identity changes open the catalogue before rendering workspace routes. A missing course in the builder or attempts screen also returns to the catalogue.
+
 The builder integrates the revision-aware editors, publication confirmation and published-step evidence. Course, lesson and step selections use query IDs. Account mode remembers the last Courses location for each verified educator in the current browser profile, including the catalogue. Team access remembers it for the current tab. Both modes clear the active educator’s remembered location on sign-out. Studio keeps the sidebar mounted during route changes and shows gray shapes matching the destination content. Workspace confirmations, draft recovery and missing-chunk notices appear in a fixed top overlay. The reload action remains disabled while an educator has an open edit.

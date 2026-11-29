@@ -23,6 +23,13 @@ export function WorkspaceEntry() {
   }, [router, href])
   return <WorkspaceLoadingPage message="Opening workspace…" layout={href.startsWith("/builder/") ? "builder" : "list"} />
 }
+export function ReturnToCourses() {
+  const router = useRouter()
+  useEffect(() => {
+    router.replace("/paths/")
+  }, [router])
+  return <WorkspaceLoadingPage message="Opening courses…" layout="list" />
+}
 export function Feedback({
   message,
   retry,

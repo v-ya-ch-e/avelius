@@ -1,7 +1,7 @@
 "use client"
 
-import { usePathname } from "next/navigation"
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react"
+import { usePathname, useRouter } from "next/navigation"
+import { createContext, useCallback, useContext, useEffect, useRef, useState, useTransition, type ReactNode } from "react"
 import { StudioNotification, StudioNotifications } from "@/components/studio-notifications"
 import { Button } from "@/components/ui/button"
 import { StudioAuthScreen } from "@/features/auth"
@@ -63,6 +63,8 @@ export function StudioSession({ children }: { children: ReactNode }) {
 }
 
 function StudioWorkspaceSession({ pathname, children }: { pathname: string | null; children: ReactNode }) {
+  const { replace } = useRouter()
+  const [returningToCourses, startNavigation] = useTransition()
   const [accessGeneration, setAccessGeneration] = useState(0)
   const [session, setSession] = useState<Identity | null>(null)
   const [coursesLocation, setCoursesLocation] = useState<CoursesLocation | null>(null)
@@ -138,6 +140,10 @@ function StudioWorkspaceSession({ pathname, children }: { pathname: string | nul
     setLegacyOpen(open)
   }, [])
 
+  const returnToCourses = useCallback(() => {
+    startNavigation(() => replace("/paths/"))
+  }, [replace, startNavigation])
+
   const beginWorkspace = useCallback((forget: boolean) => {
     cancelWorkspace()
     const next = { generation: generation.current, controller: new AbortController() }
@@ -152,7 +158,7 @@ function StudioWorkspaceSession({ pathname, children }: { pathname: string | nul
     return next
   }, [cancelWorkspace])
 
-  const attach = useCallback(async (source: WorkspaceSource, opening: WorkspaceRequest) => {
+  const attach = useCallback(async (source: WorkspaceSource, opening: WorkspaceRequest, explicitSignIn = false) => {
     const isCurrent = () => opening.generation === generation.current &&
       !opening.controller.signal.aborted && (source.mode === "legacy" ||
         (tabs.current?.current()?.id ?? null) === (source.marker?.id ?? null))
@@ -190,10 +196,15 @@ function StudioWorkspaceSession({ pathname, children }: { pathname: string | nul
       return
     }
     const subject = next.workspace.educator_id
-    if (source.mode !== owner.current?.mode || subject !== owner.current.subject) remember(null)
+    const previousOwner = owner.current
+    const ownerChanged = previousOwner !== null && (previousOwner.mode !== source.mode || previousOwner.subject !== subject)
+    if (!previousOwner || ownerChanged) remember(null)
+    if (ownerChanged) writeCoursesLocation(previousOwner.mode, previousOwner.subject, null)
+    const freshNavigation = explicitSignIn || ownerChanged
+    if (freshNavigation) returnToCourses()
     owner.current = { mode: source.mode, subject }
     live.current = next.api
-    setCoursesLocation(readCoursesLocation(source.mode, next.workspace))
+    setCoursesLocation(freshNavigation ? "catalogue" : readCoursesLocation(source.mode, next.workspace))
     if (source.mode === "legacy") {
       legacyCredential(source.token.trim())
       setSession({ ...next, isCurrent, mode: "legacy", account: null })
@@ -201,12 +212,13 @@ function StudioWorkspaceSession({ pathname, children }: { pathname: string | nul
       legacyCredential(null)
       setSession({ ...next, isCurrent, mode: "account", account: source.account })
     }
-  }, [beginWorkspace])
+  }, [beginWorkspace, returnToCourses])
 
   const authClient = useCallback(() => authentication.current ??= createStudioAuthentication(), [])
 
   const restore = useCallback(async function restoreSession(marker: SessionChange | null) {
     const opening = beginWorkspace(marker?.signedOut === true)
+    if (marker?.signedOut) returnToCourses()
     setProblem(undefined)
     const delay = (marker?.pendingUntil ?? 0) - Date.now()
     if (delay > 0) {
@@ -241,13 +253,13 @@ function StudioWorkspaceSession({ pathname, children }: { pathname: string | nul
     } finally {
       if (opening.generation === generation.current) setRestoring(false)
     }
-  }, [attach, authClient, beginWorkspace, chooseLegacy])
+  }, [attach, authClient, beginWorkspace, chooseLegacy, returnToCourses])
 
-  const enterLegacy = useCallback(async (token: string) => {
+  const enterLegacy = useCallback(async (token: string, explicitSignIn = false) => {
     const opening = beginWorkspace(false)
     setProblem(undefined)
     try {
-      await attach({ mode: "legacy", token }, opening)
+      await attach({ mode: "legacy", token }, opening, explicitSignIn)
     } catch (error) {
       if (opening.generation !== generation.current) return
       if (error instanceof StudioError && (error.status === 401 || error.status === 403)) legacyCredential(null)
@@ -319,7 +331,7 @@ function StudioWorkspaceSession({ pathname, children }: { pathname: string | nul
       })
       if (!result) return
       try {
-        await attach({ mode: "account", account: result.account, marker: result.marker }, result.opening)
+        await attach({ mode: "account", account: result.account, marker: result.marker }, result.opening, true)
       } catch (error) {
         if (result.opening.generation !== generation.current) return
         setProblem({ message: error instanceof Error ? error.message : "Workspace unavailable.", retry: "restore" })
@@ -336,6 +348,7 @@ function StudioWorkspaceSession({ pathname, children }: { pathname: string | nul
     if (session?.mode === "legacy") {
       legacyCredential(null)
       beginWorkspace(true)
+      returnToCourses()
       setProblem(undefined)
       return
     }
@@ -344,6 +357,7 @@ function StudioWorkspaceSession({ pathname, children }: { pathname: string | nul
     const previousOwner = owner.current
     writeInFlight.current = true
     const closing = beginWorkspace(true)
+    returnToCourses()
     setProblem(undefined)
     setRestoring(false)
     setBusy(true)
@@ -362,7 +376,7 @@ function StudioWorkspaceSession({ pathname, children }: { pathname: string | nul
         setBusy(false)
       }
     })
-  }, [authClient, beginWorkspace, session?.mode])
+  }, [authClient, beginWorkspace, returnToCourses, session?.mode])
 
   function recordPath(saved: DraftView) {
     const summary = summarizeCourseDraft(saved)
@@ -382,7 +396,7 @@ function StudioWorkspaceSession({ pathname, children }: { pathname: string | nul
   }
   return (
     <StudioNotifications>
-      <StudioStartup active={restoring} />
+      <StudioStartup active={restoring || (session !== null && returningToCourses)} />
       {staleAssets && (
         <StudioNotification kind="info" message="A new Studio build is available."
           detail={pending ? "Finish or discard your open edit before reloading." : undefined}
@@ -390,7 +404,7 @@ function StudioWorkspaceSession({ pathname, children }: { pathname: string | nul
             Reload Studio
           </Button>} />
       )}
-      {session ? (
+      {session ? !returningToCourses && (
         <Context.Provider key={accessGeneration} value={{ ...session, signOut, pending, remember: rememberEdit, recordPath, resumeCoursesHref, rememberCoursesLocation }}>
           <WorkspaceShell pathname={pathname} account={session.account ?? { display_name: session.workspace.display_name }} onSignOut={signOut}
             resumeCourseHref={resumeCoursesHref ?? "/paths/"}>
@@ -398,7 +412,7 @@ function StudioWorkspaceSession({ pathname, children }: { pathname: string | nul
           </WorkspaceShell>
         </Context.Provider>
       ) : !restoring && (legacyOpen ? (
-        <StudioLegacySignIn onSignIn={enterLegacy} sessionError={problem?.message}
+        <StudioLegacySignIn onSignIn={token => enterLegacy(token, true)} sessionError={problem?.message}
           onRetrySession={problem?.retry === "legacy" ? () => {
             const token = legacyCredential()
             if (token) resumeLegacy(token)
