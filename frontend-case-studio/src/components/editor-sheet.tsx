@@ -28,6 +28,7 @@ type EditorProps = {
   saveLabel: string
   dirty: boolean
   busy: boolean
+  context?: ReactNode
   children: ReactNode
   onCancel: () => void
   onSave: () => void
@@ -38,6 +39,7 @@ export function EditorSheet({
   saveLabel,
   dirty,
   busy,
+  context,
   children,
   onCancel,
   onSave,
@@ -91,7 +93,7 @@ export function EditorSheet({
             if (!busy) onSave()
           }}
         >
-          <SheetBody>{children}</SheetBody>
+          <SheetBody>{context}{children}</SheetBody>
           <SheetFooter>
             <Button type="button" variant="outline" onClick={close} disabled={busy}>
               Cancel

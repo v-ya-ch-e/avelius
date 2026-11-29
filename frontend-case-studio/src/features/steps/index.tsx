@@ -7,6 +7,7 @@ import { AssignmentEditor } from "@/features/assignment"
 import { rebaseDraft, StudioError, type StudioApi } from "@/lib/api"
 import { orderStepsByLesson, type Assets, type Character, type DraftView, type FieldIssue, type Step } from "@/lib/contracts"
 import { StepFields } from "./fields"
+import { LessonContext } from "./lesson-context"
 import { asPractice, changedAssignments, conflictValue, locateIssue, startEdit, type PendingStepEdit } from "./model"
 
 export type { PendingStepEdit } from "./model"
@@ -36,7 +37,7 @@ function focusIssue(target: ReturnType<typeof locateIssue>) {
   const group = target.group ? Array.from(container.querySelectorAll("fieldset")).find(f=>f.querySelector("legend")?.textContent===target.group) : null
   const root=group??container
   const labelled=target.nestedLabel ? Array.from(root.querySelectorAll("label")).find(l=>l.textContent?.startsWith(target.nestedLabel!))?.control : null
-  const control = labelled ?? (root.matches("input,textarea,[role=combobox]") ? root :
+  const control = labelled ?? (root.matches("input,textarea,[role=combobox],[tabindex='-1']") ? root :
     root.querySelector<HTMLElement>("input[type=radio]:checked") ?? root.querySelector<HTMLElement>("input,textarea,button,summary"))
   control?.focus()
 }
@@ -68,6 +69,8 @@ export function StepEditor({api,opened,stepId,lessonId,characters,assets,initial
 
   const {pending}=edit
   const step=pending.steps.find(s=>s.id === editingId)
+  const lessonIndex=pending.lessons.findIndex(lesson=>lesson.id === step?.lesson_id)
+  const lesson=pending.lessons[lessonIndex]
   const otherExam=pending.steps.find(s=>s.id!==editingId && s.mode==="exam")
   const persisted=edit.opened.draft.steps.some(s=>s.id===edit.stepId)
   const dirty=matchingRestore!==undefined || (!persisted ? !same(initial.pending,pending) : !same(edit.opened.draft,pending))
@@ -150,7 +153,9 @@ export function StepEditor({api,opened,stepId,lessonId,characters,assets,initial
   }
   const saveLabel=step?.mode==="exam"?"Save exam":"Save step"
   return <EditorSheet title={step?.mode==="exam"?"Edit exam":persisted?"Edit practice step":"Add practice step"}
-    saveLabel={saveLabel} dirty={dirty} busy={busy} onSave={save} onCancel={abandon} returnFocus={returnFocus}>
+    saveLabel={saveLabel} dirty={dirty} busy={busy} onSave={save} onCancel={abandon} returnFocus={returnFocus}
+    context={lesson && <LessonContext key={lesson.id} lesson={lesson} number={lessonIndex + 1} activeStepId={editingId}
+      steps={pending.steps.filter(item=>item.lesson_id===lesson.id)} />}>
     <div className="grid gap-5">
       {message && <p role="alert" className="rounded-lg border p-3">{message}</p>}
       {issues.length>0 && <ul aria-label="Fields to review" className="grid gap-2">{issues.map((issue,index)=><li key={index}>
@@ -170,7 +175,7 @@ export function StepEditor({api,opened,stepId,lessonId,characters,assets,initial
         </li>)}</ul><Button type="button" onClick={acceptCharacters}>Accept character updates</Button>
       </div>}
       {step ? <fieldset disabled={busy || Boolean(conflict)} className="grid min-w-0 gap-5">
-        <StepFields key={step.id} step={step} lessons={pending.lessons} otherExam={otherExam?.title} characters={latestCharacters} assets={assets} disabled={busy || Boolean(conflict)} onChange={update} />
+        <StepFields key={step.id} step={step} otherExam={otherExam?.title} characters={latestCharacters} assets={assets} disabled={busy || Boolean(conflict)} onChange={update} />
         <div id="step-assignment"><AssignmentEditor key={step.id} step={step} cases={pending.cases} characters={latestCharacters}
           disabled={busy || Boolean(conflict)} onChange={update} loadSavedAssignment={edit.opened.draft.steps.some(s=>s.id===step.id) ?
             ()=>api.assignment(edit.opened.path_id,step.id,edit.opened.draft_revision,lifetime.current?.signal) : undefined}/></div>

@@ -12,7 +12,7 @@ Case Studio opens the last authorized course in the current tab, or the assigned
 |---|---|
 | Manage lessons | Add and rename lessons, drag them into order and remove empty lessons. Each step belongs to a lesson. The exam follows the final lesson. |
 | Describe a lesson | Add a short learner-facing description explaining why the lesson matters, what students will learn and what they should already know. |
-| Select or add a practice step | Start in the selected lesson and allow reassignment to another lesson. Show its title, topic, assigned character, difficulty and observable practice objectives. Save commits the edits to the draft. Cancel discards the pending edit. |
+| Select or add a practice step | Open the editor in the lesson that contains the step or whose **Add step** action was used. Show the lesson as read-only context beside the editor or inside it on narrow screens. Move saved practice steps between lessons by dragging in the builder. Show the step title, topic, assigned character, difficulty and observable practice objectives. Save commits the edits to the draft. Cancel discards the pending edit. |
 | Reorder practice steps | Drag a practice step to a new position in its lesson or into another lesson. Preserve its assignment and the selected step. The exam stays last. |
 | Edit the exam | Set its title, topic, character, difficulty and grading criteria. The editor explains when the learner will see the criteria. |
 | Add or edit a character | Set the name, voice, attitude and default difficulty. The prototype offers Maya · Warm, Lina · Measured and Alex · Steady, with Open, Curious, Reserved, Concerned and Distracted attitudes. A step or exam can override the character’s default difficulty (Introductory, Intermediate or Challenging). |

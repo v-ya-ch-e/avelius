@@ -33,7 +33,7 @@ export function locateIssue(issue: FieldIssue, draft: PathDraft, fallbackId: str
   const ordinal = Number(nestedIndex)
   const objective = field === "objectives" && step ? step.objectives[ordinal] : null
   const mainFields: Record<string,string> = {
-    title:"step-title", topic:"step-topic", lesson_id:"step-lesson", character_id:"step-character", character_revision:"step-character",
+    title:"step-title", topic:"step-topic", lesson_id:"step-lesson-context", character_id:"step-character", character_revision:"step-character",
     difficulty_override:"step-difficulty",
   }
   const assignmentFields = new Set(["public_situation","opening","situation","missing_detail_reply","required_patient_name","case_id","estimated_minutes","task"])
@@ -48,7 +48,7 @@ export function locateIssue(issue: FieldIssue, draft: PathDraft, fallbackId: str
   }
   return { stepId: step?.id ?? fallbackId, focusId,
     group: field === "facts" ? `Fact ${ordinal+1}` : field === "reactions" ? `Reaction ${ordinal+1}` : undefined,
-    nestedLabel:fieldLabels[nestedKey], label:[step?.title || "Draft",field?.replaceAll("_"," "),nestedKey?.replaceAll("_"," ")].filter(Boolean).join(" · ") }
+    nestedLabel:fieldLabels[nestedKey], label:[step?.title || "Draft",field === "lesson_id" ? "Lesson" : field?.replaceAll("_"," "),nestedKey?.replaceAll("_"," ")].filter(Boolean).join(" · ") }
 }
 
 export const templates = {

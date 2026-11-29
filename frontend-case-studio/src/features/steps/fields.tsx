@@ -9,7 +9,7 @@ import { SelectField } from "@/components/ui/select-field"
 import { Textarea } from "@/components/ui/textarea"
 import styles from "@/components/ui/choice.module.css"
 import { CharacterPicker, DifficultyChoices, titleCase } from "@/features/characters"
-import type { Assets, Character, Lesson, Step } from "@/lib/contracts"
+import type { Assets, Character, Step } from "@/lib/contracts"
 import { cn } from "@/lib/utils"
 import { asPractice, templates, type TemplateName } from "./model"
 import conversation from "./assets/conversation.svg"
@@ -24,9 +24,9 @@ const topics = [
   ["Next steps", "Explain next steps", documentIcon],
 ] as const
 
-type Props = { step: Step; lessons: Lesson[]; otherExam?: string; characters: Character[]; assets: Assets; disabled: boolean; onChange: (step:Step)=>void }
+type Props = { step: Step; otherExam?: string; characters: Character[]; assets: Assets; disabled: boolean; onChange: (step:Step)=>void }
 
-export function StepFields({step, lessons, otherExam, characters, assets, disabled, onChange}: Props) {
+export function StepFields({step, otherExam, characters, assets, disabled, onChange}: Props) {
   const [suggestedTitle,setSuggestedTitle] = useState("")
   const [confirmMode,setConfirmMode] = useState<Step["mode"] | null>(null)
   const [template,setTemplate] = useState<TemplateName|null>(null)
@@ -85,11 +85,6 @@ export function StepFields({step, lessons, otherExam, characters, assets, disabl
     </fieldset>
     <div><Label htmlFor="step-title">Case title</Label>
       <Input id="step-title" className="mt-2 min-h-[42px] rounded-lg bg-secondary px-3" maxLength={160} value={step.title} onChange={e=>onChange({...step,title:e.target.value})}/>
-    </div>
-    <div><Label htmlFor="step-lesson">Lesson</Label>
-      <SelectField id="step-lesson" className="mt-2 rounded-lg" disabled={disabled} value={step.lesson_id}
-        options={lessons.map((lesson, index) => ({ value: lesson.id, label: `${index + 1}. ${lesson.title}` }))}
-        onValueChange={lesson_id => onChange({...step, lesson_id})} />
     </div>
     <fieldset id="step-topic"><legend className="mb-2 font-medium">Topic</legend>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">{options.map(o=><label key={o.topic}
