@@ -24,9 +24,10 @@
 .catalogueTitle { margin-bottom: 6px; }
 .catalogueSummary { margin-bottom: 20px; color: var(--muted-foreground); font-size: .875rem; }
 .catalogue { background: var(--surface); border-radius: var(--radius-xl); padding: 6px clamp(10px, 1.4vw, 20px); transition: background-color 180ms var(--studio-ease); }
-.tableHeader, .pathRow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 11rem) minmax(5.5rem, 7rem) 3.75rem; align-items: center; gap: 12px; padding-inline: 8px; }
+.tableHeader, .pathRow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 11rem) minmax(5.5rem, 7rem) 5rem; align-items: center; gap: 12px; padding-inline: 8px; }
 .tableHeader { color: var(--muted-foreground); font-size: .875rem; font-weight: 600; padding-block: 12px 8px; }
-.pathRow { position: relative; min-height: 82px; padding-block: 12px; border-block-start: 1px solid var(--border); transition: background-color 180ms var(--studio-ease); }
+.pathRow { position: relative; min-height: 82px; padding-block: 12px; border-radius: var(--radius-md); transition: background-color 180ms var(--studio-ease); }
+.pathRow::before { content: ""; position: absolute; inset: 0 0 auto; border-block-start: 1px solid var(--border); pointer-events: none; }
 .pathRow:hover, .pathRow:focus-within { background: color-mix(in srgb, var(--surface), var(--accent) 55%); }
 .pathIntro { display: flex; align-items: center; gap: 16px; min-width: 0; }
 .pathIcon { display: grid; place-items: center; width: 49px; height: 49px; border-radius: 11px; background: var(--accent); flex: none; }
@@ -38,11 +39,15 @@
 .pathIntro p { margin-top: 4px; font-size: .875rem; }
 .structure { gap: 4px 10px; color: var(--muted-foreground); font-size: .81rem; font-weight: 500; }
 .structure > span { display: inline-flex; align-items: center; gap: 5px; }
-.pathActions { display: flex; align-items: center; gap: 3px; }
+.pathActions { display: flex; align-items: center; justify-content: flex-end; gap: 12px; padding-inline-end: 4px; }
 .rowChevron { pointer-events: none; }
 .chip, .mintChip { display: inline-flex; gap: 6px; align-items: center; border: 0; max-width: 100%; min-height: 27px; padding: 4px 10px; border-radius: 99px; background: var(--accent); color: var(--muted-foreground); font-size: .81rem; font-weight: 500; white-space: normal; overflow-wrap: anywhere; }
 .mintChip, .ordinal[data-exam=true] { background: var(--mint-surface); color: var(--mint); }
 .notice { display: flex; align-items: center; gap: 12px; padding: 16px; border-radius: 12px; background: var(--surface); flex-wrap: wrap; }
+.courseHeading { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 12px 24px; margin-bottom: 24px; }
+.courseHeading > div { flex: 1 1 24rem; min-width: 0; }
+.courseHeading .pageTitle { margin: 0; }
+.courseDescription { max-width: 72ch; margin-top: 8px; color: var(--muted-foreground); white-space: pre-wrap; overflow-wrap: anywhere; }
 .builder { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: clamp(12px, 1.6vw, 24px); align-items: start; }
 .builderPanel { gap: 16px; padding-block: 16px; background: var(--surface); }
 .builderPanel [data-slot=card-header], .builderPanel [data-slot=card-content] { padding-inline: clamp(12px, 1.4vw, 20px); }
@@ -76,7 +81,7 @@
 @media (max-width: 900px) {
   .catalogue .tableHeader { display: none; }
   .pathRow { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
-  .tableHeader + .pathRow { border-block-start: 0; }
+  .tableHeader + .pathRow::before { content: none; }
   .pathIntro { grid-column: 1; }
   .pathActions { grid-column: 2; grid-row: 1; justify-self: end; }
   .pathStatus { grid-column: 2; grid-row: 2; justify-self: end; }

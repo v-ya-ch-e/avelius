@@ -108,7 +108,6 @@ export function CourseBuilder({ saved, characters, selectedLessonId, selectedSte
   }
 
   return <section aria-labelledby="builder-title">
-    <h1 id="builder-title" className={styles.pageTitle}>{saved.draft.title}</h1>
     <div className={styles.builder}>
       <Card className={`${styles.builderPanel} border-0 shadow-none`}>
         <CardHeader className={styles.stepHeader}>

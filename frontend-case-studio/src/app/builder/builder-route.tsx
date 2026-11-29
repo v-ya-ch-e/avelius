@@ -2,17 +2,19 @@
 
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useSearchParams, useRouter } from "next/navigation"
-import { UserPlus } from "lucide-react"
+import { PencilLine, UserPlus } from "lucide-react"
 import { StudioNotification } from "@/components/studio-notifications"
 import { Button } from "@/components/ui/button"
 import { StepEditor } from "@/features/steps"
 import { BuilderToolbar, CourseBuilder, builderHref } from "@/features/workspace"
 import { CourseBreadcrumb } from "@/features/workspace/course-breadcrumb"
+import { EditCourseDetails } from "@/features/workspace/course-details"
 import { InviteDialog } from "@/features/workspace/invite-dialog"
+import styles from "@/features/workspace/workspace.module.css"
 import { PublishDialog } from "@/features/publication"
 import { StudioWorkspace } from "../studio-workspace"
 import { useStudioRead, StudioError } from "@/lib/api"
-import type { Assets, Character, DraftView, FieldIssue, PathDraft } from "@/lib/contracts"
+import { summarizeCourseDraft, type Assets, type Character, type DraftView, type FieldIssue, type PathDraft } from "@/lib/contracts"
 import { useStudio, type StepEdits } from "../studio-session"
 import { resolveCourseSelection } from "../course-location"
 import { Feedback } from "../workspace-entry"
@@ -43,6 +45,7 @@ export function BuilderRoute() {
 type Overlay =
   | { kind: "publish"; focus: HTMLElement | null }
   | { kind: "invite"; focus: HTMLElement | null }
+  | { kind: "details"; focus: HTMLElement }
   | {
       kind: "step"
       stepId: string | null
@@ -60,7 +63,7 @@ function BuilderScreen({
   characters: Character[]
   assets: Assets
 }) {
-  const { api, mode, pending, remember, rememberCoursesLocation } = useStudio()
+  const { api, mode, pending, recordPath, remember, rememberCoursesLocation } = useStudio()
   const router = useRouter(),
     params = useSearchParams()
   const [saved, setSaved] = useState(initial)
@@ -228,6 +231,16 @@ function BuilderScreen({
         } />
       )}
       {notice && <StudioNotification key={notice} message={notice} />}
+      <div className={styles.courseHeading}>
+        <div>
+          <h1 id="builder-title" className={styles.pageTitle}>{saved.draft.title}</h1>
+          {saved.draft.description && <p className={styles.courseDescription}>{saved.draft.description}</p>}
+        </div>
+        <Button type="button" variant="outline" disabled={!!overlay || savingStructure} onClick={event => {
+          setNotice("")
+          setOverlay({ kind: "details", focus: event.currentTarget })
+        }}><PencilLine aria-hidden="true" />Edit course details</Button>
+      </div>
       <CourseBuilder
         saved={saved}
         characters={roster}
@@ -240,6 +253,13 @@ function BuilderScreen({
         busy={!!overlay || savingStructure}
       />
       {history.error && <Feedback message={history.error.message} retry={history.reload} />}
+      {overlay?.kind === "details" && <EditCourseDetails api={api} course={summarizeCourseDraft(saved)} returnFocus={overlay.focus}
+        onCancel={cancel} onSaved={head => {
+          setSaved(head)
+          recordPath(head)
+          cancel()
+          setNotice("Course details saved.")
+        }} />}
       {overlay?.kind === "invite" && (
         <InviteDialog
           read={(signal) => api.invite(saved.path_id, signal)}
