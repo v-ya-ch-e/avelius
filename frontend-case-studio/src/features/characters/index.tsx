@@ -118,7 +118,7 @@ export function DifficultyChoices({
         {options.map((d) => (
           <label
             key={d}
-            className={cn(styles.option, "flex min-h-[72px] items-center gap-3 rounded-[22px] border bg-secondary p-3 text-sm")}
+            className={cn(styles.option, "flex min-h-[72px] items-center gap-3 rounded-[22px] border p-3 text-sm")}
           >
             <input
               type="radio"
