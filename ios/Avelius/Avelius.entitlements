@@ -4,8 +4,8 @@
 <dict>
   <key>com.apple.developer.associated-domains</key>
   <array>
-    <string>applinks:doubleu.team</string>
-    <string>webcredentials:doubleu.team</string>
+    <string>applinks:$(AVELIUS_SERVICE_HOST)</string>
+    <string>webcredentials:$(AVELIUS_SERVICE_HOST)</string>
   </array>
 </dict>
 </plist>

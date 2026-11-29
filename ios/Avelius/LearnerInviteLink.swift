@@ -1,8 +1,31 @@
 import Foundation
 
+enum AveliusService {
+  static let productionHost = "doubleu.team"
+  static let host: String = {
+    guard let value = Bundle.main.object(forInfoDictionaryKey: "AveliusServiceHost") else {
+      return productionHost
+    }
+    guard let configured = value as? String, let host = validatedHost(configured) else {
+      preconditionFailure("AveliusServiceHost must be a DNS hostname without a port.")
+    }
+    return host
+  }()
+
+  static func validatedHost(_ value: String) -> String? {
+    guard value.utf8.count <= 253 else { return nil }
+    let labels = value.split(separator: ".", omittingEmptySubsequences: false)
+    let labelPattern = #"\A[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\z"#
+    guard labels.count > 1, let suffix = labels.last,
+      suffix.range(of: "[A-Za-z]", options: .regularExpression) != nil,
+      labels.allSatisfy({ $0.range(of: labelPattern, options: .regularExpression) != nil })
+    else { return nil }
+    return value.lowercased()
+  }
+}
+
 struct LearnerInviteCode: Hashable {
   let value: String
-  static let host = "doubleu.team"
 
   init?(input: String) {
     let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -34,7 +57,7 @@ struct LearnerInviteCode: Hashable {
 
   static func isJoinURL(_ url: URL) -> Bool {
     guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return false }
-    return components.scheme?.lowercased() == "https" && components.host?.lowercased() == host
+    return components.scheme?.lowercased() == "https" && components.host?.lowercased() == AveliusService.host
       && components.port == nil && components.user == nil && components.password == nil
       && components.percentEncodedPath == "/join"
   }

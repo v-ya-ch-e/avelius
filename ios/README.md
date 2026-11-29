@@ -6,7 +6,9 @@ Open Avelius.xcodeproj in Xcode, select the Avelius scheme, choose the existing 
 
 Open an educator’s invitation at `https://doubleu.team/join#code=<code>`, or choose **Join a course** and paste the link or its code. Sign in or create an account, then choose **Enroll**. Existing members can choose **Open course**. A course awaiting its first publication shows its title and a waiting state. An unavailable invitation can be replaced from the join sheet. Opening a link during a call queues it until the call ends.
 
-The registered identifier `app.avelius.learner` needs the Associated Domains capability and a corresponding provisioning profile. The app declares `applinks:doubleu.team` and `webcredentials:doubleu.team`. Set `AVELIUS_IOS_APP_ID` to the signed build's exact `application-identifier`. The host's `/.well-known/apple-app-site-association` needs that ID in the `applinks` rule for `/join` and in `webcredentials.apps` for domain-specific Password AutoFill. Reinstall the signed build after updating the association, then open a fictional link from Messages or Notes with the app closed and with it already open. Confirm the fragment reaches the invitation screen and test Password AutoFill with saving enabled. [Apple associated domains](https://developer.apple.com/documentation/xcode/supporting-associated-domains) · [Password AutoFill](https://developer.apple.com/documentation/security/password-autofill)
+Debug and Release use `doubleu.team` by default. For a signed build against an isolated HTTPS environment, set the Xcode build setting `AVELIUS_SERVICE_HOST` to its lowercase DNS hostname, for example `learner.staging.example.test`. The value is a bare hostname. Use the same host for the invitation link and for the app build. Xcode puts it in `AveliusServiceHost` in the built `Info.plist` and expands it in both Associated Domains entries.
+
+The registered identifier `app.avelius.learner` needs the Associated Domains capability and a corresponding provisioning profile. Set `AVELIUS_IOS_APP_ID` to the signed build's exact `application-identifier`. The configured host's `/.well-known/apple-app-site-association` needs that ID in the `applinks` rule for `/join` and in `webcredentials.apps` for domain-specific Password AutoFill. Reinstall the signed build after updating the association, then open a fictional link from Messages or Notes with the app closed and with it already open. Confirm the fragment reaches the invitation screen and test Password AutoFill with saving enabled. [Apple associated domains](https://developer.apple.com/documentation/xcode/supporting-associated-domains) · [Password AutoFill](https://developer.apple.com/documentation/security/password-autofill)
 
 To sign in a paired development iPhone from the Mac, use `xcrun devicectl device copy to` with the team-issued single-course token file as the source, the `appDataContainer` domain, `app.avelius.learner` as the domain identifier and `tmp/learner.jwt` as the destination. Launch the Debug build with `--import-learner-credential`. The app reads and removes the temporary file, validates access with the live API, and saves the credential in the device Keychain.
 
@@ -23,7 +25,7 @@ Run the CI checks from this directory with Xcode selected.
 ```sh
 xcrun --sdk iphoneos swiftc -typecheck -D DEBUG -target arm64-apple-ios17.0 \
   -sdk "$(xcrun --sdk iphoneos --show-sdk-path)" Avelius/*.swift
-plutil -lint Avelius.xcodeproj/project.pbxproj Avelius/Avelius.entitlements
+plutil -lint Avelius.xcodeproj/project.pbxproj Avelius/Avelius.entitlements Avelius/Info.plist
 xcrun --sdk macosx swiftc verify-invite-links.swift Avelius/LearnerInviteLink.swift \
   -o /tmp/avelius-verify-invite-links
 /tmp/avelius-verify-invite-links
