@@ -16,10 +16,17 @@ Build the published learning path around one repeatable live loop. An educator a
 ## How to work in this repository
 
 - Check the working tree and read the relevant folder instructions, spec sections, and callers before editing. Preserve work already in progress.
-- Define the expected behavior and how you will verify it. For changes that span publication, voice, review, or multiple clients, identify the affected contracts and failure paths before coding.
-- Use the project's existing tools and patterns. Prefer the smallest complete change through the normal entry point. Keep unrelated refactors, formatting, dependencies, and infrastructure changes out of the diff.
-- State assumptions that affect the result. Resolve routine, reversible choices using repository evidence. Ask when an unresolved choice would materially change the scope, product behavior, or external contract.
+- Match the verification to the requested outcome. For changes that span publication, voice, review, or multiple clients, identify the affected contracts and failure paths before coding.
+- Prefer the smallest complete change through the normal entry point. Reuse working code and remove superseded paths, duplicate logic, and test or deployment machinery once their callers, supported data, and active workflows are accounted for. Remove their obsolete instructions in the same change. Keep unrelated changes out of the diff.
+- Carry out authorized work through verification. Reuse decisions and permissions already given, resolve routine choices from repository evidence, and keep independent work moving when part of the task is blocked. Ask only for a decision or authorization that materially affects the outcome. For a manual step the user must perform, give the exact action and what it unblocks.
 - When a change affects a shared API, event, or data model, trace it through every affected caller, fixture, and deployment setting. Preserve compatibility where practical and document any required migration or coordinated rollout.
+- Explain the user-visible result first. For analysis, describe the concrete failure or cost and what the proposed change would improve. Include names of files, tools, and services only where they support the explanation. While a run is pending, report material changes, blockers, and the current stage when asked. Base any timing estimate on observed progress.
+
+## Running the app for a user
+
+- Check the requested revision, client, and backend before launch. Use the requested service and account role. Report clearly when a run uses fixtures, offline samples, or a different revision, and ask before substituting one of these for a requested live run.
+- Before sharing a local URL or saying the app is ready, verify the actual entry point from the user's environment. For a web app, confirm the page loads and its required assets respond, and leave the server running after the turn. When live access is requested, verify that the client loads real authorized data from the intended backend. A successful build, process startup, or health check alone does not establish that the requested flow works.
+- For authorized test access, use an existing valid credential or the documented issuance flow with the requested role, scope, and expiry. Redact credentials before printing diagnostics or quoting chat history. Explain any access limitation in terms of the next action it blocks.
 
 ## Product and data invariants
 
@@ -37,19 +44,27 @@ Build the published learning path around one repeatable live loop. An educator a
 
 ## Testing and verification
 
-- Keep automated verification static or fast and in-process. Run the affected checks described in the [CI guide](.github/workflows/README.md). Backend tests may use disposable PostgreSQL and fictional fixtures. Add focused regressions for changed behavior and keep existing fast coverage meaningful.
+- Keep routine verification static or fast and in-process. Run the affected checks described in the [CI guide](.github/workflows/README.md). Backend tests may use disposable PostgreSQL and fictional fixtures. Add focused regressions for changed behavior. Fix failures at the source and preserve assertions that still describe supported behavior.
 - Exercise failure paths that can corrupt data, including stale drafts, duplicate events, transcript corrections and interrupted call cleanup. Test disclosure paraphrases, false premises and broad requests when changing disclosure behavior.
-- Report the checks that ran, their results and any verification gaps. Label scripted samples as examples. Keep the demo's actual audio observations distinct from automated verification.
+- Keep browser, simulator, physical-device, and paid-provider checks out of routine CI and release gates. Use a targeted manual check when the requested outcome depends on it. Report the checks actually run, their results, and what remains unverified. Label scripted samples and fixture results, and claim live audio behavior only after observing it in a real call.
 
 ## Git and integration
 
-- Commit and push each significant code change as a focused, independently revertible commit. Use a clear, specific commit message that identifies the feature or fix. Review what is staged before committing, and keep unrelated work and secrets out of the commit.
-- Resolve conflicts by preferring Maksim Sigov's version for frontend code and Viacheslav Epifanov's version for backend code. Apply that preference to the conflicting changes, keep compatible changes from both sides, and verify the resulting behavior. For shared contracts or deployment files, reconcile with the agreed behavior of both sides and flag any unresolved decision.
+- Use the branch assigned to the task. In parallel work, agree on file ownership and coordinate overlaps in shared files, contracts, migrations, and deployment settings. A large diff by itself is expected in a shared checkout. Continue on independent files and coordinate only when edits overlap. Leave other agents' files, hunks, and staged work intact.
+- Commit and push each significant code change as a focused, independently revertible commit on the agreed branch. Stage only the files or hunks that belong to the task, review the staged patch, and use a specific commit message. Keep secrets out of commits. Verify the remote revision after an authorized push so other local and cloud agents can pick up the work without copying files.
+- Before integrating or cleaning up, verify the current local and remote refs and active worktrees. Integrate only the agreed changes, preserve unmerged or in-progress work, and delete a branch or worktree only when cleanup is requested and its work is accounted for. Reconcile overlapping changes with their owners. For unresolved conflict hunks, use Maksim Sigov's version for frontend code and Viacheslav Epifanov's version for backend code, keeping compatible edits from both sides. Resolve shared contracts and deployment changes against agreed behavior and verify the result.
+
+### Temporary shared `main` workflow through 10:00 Berlin time on 29 November 2026
+
+- Until 10:00 CET (`09:00 UTC`) on 29 November 2026, use `main` directly for Avelius work. Stay on `main` for the task and skip creating task branches or worktrees. If the shared checkout starts on another branch, coordinate one safe transition to `main` that preserves all edits, then keep the checkout there. Preserve active worktrees and their edits during the transition.
+- Expect a large diff from many agents working in parallel. Continue with your assigned files and stage only your own hunks. Leave other agents' changes and staging in place. Avoid reset, stash, whole-tree staging, and history rewrites in the shared checkout. If `main` advances, reconcile without rewriting it or switching branches. Pause only the overlapping operation if syncing would disturb another agent's work.
+- At 10:00 CET this exception expires automatically. Work may continue in place, and any branch change must preserve work already in progress.
 
 ## GitHub Actions and deployment
 
-- Use GitHub Actions for CI and deployment. Once deployment configuration and workflows exist, update them in the same change whenever build inputs, runtime versions, environment variables, migrations, service dependencies, or entry points change. Each deployment must support every feature intended for that environment.
-- Keep builds reproducible using the project's checked-in dependency manifests and lockfiles. Supply secrets through the deployment environment or GitHub Actions secrets. Keep CI checks meaningful and verify the running deployment with the documented read-only checks when an environment is available. Report when deployment could not be verified.
+- Use GitHub Actions for CI and deployment. Automatic CI runs on pull requests targeting `main` and on `main`, with fast checks scoped to affected components and their dependants. Markdown-only changes skip automated checks and deployment. Keep manual dispatch available. Avoid duplicate jobs and rebuilds for the same inputs where checked results can be reused.
+- Update affected workflow and deployment configuration when build or runtime inputs, migrations, service dependencies, or entry points change. Keep builds reproducible with checked-in manifests and lockfiles. Supply secrets through the deployment environment or GitHub Actions secrets.
+- Release only when production inputs change or a release is explicitly requested. Before a requested deployment, reconcile the requested changes with the local and remote revisions so a deployment of an older `main` cannot be mistaken for delivery. Follow the run to completion and verify the serving revision and affected routes with the documented read-only checks. Report the deployed revision, observed behavior, and any remaining gap. A CI-only change should leave a healthy serving release in place.
 
 ## Specifications, documentation, and plans
 
