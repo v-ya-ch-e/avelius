@@ -1,9 +1,9 @@
 # Avelius
 
-Avelius is an English-language simulated patient for medical interview practice. Educators publish paths with fictional patients and step-specific objectives. Each learner call and review stay tied to the published assignment and transcript revision.
+Avelius is an English-language simulated patient for medical interview practice. Educators publish courses with ordered lessons, fictional patients and step-specific objectives. Each learner call and review stay tied to the published assignment and transcript revision.
 
 [Product specifications](plans_and_specs/README.md) · [API contracts](docs/README.md) · [CI checks](.github/workflows/README.md)
 
 - [Case Studio](frontend-case-studio/README.md) serves educators. Use the pinned Node version, then run `npm ci` and `npm run dev` from its directory. Run `npm run lint`, `npm run typecheck` and `npm run test:unit` to verify changes.
-- The [iPhone app](ios/README.md) includes an offline sample and connects to published paths with a learner grant.
+- The [iPhone app](ios/README.md) includes an offline sample and connects to published courses with a learner grant.
 - The [backend guide](backend/README.md) covers local development and both Python test suites. The [release runbook](docs/backend-release.md) covers the production Studio and API.

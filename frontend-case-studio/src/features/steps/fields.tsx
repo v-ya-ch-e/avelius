@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { CharacterPicker, DifficultyChoices, titleCase } from "@/features/characters"
-import type { Assets, Character, Step } from "@/lib/contracts"
+import type { Assets, Character, Lesson, Step } from "@/lib/contracts"
 import { asPractice, templates, type TemplateName } from "./model"
 import conversation from "./assets/conversation.svg"
 import clock from "./assets/clock.svg"
@@ -21,9 +21,9 @@ const topics = [
   ["Next steps", "Explain next steps", documentIcon],
 ] as const
 
-type Props = { step: Step; otherExam?: string; characters: Character[]; assets: Assets; onChange: (step:Step)=>void }
+type Props = { step: Step; lessons: Lesson[]; otherExam?: string; characters: Character[]; assets: Assets; onChange: (step:Step)=>void }
 
-export function StepFields({step, otherExam, characters, assets, onChange}: Props) {
+export function StepFields({step, lessons, otherExam, characters, assets, onChange}: Props) {
   const [suggestedTitle,setSuggestedTitle] = useState("")
   const [confirmMode,setConfirmMode] = useState<Step["mode"] | null>(null)
   const [template,setTemplate] = useState<TemplateName|null>(null)
@@ -70,7 +70,7 @@ export function StepFields({step, otherExam, characters, assets, onChange}: Prop
       </div>
       <p id="step-mode-help" className="mt-2 text-sm text-muted-foreground">
         {otherExam ? `“${otherExam}” is the current exam. Choose Exam to replace it.`
-          : "Each published path has one exam, placed last."}
+          : "Each published course ends with one exam."}
       </p>
       {confirmMode && <div className="mt-3 grid justify-items-start gap-2 rounded-md border p-3">
         <p className="text-sm" role="status">{confirmMode === "exam"
@@ -85,10 +85,11 @@ export function StepFields({step, otherExam, characters, assets, onChange}: Prop
     <div><Label htmlFor="step-title">Case title</Label>
       <Input id="step-title" className="mt-2 min-h-[43px] rounded-full bg-secondary px-4" maxLength={160} value={step.title} onChange={e=>onChange({...step,title:e.target.value})}/>
     </div>
-    <div><Label htmlFor="step-clinical-area">Clinical section</Label>
-      <Input id="step-clinical-area" className="mt-2" value={step.clinical_area ?? "General practice"} maxLength={160}
-        onChange={e=>onChange({...step,clinical_area:e.target.value})}/>
-      <p className="mt-1 text-sm text-muted-foreground">Consecutive cases with the same section appear together on the learning path.</p>
+    <div><Label htmlFor="step-lesson">Lesson</Label>
+      <select id="step-lesson" className="mt-2 w-full rounded-md border bg-secondary px-3 py-2"
+        value={step.lesson_id} onChange={e => onChange({...step, lesson_id:e.target.value})}>
+        {lessons.map((lesson, index) => <option key={lesson.id} value={lesson.id}>{index + 1}. {lesson.title}</option>)}
+      </select>
     </div>
     <fieldset id="step-topic"><legend className="mb-2 font-medium">Topic</legend>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">{options.map(o=><label key={o.topic}

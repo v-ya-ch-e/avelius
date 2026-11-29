@@ -1,18 +1,17 @@
-import type { Character, DraftView, FieldIssue, Objective, PathDraft, Step } from "@/lib/contracts"
+import { orderStepsByLesson, type Character, type DraftView, type FieldIssue, type Objective, type PathDraft, type Step } from "@/lib/contracts"
 
 export type PendingStepEdit = { opened: DraftView; pending: PathDraft; stepId: string }
 
-export function startEdit(opened: DraftView, stepId: string | null): PendingStepEdit {
+export function startEdit(opened: DraftView, stepId: string | null, lessonId: string | undefined): PendingStepEdit {
   if (stepId) return { opened, pending: opened.draft, stepId }
+  const lesson = opened.draft.lessons.find(l => l.id === lessonId) ?? opened.draft.lessons[0]
+  if (!lesson) throw new Error("Add a lesson before creating a step.")
   const step: Step = {
-    id: crypto.randomUUID(), title: "", mode: "practice", topic: "Opening a call", clinical_area: "General practice",
+    id: crypto.randomUUID(), lesson_id: lesson.id, title: "", mode: "practice", topic: "Opening a call",
     task: "Begin a conversation with the assigned patient.", estimated_minutes: 5,
     case_id: null, character_id: null, character_revision: null, difficulty_override: null, objectives: [],
   }
-  const steps = [...opened.draft.steps]
-  const exam = steps.findIndex(s => s.mode === "exam")
-  steps.splice(exam < 0 ? steps.length : exam, 0, step)
-  return { opened, pending: { ...opened.draft, steps }, stepId: step.id }
+  return { opened, pending: orderStepsByLesson({ ...opened.draft, steps: [...opened.draft.steps, step] }), stepId: step.id }
 }
 
 export function asPractice(step: Step): Step {
@@ -34,7 +33,7 @@ export function locateIssue(issue: FieldIssue, draft: PathDraft, fallbackId: str
   const ordinal = Number(nestedIndex)
   const objective = field === "objectives" && step ? step.objectives[ordinal] : null
   const mainFields: Record<string,string> = {
-    title:"step-title", topic:"step-topic", clinical_area:"step-clinical-area", character_id:"step-character", character_revision:"step-character",
+    title:"step-title", topic:"step-topic", lesson_id:"step-lesson", character_id:"step-character", character_revision:"step-character",
     difficulty_override:"step-difficulty",
   }
   const assignmentFields = new Set(["public_situation","opening","situation","missing_detail_reply","required_patient_name","case_id","estimated_minutes","task"])

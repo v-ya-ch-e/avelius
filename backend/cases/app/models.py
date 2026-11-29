@@ -43,6 +43,7 @@ class PathRevision(Base):
     revision: Mapped[int] = mapped_column(primary_key=True)
     document: Mapped[dict] = mapped_column(JSONB)
     review_model_overrides: Mapped[dict[str, str] | None] = mapped_column(JSONB(none_as_null=True))
+    lesson_layout: Mapped[list[dict] | None] = mapped_column(JSONB(none_as_null=True))
     saved_by: Mapped[str]
 
 

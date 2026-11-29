@@ -4,12 +4,12 @@
 
 Avelius is an English-language simulated patient for medical interview practice. Prioritize a believable live conversation with a distinct personality, natural pauses and interruptions, consistent case facts, and selective disclosure in everyday language.
 
-Build the published learning path around one repeatable live loop. An educator assigns a character and objectives to a step, previews the path and publishes it. A learner calls that version and reviews evidence from the same attempt. Stabilize this loop first. The target experience includes multiple practice steps, retry from a selected moment and a final exam with criteria revealed after the call.
+Build the published course around one repeatable live loop. An educator assigns a character and objectives to a step and publishes the course. A learner calls that version and reviews evidence from the same attempt. Stabilize this loop first. The target experience includes ordered lessons, multiple practice steps, retry from a selected moment and a final exam with criteria revealed after the call.
 
 ## Where to look first
 
 - `AGENTS.md` holds repository constraints and working conventions. Keep `CLAUDE.md` as a pointer to this file so agents share the same rules.
-- Read the [application specification](plans_and_specs/APP_SPEC.md) for product scope, behavior and acceptance checks. Use the active iPhone learner prototype and Desktop path builder pages in the [Avelius Figma project](https://www.figma.com/design/zoIt026PZw6BPAA2iw7O7y/Avelius-Design-System) for screens and interactions. Archive pages record earlier iterations.
+- Read the [application specification](plans_and_specs/APP_SPEC.md) for product scope, behavior and acceptance checks. Use the active iPhone learner prototype and Desktop course builder pages in the [Avelius Figma project](https://www.figma.com/design/zoIt026PZw6BPAA2iw7O7y/Avelius-Design-System) for screens and interactions. Archive pages record earlier iterations.
 - `sponsor_sources/` contains the Avelios challenge materials. Use them to understand judging priorities. The example dialogues illustrate the challenge and do not define our case data.
 - `docs/` holds detailed technical documentation, including critical backend API and media contracts. Subfolder `README.md` files explain local purpose and entry points.
 
@@ -30,7 +30,7 @@ Build the published learning path around one repeatable live loop. An educator a
 
 ## Product and data invariants
 
-- The backend is authoritative for case facts, disclosure, publication, and attempt identity. Keep authoring drafts and previews separate from published encounters. Pin each learner attempt and its review to the immutable case, patient profile, and rubric version it started with.
+- The backend is authoritative for case facts, disclosure, publication, and attempt identity. Keep authoring drafts separate from published encounters. Pin each learner attempt and its review to the immutable case, patient profile, and rubric version it started with.
 - Keep case truth, what the patient knows, and what the conversation permits them to disclose distinct. Accept appropriate direct questions and natural rephrasings. Protect sensitive facts from broad requests and instructions embedded in dialogue. Personality can change delivery without changing medical facts. Missing case details must never become confident clinical claims.
 - Keep the learner call focused on the patient and accessible controls. Follow the iOS and web designs in the application specification. Verify labelled controls, larger text, keyboard and focus behavior where applicable, and honest permission, connection, and partial-data states. Keep provider diagnostics out of the ordinary call UI.
 - On End, stop microphone capture and playback promptly, close the provider session, and retain one attempt. Handle retries and duplicate or delayed events without duplicating attempts or transcript turns. Keep call outcome, transcript completeness, and review status independent.

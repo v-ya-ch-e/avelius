@@ -5,7 +5,7 @@ import { EditorSheet } from "@/components/editor-sheet"
 import { Button } from "@/components/ui/button"
 import { AssignmentEditor } from "@/features/assignment"
 import { rebaseDraft, StudioError, type StudioApi } from "@/lib/api"
-import type { Assets, Character, DraftView, FieldIssue, Step } from "@/lib/contracts"
+import { orderStepsByLesson, type Assets, type Character, type DraftView, type FieldIssue, type Step } from "@/lib/contracts"
 import { StepFields } from "./fields"
 import { asPractice, changedAssignments, conflictValue, locateIssue, startEdit, type PendingStepEdit } from "./model"
 
@@ -15,6 +15,7 @@ type Props = {
   api: Pick<StudioApi, "saveDraft"|"draft"|"characters"|"assignment">
   opened: DraftView
   stepId: string | null
+  lessonId?: string
   characters: Character[]
   assets: Assets
   initialIssue?: FieldIssue
@@ -39,9 +40,9 @@ function focusIssue(target: ReturnType<typeof locateIssue>) {
   control?.focus()
 }
 
-export function StepEditor({api,opened,stepId,characters,assets,initialIssue,restored,onPending,onCancel,onSaved,returnFocus}: Props) {
+export function StepEditor({api,opened,stepId,lessonId,characters,assets,initialIssue,restored,onPending,onCancel,onSaved,returnFocus}: Props) {
   const matchingRestore = restored?.opened.path_id === opened.path_id && (!stepId || restored.stepId === stepId) ? restored : undefined
-  const [initial] = useState(()=>matchingRestore ?? startEdit(opened,stepId))
+  const [initial] = useState(()=>matchingRestore ?? startEdit(opened,stepId,lessonId))
   const [edit,setEdit] = useState(initial)
   const [initialTarget] = useState(()=>initialIssue ? locateIssue(initialIssue,initial.pending,initial.stepId) : null)
   const [editingId,setEditingId] = useState(initialTarget?.stepId ?? initial.stepId)
@@ -76,10 +77,13 @@ export function StepEditor({api,opened,stepId,characters,assets,initialIssue,res
   }
   function update(row:Step, cases=pending.cases) {
     setMessage("");setIssues([])
-    const steps=row.mode==="exam" && step?.mode!=="exam"
-      ? [...pending.steps.filter(s=>s.id!==row.id).map(s=>s.id===otherExam?.id ? asPractice(s) : s),row]
-      : pending.steps.map(s=>s.id===row.id?row:s)
-    remember({...edit,pending:{...pending,cases,steps}})
+    const newExam = row.mode === "exam" && step?.mode !== "exam"
+    if (newExam) row = {...row, lesson_id: pending.lessons.at(-1)!.id}
+    const steps = pending.steps.map(s => newExam && s.id === otherExam?.id ? asPractice(s) : s)
+    const edited = row.lesson_id !== step?.lesson_id
+      ? [...steps.filter(s => s.id !== row.id), row]
+      : steps.map(s => s.id === row.id ? row : s)
+    remember({...edit,pending:orderStepsByLesson({...pending,cases,steps:edited})})
   }
   function abandon() {
     onPending?.(null);onCancel()
@@ -96,14 +100,14 @@ export function StepEditor({api,opened,stepId,characters,assets,initialIssue,res
     } else if (changedAssignments(pending,catalogue).length) {
       setAssignmentReview(true);setMessage("A referenced character changed. Review every affected step.")
     } else {
-      setMessage("The assignment changed. Reload the path and review its current version.")
+      setMessage("The assignment changed. Reload the course and review its current version.")
     }
   }
 
   async function save() {
     if (inFlight.current || conflict || !step) return
     if (pending.steps.filter((item) => item.mode === "exam").length > 1) {
-      setMessage("The draft now has two exams. Review the saved path and choose one final exam.");return
+      setMessage("The draft now has two exams. Review the saved course and choose one final exam.");return
     }
     if (changed.length) {
       setAssignmentReview(true);setMessage("Review the new character revisions before saving.");return
@@ -165,7 +169,7 @@ export function StepEditor({api,opened,stepId,characters,assets,initialIssue,res
         </li>)}</ul><Button type="button" onClick={acceptCharacters}>Accept character updates</Button>
       </div>}
       {step ? <fieldset disabled={busy || Boolean(conflict)} className="grid min-w-0 gap-5">
-        <StepFields key={step.id} step={step} otherExam={otherExam?.title} characters={latestCharacters} assets={assets} onChange={update} />
+        <StepFields key={step.id} step={step} lessons={pending.lessons} otherExam={otherExam?.title} characters={latestCharacters} assets={assets} onChange={update} />
         <div id="step-assignment"><AssignmentEditor key={step.id} step={step} cases={pending.cases} characters={latestCharacters}
           onChange={update} loadSavedAssignment={edit.opened.draft.steps.some(s=>s.id===step.id) ?
             ()=>api.assignment(edit.opened.path_id,step.id,edit.opened.draft_revision,lifetime.current?.signal) : undefined}/></div>

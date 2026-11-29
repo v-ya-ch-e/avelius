@@ -3,15 +3,16 @@
 import Image from "next/image"
 import { usePathname } from "next/navigation"
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react"
+import { StudioThemeToggle } from "@/components/studio-theme"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { openStudio, StudioError, type StudioApi } from "@/lib/api"
 import type { Character, DraftView, PathDraft, Workspace } from "@/lib/contracts"
 
-export type LessonEdits = { opened: DraftView; pending: PathDraft; stepId: string }
+export type StepEdits = { opened: DraftView; pending: PathDraft; stepId: string }
 type Pending =
-  | { kind: "step"; pathId: string; editing: string | null; draft: LessonEdits }
+  | { kind: "step"; pathId: string; editing: string | null; draft: StepEdits }
   | { kind: "character"; initial: Character; value: Character; isNew: boolean }
 type Identity = { api: StudioApi; workspace: Workspace }
 type Session = Identity & {
@@ -194,12 +195,13 @@ export function StudioSession({ children }: { children: ReactNode }) {
         </Context.Provider>
       ) : (
         <div className="min-h-dvh bg-background">
-          <header className="flex h-16 items-center gap-6 border-b bg-card px-6">
-            <Image src="/workspace/sponsor.svg" alt="Avelios" width={126} height={25} />
-            <span className="border-l pl-6 text-muted-foreground">Case Studio</span>
+          <header className="flex min-h-16 flex-wrap items-center gap-3 border-b bg-sidebar px-4 py-2 sm:gap-6 sm:px-6">
+            <Image src="/workspace/sponsor.svg" alt="Avelios" width={127} height={21} className="h-auto" data-studio-wordmark />
+            <span className="border-l pl-3 text-muted-foreground sm:pl-6">Case Studio</span>
+            <StudioThemeToggle className="ml-auto" />
           </header>
           <main className="mx-auto flex min-h-[min(680px,78dvh)] max-w-[520px] items-center px-5">
-            <section className="w-full rounded-[24px] border bg-secondary p-7 sm:p-9">
+            <section className="w-full rounded-[24px] border bg-secondary p-7 sm:p-9" data-studio-enter>
               <h1 className="text-[32px] leading-tight font-medium">Educator sign in</h1>
               <p className="mt-3 text-muted-foreground">
                 Enter your team-issued credential to open your Case Studio workspace.

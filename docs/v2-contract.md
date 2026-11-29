@@ -1,16 +1,16 @@
-# Version two path and encounter wire contract
+# Version two course and encounter wire contract
 
-Cases owns authoring, publication and public path projections. Encounters owns attempts, media and evidence. Both verify signed bearer claims and return `Cache-Control: no-store`. Path IDs and reusable character IDs have separate issuer grants. The private resolver and metadata routes use the internal service identity. A role mismatch returns 403 and an inaccessible object returns 404. Validation returns safe field paths under the shared error envelope. Conflicts return 409 and an instruction to refresh. Requests over capacity return 429 and a retry interval. Dependency failures return 503. [Access conventions](access.md)
+Cases owns authoring, publication and public course projections. Encounters owns attempts, media and evidence. Both verify signed bearer claims and return `Cache-Control: no-store`. Course IDs and reusable character IDs have separate issuer grants. Existing `/paths` URLs and `path_id` fields identify courses. The private resolver and metadata routes use the internal service identity. A role mismatch returns 403 and an inaccessible object returns 404. Validation returns safe field paths under the shared error envelope. Conflicts return 409 and an instruction to refresh. Requests over capacity return 429 and a retry interval. Dependency failures return 503. [Access conventions](access.md)
 
-The educator previews a saved draft in Studio. The learner starts a call from a published brief in Learn. Retained single-case attempts use the [read-only archive](attempts.md#historical-single-case-attempts). See the [v2 typed schemas](../backend/contracts/avelius_contracts/v2.py) and [complete JSON examples](../backend/contracts/avelius_contracts/fixtures/v2/path.json).
+The educator publishes a saved draft in Studio. The learner starts a call from a published brief in Learn. Retained single-case attempts use the [read-only archive](attempts.md#historical-single-case-attempts). See the [v2 typed schemas](../backend/contracts/avelius_contracts/v2.py) and [complete JSON examples](../backend/contracts/avelius_contracts/fixtures/v2/path.json).
 
 | Operation | Request | Response or recovery |
 |---|---|---|
-| Save Studio path | PUT `/v2/studio/paths/{path}/draft` with `base_revision` and `draft`. Use 0 when creating a new scoped path. | Saved revision and editable draft. Reorder by sending the same stable step IDs in the desired order. |
+| Save Studio course | PUT `/v2/studio/paths/{path}/draft` with `base_revision` and `draft`. Use 0 when creating a new scoped course. | Saved revision and editable draft. Send ordered `lessons` and a `lesson_id` on each step. Preserve stable IDs when moving lessons or steps. |
 | Select review model | Educator GET `/v2/studio/assets` for the approved models and default. Send the optional `review_model` on a step in the draft PUT. | The effective model is pinned with the published assessment policy. [Examples and errors](review.md#select-the-assessment-model) |
 | Assign a character | GET/POST `/v2/studio/characters` and GET/PUT `/v2/studio/characters/{id}`. Send the expected character revision and the new values. | Scoped catalogue or versioned character. Save its ID and revision on the step. |
-| Preview or publish | GET `/v2/studio/paths/{path}/preview?draft_revision=N`. POST `/v2/studio/paths/{path}/publications` with `{"draft_revision":1}`. | Preview is a public path with a null publication ID. Repeating a successful publication returns the existing publication. |
-| Learn | GET `/v2/paths/{path}` with an optional `publication_id=P` selector. The response contains the ordered briefs. | Practice includes public objectives. The exam brief contains a neutral task. A missing publication returns 404 and a superseded brief selector returns 409. |
+| Publish | POST `/v2/studio/paths/{path}/publications` with `{"draft_revision":1}`. | Repeating a successful publication returns the existing publication. |
+| Learn | GET `/v2/paths/{path}` with an optional `publication_id=P` selector. The response contains ordered lessons and briefs. | Practice includes public objectives. The exam brief contains a neutral task. A missing publication returns 404 and a superseded brief selector returns 409. |
 | Internal pin | POST `/internal/v2/paths/{path}/steps/{step}/resolve` with `expected_publication_id`. | Immutable assignment including public brief, patient-known card and private assessment input. A stale selector returns 409. |
 | Historical metadata | GET `/internal/v2/paths/{path}/publications/{P}` or `…/{P}/steps/{step}/objectives`. | Public path metadata or private assessment input for a recorded version, including versions without attempts. |
 | Start | POST `/v2/attempts` with `path_id`, `step_id`, `expected_publication_id`, and an Idempotency-Key header. | Recorded attempt including pin identities. Repeating the same request returns its attempt. An incompatible key reuse returns 409. |
@@ -24,4 +24,18 @@ Media uses `avelius.media.v2`, mono PCM16LE at 24 kHz and acknowledged source-sa
 
 Activity counts record calls. Each progress step also reports `completed` and `can_start`. A normally ended original with an available review scoring at least 50% on its current transcript revision completes the step. All preceding steps in the publication must pass before starting a later one. Starting a locked step returns HTTP 409 with `step_locked`. A later failed attempt preserves an earlier qualifying pass. A corrected review can change eligibility. `passed` is true for a qualifying attempt, false for an original with a score that did not qualify, and null when no current score is assessable or the call is a replay.
 
-Published briefs include the authored `clinical_area`. Adjacent steps with the same area form a section. Existing publications use the area from their immutable draft, with defaults for the original two demo cases. The step-level `topic` remains independent.
+## Lesson structure
+
+The draft lists lessons as `{id, title}`. Each step names its lesson by `lesson_id`. Cases orders steps by lesson, preserving their submitted order within each lesson. Duplicate lesson IDs or unknown step membership return 422. Empty lessons can be saved. Publication requires each lesson to contain a step and the only exam to be last in the course.
+
+Learn returns ordered `lessons` with `id`, `title` and ordered `step_ids`. For example, a fictional lesson can appear as follows.
+
+```json
+{
+  "id": "00000000-0000-0000-0000-000000008011",
+  "title": "Follow-up care",
+  "step_ids": ["00000000-0000-0000-0000-000000008012"]
+}
+```
+
+The ordered lesson memberships reproduce the flat `steps` order used by progress and admission. Each step keeps its own `topic`. New publications read lesson metadata from their immutable draft revision. Older revisions derive lesson IDs from the first step of each consecutive run of the same `clinical_area`. The brief mirrors the lesson title in `clinical_area` for older learner apps. Older drafts accept the previous authoring shape until an explicit lesson layout is saved.

@@ -4,9 +4,9 @@ import SwiftUI
 @MainActor final class Session: ObservableObject {
   @Published private(set) var api: API
   @Published var destination: Destination = .learn
-  @Published var path: LearningPath?
+  @Published var course: Course?
   var showingPreview: Bool { api.access == nil }
-  @Published var pathError = ""
+  @Published var courseError = ""
   @Published var loaded = false
   @Published var notice = ""
   @Published var busy = false
@@ -36,14 +36,14 @@ import SwiftUI
       previewCalls[i].previewRun?.interrupted = true
     }
     if !unfinished.isEmpty { savePreviewCalls() }
-    if showingPreview { path = previewPath() }
+    if showingPreview { course = previewCourse() }
   }
 
   private func savePreviewCalls() {
     defaults.set(try? JSONEncoder().encode(previewCalls), forKey: Self.previewKey)
   }
 
-  private func previewPath() -> LearningPath {
+  private func previewCourse() -> Course {
     let originals = previewCalls.filter { !$0.isReplay && $0.previewRun?.durationMs != nil }
     var previousPassed = true
     let steps = OfflinePreview.cases.map { scenario in
@@ -56,7 +56,7 @@ import SwiftUI
       previousPassed = previousPassed && completed
       return step
     }
-    return LearningPath(
+    return Course(
       versionId: OfflinePreview.versionId, title: "Conversation skills", steps: steps)
   }
 
@@ -65,7 +65,7 @@ import SwiftUI
     if showingPreview {
       if let call = previewCalls.first(where: { $0.id == id }) { destination = .review(call) }
     } else {
-      destination = .review(Encounter(id: id, version: path?.versionId ?? "", step: step))
+      destination = .review(Encounter(id: id, version: course?.versionId ?? "", step: step))
     }
   }
 
@@ -153,7 +153,7 @@ import SwiftUI
     changedBrief = false
   }
   func brief(_ step: LearningStep) {
-    briefVersion = path?.versionId ?? ""
+    briefVersion = course?.versionId ?? ""
     changedBrief = false
     notice = ""
     destination = .brief(step.id)
@@ -161,12 +161,12 @@ import SwiftUI
   func refresh() async throws {
     let source = api
     guard let access = source.access else { return }
-    let next: LearningPath?
-    do { next = try await source.learningPath() } catch {
+    let next: Course?
+    do { next = try await source.publishedCourse() } catch {
       if access.token == api.access?.token, source.storageScope == api.storageScope,
         let failure = error as? ClientError, [401, 403].contains(failure.status)
       {
-        path = nil
+        course = nil
         loaded = true
         if case .brief = destination { learn() }
         throw ClientError(message: "Update the live credential in your learner account.", status: failure.status)
@@ -176,12 +176,12 @@ import SwiftUI
     guard source.access?.token == api.access?.token && source.storageScope == api.storageScope
     else { return }
     try Task.checkCancellation()
-    applyPath(next)
+    applyCourse(next)
   }
-  private func applyPath(_ next: LearningPath?, fromPreview: Bool = false) {
-    let previous = path
-    if previous != next { path = next }
-    pathError = ""
+  private func applyCourse(_ next: Course?, fromPreview: Bool = false) {
+    let previous = course
+    if previous != next { course = next }
+    courseError = ""
     if case .brief(let id) = destination {
       if let next, let step = next.steps.first(where: { $0.id == id }) {
         if next.versionId != briefVersion || fromPreview {
@@ -196,7 +196,7 @@ import SwiftUI
         changedBrief = true
       } else {
         learn()
-        notice = "The path has changed. Choose a case from the updated path."
+        notice = "The course has changed. Choose a step from the updated course."
       }
     }
     loaded = true
@@ -205,29 +205,29 @@ import SwiftUI
     let access = try LearnerAccess(
       token: token, path: pathID.trimmingCharacters(in: .whitespacesAndNewlines))
     let candidate = api.withAccess(access)
-    let next = try await candidate.learningPath()
+    let next = try await candidate.publishedCourse()
     try Task.checkCancellation()
     try LearnerAccess.save(access)
     let fromPreview = showingPreview
     api = candidate
-    applyPath(next, fromPreview: fromPreview)
+    applyCourse(next, fromPreview: fromPreview)
     notice = ""
   }
   func disconnectLearner() throws {
     try LearnerAccess.save(nil)
     api = api.withAccess(nil)
-    path = previewPath()
-    pathError = ""
+    course = previewCourse()
+    courseError = ""
     learn()
   }
   func publishedMatch(for preview: LearningStep) -> LearningStep? {
-    let matches = path?.steps.filter {
+    let matches = course?.steps.filter {
       $0.kind == preview.kind && (preview.isExam || $0.patientName == preview.patientName)
     }
     return matches?.count == 1 ? matches?.first : nil
   }
   func acknowledge() {
-    briefVersion = path?.versionId ?? ""
+    briefVersion = course?.versionId ?? ""
     changedBrief = false
     notice = ""
   }
@@ -238,11 +238,11 @@ import SwiftUI
     guard !busy, !closing else { return }
     let version =
       parent?.version ?? expectedVersion
-      ?? (briefVersion.isEmpty ? path?.versionId ?? "" : briefVersion)
+      ?? (briefVersion.isEmpty ? course?.versionId ?? "" : briefVersion)
     guard
       parent != nil
-        || (version == path?.versionId && !changedBrief && step.canStart
-          && path?.steps.contains(where: { $0.id == step.id && $0.canStart }) == true)
+        || (version == course?.versionId && !changedBrief && step.canStart
+          && course?.steps.contains(where: { $0.id == step.id && $0.canStart }) == true)
     else {
       changedBrief = true
       return
@@ -359,7 +359,7 @@ import SwiftUI
       previewCalls[i].previewRun = run
       let finished = previewCalls[i]
       savePreviewCalls()
-      if showingPreview { path = previewPath() }
+      if showingPreview { course = previewCourse() }
       destination = .review(finished)
       return
     }

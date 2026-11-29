@@ -1,19 +1,25 @@
 import wire from "../../../backend/contracts/avelius_contracts/fixtures/v2/path.json";
 import {
-  attemptSchema, characterSchema, detailSchema, draftViewSchema, publicationSchema,
-  publicPathSchema, transcriptSchema, workspaceSchema,
+  assignmentSchema, attemptSchema, briefSchema, characterSchema, detailSchema, draftViewSchema, publicationSchema,
+  transcriptSchema, workspaceSchema,
 } from "../../src/lib/contracts";
 
 export const characters = characterSchema.array().parse(wire.characters);
 export const publication = publicationSchema.parse(wire.publication);
+const lessons = [
+  { id: wire.draft.steps[0].id, title: "Chronic disease care" },
+  { id: wire.draft.steps[1].id, title: "Follow-up care" },
+];
+const steps = wire.draft.steps.map((step, i) => ({...step, lesson_id: lessons[Math.min(i, 1)].id}));
 export const saved = draftViewSchema.parse({
-  checks: [], path_id: publication.path_id, draft_revision: publication.draft_revision, draft: wire.draft,
+  checks: [], path_id: publication.path_id, draft_revision: publication.draft_revision,
+  draft: {...wire.draft, lessons, steps},
   current_publication_id: publication.publication_id,
 });
 export const secondPathId = "00000000-0000-0000-0000-000000008002";
 export const incomplete = draftViewSchema.parse({
   checks: [{path:"/draft/steps/0/case_id",code:"required",message:"Select a case."}], path_id: secondPathId, draft_revision: 1, current_publication_id: null,
-  draft: { ...saved.draft, title: "Discharge conversations", cases: [],
+  draft: { ...saved.draft, title: "Discharge conversations", cases: [], lessons: lessons.slice(1),
     steps: [{ ...saved.draft.steps.at(-1), case_id: null, character_id: null, character_revision: null, objectives: [] }] },
 });
 export const workspace = workspaceSchema.parse({
@@ -27,8 +33,12 @@ export const workspace = workspaceSchema.parse({
 export const emptyWorkspace = workspaceSchema.parse({...workspace, current_path_id:null, paths:[]});
 export const newCharacter = characterSchema.parse({...characters[0], id:"00000000-0000-0000-0000-000000008003", name:"Sam Green"});
 export const stale = {error:{code:"stale_draft",message:"Reload the saved draft.",fields:[],current_revision:saved.draft_revision + 1}};
-export const preview = publicPathSchema.parse({...wire.path, publication_id: null,
-  steps: wire.path.steps.map(s => ({...s, publication_id:null}))});
+export const assignment = assignmentSchema.parse({
+  draft_revision: wire.bundle.draft_revision,
+  brief: { ...wire.bundle.brief, publication_id: null },
+  actor: wire.bundle.actor,
+});
+export const examBrief = briefSchema.parse(wire.exam_brief);
 export const attempt = attemptSchema.parse({...wire.attempt, started_at:wire.attempt.created_at, ended_at:"2026-11-28T12:03:00Z",
   duration_ms:180000, phase:"ended", outcome:"ended_by_student", closure:"confirmed",
   transcript_status:"complete", transcript_revision:1, review_status:"available"});

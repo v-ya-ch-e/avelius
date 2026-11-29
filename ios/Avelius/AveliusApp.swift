@@ -23,7 +23,7 @@ struct Root: View {
             Group {
               switch page {
               case .brief(let id):
-                if let step = session.path?.steps.first(where: { $0.id == id }) {
+                if let step = session.course?.steps.first(where: { $0.id == id }) {
                   BriefView(step: step)
                 }
               case .review(let encounter):
@@ -65,7 +65,7 @@ struct Root: View {
       await pollVisible(
         { try await session.refresh() },
         failed: {
-          if !session.showingPreview { session.pathError = $0.localizedDescription }
+          if !session.showingPreview { session.courseError = $0.localizedDescription }
         })
     }
     .task(id: phase) {

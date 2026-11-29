@@ -1,6 +1,7 @@
 import type { Metadata } from "next"
 import type { ReactNode } from "react"
 import { StudioSession } from "./studio-session"
+import { StudioThemeScript } from "@/components/studio-theme"
 import "./globals.css"
 
 export const metadata: Metadata = {
@@ -11,7 +12,8 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: Readonly<{ children: ReactNode }>) {
   return (
-    <html lang="en" className="dark">
+    <html lang="en" className="dark" suppressHydrationWarning>
+      <head><StudioThemeScript /></head>
       <body>
         <StudioSession>{children}</StudioSession>
       </body>

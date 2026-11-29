@@ -1,0 +1,51 @@
+.list { display: grid; gap: 14px; }
+.lesson { min-width: 0; display: grid; gap: 12px; border: 1px solid var(--border); border-radius: 12px; padding: 12px; }
+.header, .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.header { justify-content: space-between; }
+.header h3 { font-weight: 600; overflow-wrap: anywhere; }
+.header p { font-size: .81rem; color: var(--muted-foreground); }
+.lessonTitle, .step { display: flex; gap: 4px; align-items: center; min-width: 0; }
+.step > button:last-child { flex: 1; min-width: 0; width: auto; }
+.handle { color: var(--muted-foreground); cursor: grab; touch-action: none; user-select: none; }
+.handle[data-grabbed] { color: var(--foreground); cursor: grabbing; background: var(--accent); }
+
+.list, .lesson, .stepList, .step { position: relative; }
+.lesson, .step { transition: opacity 160ms var(--studio-ease); }
+.lesson[data-drag-source], .step[data-drag-source] { opacity: .56; }
+.list[data-drop-end]::after, .stepList[data-drop-end]::after,
+.lesson[data-drop-before]::before, .step[data-drop-before]::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--ring);
+  pointer-events: none;
+}
+.lesson[data-drop-before]::before, .step[data-drop-before]::before { top: -6px; inset-inline: 0; }
+.list[data-drop-end]::after { bottom: -8px; inset-inline: clamp(12px, 1.4vw, 20px); }
+.stepList[data-drop-end]::after { bottom: -5px; inset-inline: 0; }
+.stepList[data-drop-end]:empty { min-height: 8px; }
+.dragGhost {
+  position: fixed;
+  z-index: 60;
+  top: 0;
+  left: 0;
+  max-width: min(280px, calc(100vw - 24px));
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 8px 12px;
+  border: 1px solid var(--ring);
+  border-radius: var(--radius-md);
+  background: var(--popover);
+  box-shadow: 0 6px 28px rgb(0 0 0 / .22);
+  font-size: .875rem;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+.dragGhost svg { flex: none; }
+.menu { z-index: 50; min-width: 11rem; padding: 4px; border: 1px solid var(--border); border-radius: 8px; background: var(--popover); }
+.menu [role=menuitem] { padding: 6px 8px; border-radius: 4px; font-size: .875rem; outline: none; }
+.menu [data-highlighted] { background: var(--accent); }
+.menu [data-disabled] { opacity: .5; }

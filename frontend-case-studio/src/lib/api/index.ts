@@ -1,10 +1,11 @@
 import { z } from "zod";
 import {
   assetsSchema, assignmentSchema, attemptDetailSchema, attemptPageSchema, characterSchema, detailSchema, draftViewSchema,
-  pathDraftSchema, publicationSchema, publicPathSchema, statsSchema, transcriptSchema, workspaceSchema,
+  pathDraftSchema, publicationSchema, statsSchema, transcriptSchema, workspaceSchema,
   type Character, type DraftView, type PathDraft, type Publication, type Workspace,
 } from "../contracts";
 import { decode, positive, requireMatch, resourceId, StudioError, StudioTransport, type AccessLost } from "./http";
+import { draftReadSchema, flattenCourseDraft } from "./legacy-courses";
 
 export { StudioError } from "./http";
 export { rebaseDraft } from "./rebase";
@@ -34,7 +35,10 @@ function acceptedDraft(opened: DraftView, pending: PathDraft, current: DraftView
     const base = opened.draft.cases.find(old => old.id === c.id);
     return base && !same(base, c) ? {...c, revision: c.revision + 1} : c;
   });
-  return same({...pending, cases}, current.draft);
+  const saved = {...pending, cases};
+  return opened.legacyStructure && current.legacyStructure
+    ? same(flattenCourseDraft(saved), flattenCourseDraft(current.draft))
+    : same(saved, current.draft);
 }
 class EducatorClient {
   #identity?: string;
@@ -141,8 +145,11 @@ class EducatorClient {
   }
   draft(pathId: string, signal?: AbortSignal) {
     return this.readObject("path",pathId,async()=>{
-      const value = await this.transport.json(pathUrl(pathId) + "/draft", draftViewSchema, signal);
-      requireMatch(value.path_id === pathId && unique(value.draft.steps.map(s => s.id)) && unique(value.draft.cases.map(c => c.id)));
+      const value = await this.transport.json(pathUrl(pathId) + "/draft", draftReadSchema, signal);
+      const lessonIds = new Set(value.draft.lessons.map(l => l.id));
+      requireMatch(value.path_id === pathId && unique(value.draft.steps.map(s => s.id)) &&
+        unique(value.draft.cases.map(c => c.id)) && lessonIds.size === value.draft.lessons.length &&
+        value.draft.steps.every(step => lessonIds.has(step.lesson_id)));
       return value;
     });
   }
@@ -174,9 +181,10 @@ class EducatorClient {
       throw new StudioError(422, error.code, error.fields.map(field => ({...field, path:"/draft" + field.path})));
     }
     const path = pathUrl(opened.path_id) + "/draft";
+    const wire = opened.legacyStructure ? flattenCourseDraft(draft) : draft;
     try {
-      const value = await this.transport.json(path, draftViewSchema, signal, "PUT",
-        {base_revision: opened.draft_revision, draft});
+      const value = await this.transport.json(path, draftReadSchema, signal, "PUT",
+        {base_revision: opened.draft_revision, draft: wire});
       requireMatch(value.path_id === opened.path_id && acceptedDraft(opened, draft, value));
       return value;
     } catch (error) {
@@ -224,12 +232,6 @@ class EducatorClient {
       }
       throw error;
     }
-  }
-  async preview(pathId: string, revision: number, signal?: AbortSignal) {
-    const url=pathUrl(pathId) + "/preview?draft_revision=" + positive(revision);
-    const value = await this.scoped(pathId,()=>this.transport.json(url,publicPathSchema,signal),true);
-    requireMatch(value.path_id === pathId && value.publication_id === null);
-    return value;
   }
   async assignment(pathId: string, stepId: string, revision: number, signal?: AbortSignal) {
     const path = pathUrl(pathId) + "/steps/" + resourceId(stepId) + "/assignment?draft_revision=" + positive(revision);

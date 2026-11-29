@@ -12,7 +12,7 @@ The assigned path grant authorizes GET/PUT of its draft. To create a scoped path
 
 GET `/v2/studio/paths` returns the signed educator pseudonym, the current path ID when exactly one path is assigned, and authorized rows with title, description, revision status and practice/exam counts. GET `/v2/studio/assets` supplies catalogue labels and choices. A scoped educator creates a reusable character with a client-generated ID and revision one. A repeated identical POST returns the original created revision. The creator can assign or edit the entry. The issuer can share it with another educator via a character grant.
 
-The Studio draft includes `checks` with field paths. To inspect the patient assignment, GET `/v2/studio/paths/{path}/steps/{step}/assignment?draft_revision=N` as an educator. It returns `draft_revision`, the public `brief` and private `actor`. Learner-mode preview returns only the public path. A referenced character edit forces a refresh and a new assignment save before publishing.
+The Studio draft includes `checks` with field paths. To inspect the patient assignment, GET `/v2/studio/paths/{path}/steps/{step}/assignment?draft_revision=N` as an educator. It returns `draft_revision`, the public `brief` and private `actor`. A referenced character edit forces a refresh and a new assignment save before publishing.
 
 Publish commits all step projections and advances the path pointer together. An identical retry looks up the existing result even after later edits. Filter publication history by `draft_revision` to reconcile a lost response. Old pins and private publication metadata remain readable. Learn retrieves only the current publication. Pass the expected `publication_id` when refreshing the path to detect a republish.
 

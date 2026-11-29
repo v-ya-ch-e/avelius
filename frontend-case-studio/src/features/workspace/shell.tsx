@@ -4,6 +4,7 @@ import type { ReactNode } from "react"
 import { ChevronUp, CircleUserRound, LogOut } from "lucide-react"
 import { DropdownMenu } from "radix-ui"
 import { Badge } from "@/components/ui/badge"
+import { StudioThemeToggle } from "@/components/studio-theme"
 import { Button } from "@/components/ui/button"
 import { SidebarNav } from "@/components/ui/sidebar"
 import { WorkspaceIcon, WorkspaceLink, type NavigationGuard } from "./shared"
@@ -20,7 +21,7 @@ type Props = {
 }
 
 export function WorkspaceShell({ location, displayName, toolbar, onSignOut, allowNavigation, children }: Props) {
-  const primary = location === "characters" ? "Characters" : "Learning paths"
+  const primary = location === "characters" ? "Characters" : "Courses"
 
   return (
     <div className={styles.shell}>
@@ -28,7 +29,7 @@ export function WorkspaceShell({ location, displayName, toolbar, onSignOut, allo
       <aside className={styles.sidebar} aria-label="Case Studio sidebar">
         <div className={styles.brand}><WorkspaceIcon name="sponsor" alt="Avelios" /></div>
         <SidebarNav>
-          {(["Learning paths", "Characters"] as const).map((name, index) =>
+          {(["Courses", "Characters"] as const).map((name, index) =>
             <Button key={name} asChild variant="ghost" className={styles.navItem}>
               <WorkspaceLink href={index ? "/characters/" : "/paths/"} allowNavigation={allowNavigation}
                 aria-current={primary === name ? "location" : undefined}>
@@ -37,6 +38,7 @@ export function WorkspaceShell({ location, displayName, toolbar, onSignOut, allo
             </Button>)}
         </SidebarNav>
         <div className={styles.account}>
+          <StudioThemeToggle className={styles.accountToggle} />
           <DropdownMenu.Root>
             <DropdownMenu.Trigger asChild>
               <Button type="button" variant="ghost" className={styles.accountToggle} aria-label={`Account for ${displayName}`}>
@@ -62,15 +64,14 @@ export function WorkspaceShell({ location, displayName, toolbar, onSignOut, allo
       </aside>
       <div className={styles.mainColumn}>
         {toolbar && <header className={styles.header}><div className={styles.toolbar}>{toolbar}</div></header>}
-        <main className={styles.content} id="studio-content" tabIndex={-1}>{children}</main>
+        <main className={styles.content} id="studio-content" tabIndex={-1} data-studio-enter>{children}</main>
       </div>
     </div>
   )
 }
 
-export function BuilderToolbar({ status, onPreview, onPublish, busy }: {
+export function BuilderToolbar({ status, onPublish, busy }: {
   status: "draft" | "published" | null
-  onPreview: () => void
   onPublish: () => void
   busy?: boolean
 }) {
@@ -78,7 +79,6 @@ export function BuilderToolbar({ status, onPreview, onPublish, busy }: {
     {status && <Badge variant="outline" className={styles.publicationStatus} data-status={status}>
       <span aria-hidden="true" />{status === "draft" ? "Draft" : "Published"}
     </Badge>}
-    <Button variant="outline" onClick={onPreview} disabled={busy}><WorkspaceIcon name="preview" />Learner preview</Button>
-    <Button onClick={onPublish} disabled={busy}><WorkspaceIcon name="publish" />Publish path</Button>
+    <Button onClick={onPublish} disabled={busy}><WorkspaceIcon name="publish" />Publish course</Button>
   </>
 }

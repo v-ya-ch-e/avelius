@@ -35,13 +35,13 @@ struct LearnerAccess: Codable {
       claims["role"] as? String == "learner", let sub = claims["sub"] as? String,
       let grants = claims["path_ids"] as? [String], !grants.isEmpty
     else {
-      throw ClientError(message: "This credential needs learner access to a published path.")
+      throw ClientError(message: "This credential needs learner access to a published course.")
     }
     let chosen = path.isEmpty && grants.count == 1 ? grants[0] : path
     guard let id = UUID(uuidString: chosen),
       grants.contains(where: { $0.lowercased() == chosen.lowercased() })
     else {
-      throw ClientError(message: "Enter a path ID included in your learner credential.")
+      throw ClientError(message: "Enter a course ID included in your learner credential.")
     }
     self.token = token
     self.pathID = id.uuidString.lowercased()
@@ -84,7 +84,7 @@ struct LearnerAccess: Codable {
   }
 }
 
-struct PublishedPath: Decodable {
+struct PublishedCourse: Decodable {
   struct Step: Decodable {
     let stepId, mode, title, patientName, portraitKey, task: String
     let situation, topic, clinicalArea: String?
@@ -94,6 +94,7 @@ struct PublishedPath: Decodable {
   let pathId, title: String
   let publicationId: String?
   let steps: [Step]
+  let lessons: [Course.LessonLayout]?
 }
 struct PublishedProgress: Decodable {
   struct Activity: Decodable {
@@ -122,20 +123,26 @@ struct API {
     self.session = session ?? Self.transport
   }
   func withAccess(_ access: LearnerAccess?) -> API { API(session: session, access: access) }
-  func learningPath() async throws -> LearningPath? {
+  func publishedCourse() async throws -> Course? {
     guard let access else { return nil }
     let route = "paths/" + access.pathID
-    let path: PublishedPath
-    do { path = try await fetch(route, PublishedPath.self) }
+    let path: PublishedCourse
+    do { path = try await fetch(route, PublishedCourse.self) }
     catch let error as ClientError where error.status == 404 { return nil }
     guard let publication = path.publicationId else { return nil }
     let progress = try await fetch(
       route + "/progress?publication_id=" + publication, PublishedProgress.self)
+    let stepIDs = path.steps.map(\.stepId)
     guard path.pathId == access.pathID, progress.pathId == path.pathId,
       progress.publicationId == publication,
-      progress.steps.map(\.stepId) == path.steps.map(\.stepId)
+      progress.steps.map(\.stepId) == stepIDs, Set(stepIDs).count == stepIDs.count
     else {
-      throw ClientError(message: "The published path changed. Refreshing progress.")
+      throw ClientError(message: "The published course changed. Refreshing progress.")
+    }
+    if let lessons = path.lessons {
+      guard lessons.flatMap(\.stepIds) == stepIDs, lessons.allSatisfy({ !$0.stepIds.isEmpty }),
+        Set(lessons.map(\.id)).count == lessons.count
+      else { throw ClientError(message: "Course lessons could not be loaded.") }
     }
     let steps = zip(path.steps, progress.steps).map { step, activity in
       let portrait = step.portraitKey.components(separatedBy: "-v").first ?? step.portraitKey
@@ -147,9 +154,9 @@ struct API {
         estimatedMinutes: step.estimatedMinutes,
         objectives: step.mode == "exam" ? [] : step.objectives ?? [],
         canStart: activity.canStart, latestAttemptId: activity.latestFinishedAttemptId, briefPresentation: nil,
-        clinicalArea: step.clinicalArea)
+        lessonTitle: step.clinicalArea)
     }
-    return LearningPath(versionId: publication, title: path.title, steps: steps)
+    return Course(versionId: publication, title: path.title, steps: steps, layout: path.lessons)
   }
   static let decoder: JSONDecoder = {
     let d = JSONDecoder()

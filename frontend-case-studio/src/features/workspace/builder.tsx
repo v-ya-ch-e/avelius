@@ -1,20 +1,29 @@
 "use client"
 
-import { useRef, useState } from "react"
+import { useRef, useState, type FormEvent } from "react"
+import { createPortal } from "react-dom"
+import { Ellipsis, GripVertical } from "lucide-react"
+import { DropdownMenu } from "radix-ui"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader } from "@/components/ui/card"
-import type { Character, DraftView, Step } from "@/lib/contracts"
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { orderStepsByLesson, type Character, type DraftView, type Lesson, type PathDraft, type Step } from "@/lib/contracts"
 import { Chip, WorkspaceIcon } from "./shared"
+import { originalPosition, reorderDraft, samePosition, type SortItem, type SortPosition } from "./reorder"
+import { useCourseSort } from "./use-course-sort"
 import styles from "./workspace.module.css"
+import lessonStyles from "./lessons.module.css"
 
 type Props = {
   saved: DraftView
   characters: Character[]
   selectedStepId: string | null
   onSelect: (id: string) => void
-  onAdd: () => void
+  onAdd: (lessonId: string) => void
   onEdit: (step: Step) => void
-  onReorder: (order: string[], expectedRevision: number) => Promise<void>
+  onSave: (draft: PathDraft, expectedRevision: number, notice: string) => Promise<void>
   busy?: boolean
 }
 
@@ -27,36 +36,79 @@ function assignment(step: Step, characters: Character[]) {
   }
 }
 
-export function PathBuilder({ saved, characters, selectedStepId, onSelect, onAdd, onEdit, onReorder, busy }: Props) {
-  const [moving, setMoving] = useState(false)
-  const [failed, setFailed] = useState<{ stepId: string; revision: number; by: -1 | 1 } | null>(null)
+export function CourseBuilder({ saved, characters, selectedStepId, onSelect, onAdd, onEdit, onSave, busy }: Props) {
+  const [pendingMove, setPendingMove] = useState<PathDraft | null>(null)
+  const [lessonEditor, setLessonEditor] = useState<{ id: string | null; title: string } | null>(null)
+  const [lessonOpen, setLessonOpen] = useState(false)
+  const [lessonError, setLessonError] = useState("")
   const inFlight = useRef(false)
-  const rowRefs = useRef(new Map<string, HTMLButtonElement>())
-  const steps = saved.draft.steps
+  const listRef = useRef<HTMLDivElement>(null)
+  const { steps, lessons } = pendingMove ?? saved.draft
   const index = Math.max(0, steps.findIndex(s => s.id === selectedStepId))
   const selected = steps[index]
+  const activeLesson = lessons.find(lesson => lesson.id === selected?.lesson_id)
   const activeAssignment = selected && assignment(selected, characters)
-  const locked = busy || moving
-  const canMove = (by: -1 | 1) => selected?.mode === "practice" && steps[index + by]?.mode === "practice"
-
-  async function move(by: -1 | 1) {
-    if (locked || inFlight.current || !canMove(by)) return
-    if (selectedStepId !== selected.id) onSelect(selected.id)
-    const order = steps.map(s => s.id)
-    const next = index + by
-    order[index] = steps[next].id
-    order[next] = selected.id
+  const busyEditing = Boolean(busy || pendingMove || lessonEditor)
+  async function move(item: SortItem, destination: SortPosition) {
+    if (busyEditing || inFlight.current) return "Order unchanged."
+    const draft = reorderDraft(saved.draft, item, destination)
+    if (!draft) return "Order unchanged."
     inFlight.current = true
-    setMoving(true)
-    setFailed(null)
+    setPendingMove(draft)
+    const notice = item.kind === "lesson" ? "Lesson moved." : "Step moved."
     try {
-      await onReorder(order, saved.draft_revision)
+      await onSave(draft, saved.draft_revision, notice)
+      return ""
     } catch {
-      setFailed({ stepId: selected.id, revision: saved.draft_revision, by })
+      return "Showing the last confirmed order."
     } finally {
       inFlight.current = false
-      setMoving(false)
-      requestAnimationFrame(() => rowRefs.current.get(selected.id)?.focus())
+      setPendingMove(null)
+      requestAnimationFrame(() => document.getElementById(`reorder-${item.kind}-${item.id}`)?.focus({ preventScroll: true }))
+    }
+  }
+
+  const { active, handle, hint } = useCourseSort(listRef, saved.draft, busyEditing, move)
+  const locked = busyEditing || Boolean(active)
+  const position = active?.position && !samePosition(active.position, originalPosition(saved.draft, active.item))
+    ? active.position : null
+  const nextLesson = active?.item.kind === "lesson" && position
+    ? lessons.filter(lesson => lesson.id !== active.item.id)[position.index] : undefined
+  const movingTitle = active?.item.kind === "lesson" ? lessons.find(lesson => lesson.id === active.item.id)?.title
+    : steps.find(step => step.id === active?.item.id)?.title
+
+  function saveLessons(updated: Lesson[], notice: string) {
+    return onSave(orderStepsByLesson({ ...saved.draft, lessons: updated }), saved.draft_revision, notice)
+  }
+
+  function openLesson(lesson?: Lesson) {
+    setLessonError("")
+    setLessonEditor(lesson ?? { id: null, title: "" })
+    setLessonOpen(true)
+  }
+
+  async function submitLesson(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (busy || !lessonEditor?.title.trim()) return
+    const title = lessonEditor.title.trim()
+    const updated = [...lessons]
+    if (lessonEditor.id) {
+      const current = updated.findIndex(lesson => lesson.id === lessonEditor.id)
+      if (current < 0) {
+        setLessonError("This lesson was removed. Close the editor and refresh the draft.")
+        return
+      }
+      updated[current] = { id: lessonEditor.id, title }
+    } else {
+      const exam = steps.find(step => step.mode === "exam")
+      const examLesson = updated.findIndex(lesson => lesson.id === exam?.lesson_id)
+      updated.splice(examLesson < 0 ? updated.length : examLesson, 0, { id: crypto.randomUUID(), title })
+    }
+    try {
+      await saveLessons(updated, lessonEditor.id ? "Lesson saved." : "Lesson added.")
+      setLessonOpen(false)
+    } catch (error) {
+      setLessonError(error instanceof Error ? error.message : "Could not save the lesson.")
     }
   }
 
@@ -65,26 +117,88 @@ export function PathBuilder({ saved, characters, selectedStepId, onSelect, onAdd
     <div className={styles.builder}>
       <Card className={styles.builderPanel}>
         <CardHeader className={styles.stepHeader}>
-          <h2>Path steps</h2>
-          <Button size="sm" variant="outline" onClick={onAdd} disabled={locked}><WorkspaceIcon name="plus" />Add practice step</Button>
+          <h2>Lessons</h2>
+          <Button id="add-lesson" size="sm" variant="outline" onClick={() => openLesson()} disabled={locked || lessons.length >= 32}>
+            <WorkspaceIcon name="plus" />Add lesson
+          </Button>
         </CardHeader>
-        <CardContent>
-          <ol id="path-step-list" className={styles.steps}>
-            {steps.map((step, order) => <li key={step.id}>
-              <Button type="button" variant="outline" className={styles.stepRow} ref={node => {
-                if (node) rowRefs.current.set(step.id, node)
-                else rowRefs.current.delete(step.id)
-              }} aria-disabled={locked || undefined} aria-pressed={step.id === selected.id} onClick={() => { if (!locked) onSelect(step.id) }}>
-                <span aria-hidden="true" className={styles.ordinal} data-exam={step.mode === "exam"}>{step.mode === "practice" ? order + 1 : "E"}</span>
-                <span className={styles.stepText}>
-                  <strong>{step.title}</strong>
-                  <small><WorkspaceIcon name="person-small" />{assignment(step, characters).patient}</small>
-                </span>
-                <Chip icon={step.mode === "practice" ? "student" : "exam-small"} mint={step.mode === "exam"}>{step.mode === "practice" ? "Practice" : "Exam"}</Chip>
-                <WorkspaceIcon name="chevron-small" />
-              </Button>
-            </li>)}
-          </ol>
+        <CardContent id="course-lessons" className={lessonStyles.list} ref={listRef}
+          data-drop-end={active?.item.kind === "lesson" && position && !nextLesson ? true : undefined}>
+          <span id="course-sort-instructions" className="sr-only">
+            Drag to reorder. With the keyboard, press Space or Enter to pick up, use the arrow keys to choose a position,
+            and press Space or Enter to drop. Escape cancels.
+          </span>
+          <span role="status" className="sr-only">{hint}</span>
+          {!lessons.length && <p className={styles.examNote}>Add a lesson to start organizing steps.</p>}
+          {lessons.map((lesson, lessonIndex) => {
+            const members = steps.filter(step => step.lesson_id === lesson.id)
+            const canReorderStep = lessons.length > 1 || members.filter(row => row.mode === "practice").length > 1
+            const isDestination = active?.item.kind === "step" && position?.lessonId === lesson.id
+            const practice = isDestination ? members.filter(step => step.mode === "practice" && step.id !== active.item.id) : []
+            const nextStep = isDestination ? practice[position.index] ?? members.find(step => step.mode === "exam") : undefined
+            return <section key={lesson.id} className={lessonStyles.lesson} aria-labelledby={`lesson-${lesson.id}`}
+              data-sort-lesson={lesson.id} data-drop-before={nextLesson?.id === lesson.id || undefined}
+              data-drag-source={active?.item.kind === "lesson" && active.item.id === lesson.id || undefined}>
+              <div className={lessonStyles.header} data-sort-anchor>
+                <div className={lessonStyles.lessonTitle}>
+                  {lessons.length > 1 && <Button type="button" variant="ghost" size="icon" className={lessonStyles.handle}
+                    aria-label={`Reorder lesson: ${lesson.title}`} {...handle({ kind: "lesson", id: lesson.id })}>
+                    <GripVertical aria-hidden="true" />
+                  </Button>}
+                  <div className="min-w-0">
+                    <h3 id={`lesson-${lesson.id}`}>{lessonIndex + 1}. {lesson.title}</h3>
+                    <p>{members.length} {members.length === 1 ? "step" : "steps"}</p>
+                  </div>
+                </div>
+                <div className={lessonStyles.actions}>
+                  <Button id={`add-step-${lesson.id}`} size="sm" variant="outline" onClick={() => onAdd(lesson.id)}
+                    disabled={locked || steps.length >= 32} aria-label={`Add step to ${lesson.title}`}>
+                    <WorkspaceIcon name="plus" />Add step
+                  </Button>
+                  <DropdownMenu.Root>
+                    <DropdownMenu.Trigger asChild>
+                      <Button id={`manage-lesson-${lesson.id}`} size="icon" variant="ghost" disabled={locked}
+                        aria-label={`Manage lesson ${lessonIndex + 1}, ${lesson.title}`}>
+                        <Ellipsis aria-hidden="true" />
+                      </Button>
+                    </DropdownMenu.Trigger>
+                    <DropdownMenu.Portal>
+                      <DropdownMenu.Content align="end" sideOffset={4} className={lessonStyles.menu}>
+                        <DropdownMenu.Item onSelect={() => openLesson(lesson)}>Edit lesson</DropdownMenu.Item>
+                        <DropdownMenu.Item disabled={members.length !== 0} onSelect={() =>
+                          void saveLessons(lessons.filter(item => item.id !== lesson.id), "Lesson removed.").catch(() => {})
+                        }>Remove empty lesson</DropdownMenu.Item>
+                      </DropdownMenu.Content>
+                    </DropdownMenu.Portal>
+                  </DropdownMenu.Root>
+                </div>
+              </div>
+              {(members.length > 0 || isDestination) && <ol className={`${styles.steps} ${lessonStyles.stepList}`}
+                data-drop-end={isDestination && !nextStep || undefined}>
+                {members.map((step, order) => <li key={step.id} className={lessonStyles.step}
+                  data-sort-step={step.mode === "practice" ? step.id : undefined}
+                  data-drop-before={nextStep?.id === step.id || undefined}
+                  data-drag-source={active?.item.kind === "step" && active.item.id === step.id || undefined}>
+                  {step.mode === "practice" && canReorderStep &&
+                    <Button type="button" variant="ghost" size="icon" className={lessonStyles.handle}
+                      aria-label={`Reorder step: ${step.title}`} {...handle({ kind: "step", id: step.id })}>
+                      <GripVertical aria-hidden="true" />
+                    </Button>}
+                  <Button type="button" variant="outline" className={styles.stepRow}
+                    aria-disabled={locked || undefined} aria-pressed={step.id === selected?.id}
+                    onClick={() => { if (!locked) onSelect(step.id) }}>
+                    <span aria-hidden="true" className={styles.ordinal} data-exam={step.mode === "exam"}>{step.mode === "practice" ? order + 1 : "E"}</span>
+                    <span className={styles.stepText}>
+                      <strong>{step.title}</strong>
+                      <small><WorkspaceIcon name="person-small" />{assignment(step, characters).patient}</small>
+                    </span>
+                    <Chip icon={step.mode === "practice" ? "student" : "exam-small"} mint={step.mode === "exam"}>{step.mode === "practice" ? "Practice" : "Exam"}</Chip>
+                    <WorkspaceIcon name="chevron-small" />
+                  </Button>
+                </li>)}
+              </ol>}
+            </section>
+          })}
         </CardContent>
       </Card>
       <Card className={styles.builderPanel}>
@@ -93,8 +207,9 @@ export function PathBuilder({ saved, characters, selectedStepId, onSelect, onAdd
         </CardHeader>
         <CardContent className={styles.inspector}>
           {selected && activeAssignment ? <>
-            <div className={styles.stepOverview}>
+            <div key={selected.id} className={styles.stepOverview} data-studio-enter>
               <h3>{selected.title}</h3>
+              {activeLesson && <p className={styles.examNote}>{activeLesson.title}</p>}
               <div className={styles.metadata}>
                 <Chip mint={selected.mode === "exam"}>{selected.mode === "practice" ? "Practice" : "Exam"}</Chip>
                 <Chip icon="person">{activeAssignment.patient}</Chip>
@@ -102,7 +217,7 @@ export function PathBuilder({ saved, characters, selectedStepId, onSelect, onAdd
                 {selected.topic.trim() && selected.topic.trim() !== selected.title.trim() && <Chip icon="topic">{selected.topic}</Chip>}
               </div>
             </div>
-            <div className={styles.objectives}>
+            <div key={`objectives-${selected.id}`} className={styles.objectives} data-studio-enter>
               <h4><WorkspaceIcon name="objectives" />{selected.mode === "practice" ? "Practice objectives" : "Exam grading criteria"}</h4>
               {selected.objectives.length ? <ul>{selected.objectives.map(objective =>
                 <li key={objective.id}>{selected.mode === "practice" ? objective.public_focus : objective.demonstrated}</li>)}</ul>
@@ -110,20 +225,40 @@ export function PathBuilder({ saved, characters, selectedStepId, onSelect, onAdd
             </div>
             <div className={styles.stepActions}>
               <Button size="sm" onClick={() => onEdit(selected)} disabled={locked}><WorkspaceIcon name="edit" />{selected.mode === "practice" ? "Edit step" : "Edit exam"}</Button>
-              {selected.mode === "practice" && <>
-                <Button size="sm" variant="outline" disabled={locked || !canMove(-1)} onClick={() => void move(-1)}><WorkspaceIcon name="up" />Move earlier</Button>
-                <Button size="sm" variant="outline" disabled={locked || !canMove(1)} onClick={() => void move(1)}><WorkspaceIcon name="down" />Move later</Button>
-              </>}
             </div>
-            <p className={styles.examNote}>The exam stays last.</p>
-            {failed?.stepId === selected.id && failed.revision === saved.draft_revision &&
-              <div role="alert" className={styles.notice}>
-                The move could not be confirmed. Showing the saved order.
-                <Button size="sm" variant="outline" disabled={locked} onClick={() => void move(failed.by)}>Retry move</Button>
-              </div>}
+            <p className={styles.examNote}>The published course ends with the final exam.</p>
           </> : <p>Select or add a step to inspect its assignment.</p>}
         </CardContent>
       </Card>
     </div>
+    {lessonEditor && <Dialog open={lessonOpen} onOpenChange={open => { if (!busy) setLessonOpen(open) }}>
+      <DialogContent showCloseButton={!busy} onCloseAutoFocus={event => {
+        event.preventDefault()
+        const triggerId = lessonEditor.id ? `manage-lesson-${lessonEditor.id}` : "add-lesson"
+        setLessonEditor(null)
+        requestAnimationFrame(() => document.getElementById(triggerId)?.focus())
+      }}>
+        <DialogHeader>
+          <DialogTitle>{lessonEditor.id ? "Edit lesson" : "Add lesson"}</DialogTitle>
+          <DialogDescription>Give the lesson a name learners will see in their course.</DialogDescription>
+        </DialogHeader>
+        <form className="grid gap-4" onSubmit={event => void submitLesson(event)}>
+          <div className="grid gap-2">
+            <Label htmlFor="lesson-title">Lesson title</Label>
+            <Input id="lesson-title" required maxLength={160} disabled={busy} value={lessonEditor.title}
+              onChange={event => setLessonEditor({ ...lessonEditor, title: event.target.value })} />
+          </div>
+          {lessonError && <p role="alert" className="text-sm text-destructive">{lessonError}</p>}
+          <DialogFooter>
+            <Button type="button" variant="outline" disabled={busy} onClick={() => setLessonOpen(false)}>Cancel</Button>
+            <Button type="submit" disabled={busy || !lessonEditor.title.trim()}>{busy ? "Saving…" : "Save lesson"}</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>}
+    {active?.point && movingTitle && createPortal(<div className={lessonStyles.dragGhost} aria-hidden="true"
+      style={{ transform: `translate3d(${Math.max(12, Math.min(active.point.x + 14, window.innerWidth - 292))}px, ${Math.min(active.point.y + 14, window.innerHeight - 58)}px, 0)` }}>
+      <GripVertical size={16} />{movingTitle}
+    </div>, document.body)}
   </section>
 }

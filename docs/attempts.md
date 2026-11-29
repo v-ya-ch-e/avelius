@@ -2,7 +2,7 @@
 
 ## Start, Join and End
 
-A path-scoped learner sends `POST /v2/attempts` with an `Idempotency-Key` UUID and the path, step and expected publication IDs from the brief. Start returns the recorded attempt. Studio preview is a read of the saved draft projection. A matching retry returns that same ID, including after republishing or pausing admissions. Different inputs under the same key or a stale publication return 409. Missing or inaccessible assignments return 404.
+A path-scoped learner sends `POST /v2/attempts` with an `Idempotency-Key` UUID and the path, step and expected publication IDs from the brief. Start returns the recorded attempt. A matching retry returns that same ID, including after republishing or pausing admissions. Different inputs under the same key or a stale publication return 409. Missing or inaccessible assignments return 404.
 
 For example, a learner starts with the following fictional body.
 
@@ -16,7 +16,7 @@ The owner sends `{"reason":"ended_by_student"}` or `{"reason":"interrupted"}` to
 
 ## Learn progress and educator inspection
 
-A learner opens `GET /v2/paths/{path}/progress?publication_id=P` for the published step order and activity under their verified subject. Each step reports how many calls connected, how many ended by the learner, interrupted calls, failed starts, the most recently created attempt, the current joining or active attempt and the latest finished connected attempt. The last field includes interrupted calls for review. A new publication has zero counts. Opening a review, previewing a draft and replaying a moment leave learner progress unchanged. The server reports `completed` and `can_start` for each step, and `passed` for the current reviewed attempt. [Progress and eligibility](v2-contract.md)
+A learner opens `GET /v2/paths/{path}/progress?publication_id=P` for the published step order and activity under their verified subject. Each step reports how many calls connected, how many ended by the learner, interrupted calls, failed starts, the most recently created attempt, the current joining or active attempt and the latest finished connected attempt. The last field includes interrupted calls for review. A new publication has zero counts. Opening a review and replaying a moment leave learner progress unchanged. The server reports `completed` and `can_start` for each step, and `passed` for the current reviewed attempt. [Progress and eligibility](v2-contract.md)
 
 An educator with the path grant opens `GET /v2/studio/paths/{path}/steps/{step}/attempts?publication_id=P&limit=25` for the latest original attempts. The result contains `items` and an optional `next_cursor`; pass the cursor with the same path, step and publication. Mismatched cursors return 422. Select `…/attempts/{id}?publication_id=P` for the same attempt and revision as the learner plus immutable case, character and configuration identities. The rubric is scoped to that step in that publication. A mismatch returns 404. The fictional [Studio detail example](../backend/contracts/avelius_contracts/fixtures/v2/path.json) shows the response fields.
 
