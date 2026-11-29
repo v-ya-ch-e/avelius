@@ -392,10 +392,11 @@ def mark_open(attempt_id, epoch, provider_id):
         attempt.last_activity_at = now
 
 
-def is_open(attempt_id, epoch):
+def is_open(attempt_id, provider_id):
     with transaction() as session:
         attempt = session.get(PathAttempt, attempt_id, with_for_update=True)
-        if not attempt or attempt.media_epoch != epoch or attempt.phase == "ended":
+        # The ticket can advance the media epoch before the device socket attaches.
+        if not attempt or attempt.provider_id != provider_id or attempt.phase == "ended":
             return False
         now = utcnow()
         if _expired(attempt, now):
@@ -445,19 +446,22 @@ def mark_detached(attempt_id, epoch):
             attempt.detached = True
 
 
-def mark_interrupted(attempt_id, epoch):
+def mark_interrupted(attempt_id, provider_id):
     """Commit the outcome independently of provider teardown."""
     with transaction() as session:
         attempt = session.get(PathAttempt, attempt_id, with_for_update=True)
-        if attempt and attempt.media_epoch == epoch and attempt.binding_intent_at:
+        if attempt and attempt.provider_id == provider_id and attempt.binding_intent_at:
             _finish(session, attempt, "interrupted", utcnow())
             return "objectives_completed" if attempt.auto_completed else attempt.outcome
 
 
-def mark_closed(attempt_id, epoch, confirmed):
+def mark_closed(attempt_id, epoch, confirmed, *, provider_id=None):
     with transaction() as session:
         attempt = session.get(PathAttempt, attempt_id, with_for_update=True)
-        if attempt and attempt.media_epoch == epoch and attempt.binding_intent_at:
+        if not attempt or not attempt.binding_intent_at:
+            return
+        owns_binding = attempt.provider_id == provider_id if provider_id is not None else attempt.media_epoch == epoch
+        if owns_binding:
             _finish(session, attempt, "interrupted", utcnow())
             if attempt.closure != "confirmed":
                 waiting_for_media = attempt.closure == "closing" and attempt.review_status == "preparing"

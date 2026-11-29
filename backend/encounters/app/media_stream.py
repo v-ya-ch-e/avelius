@@ -274,8 +274,9 @@ class Stream:
                 pcm = pcm_bytes(event.get("delta"), UPSTREAM_MESSAGE_BYTES)
                 for pos in range(0, len(pcm), FRAME_BYTES):
                     chunk = pcm[pos:pos + FRAME_BYTES]
-                    await self.emit({"type": "audio", "turn_id": str(item.turn_id), "offset_samples": item.sent,
-                                     "pcm": base64.b64encode(chunk).decode()})
+                    if await self.emit({"type": "audio", "turn_id": str(item.turn_id), "offset_samples": item.sent,
+                                        "pcm": base64.b64encode(chunk).decode()}) is False:
+                        break
                     item.sent += len(chunk) // 2
         elif kind == "response.done":
             response = identifier(event["response"]["id"])

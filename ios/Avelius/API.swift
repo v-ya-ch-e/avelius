@@ -501,15 +501,23 @@ struct API {
     }
     return d
   }()
-  func joinCall(_ attempt: String, liveProgress: Bool) async throws -> JoinCredential {
+  func joinCall(_ attempt: String, liveProgress: Bool, reconnecting: Bool = false) async throws -> JoinCredential {
     let query = liveProgress ? "?live_progress=true" : ""
     let route = "attempts/" + attempt + "/join" + query
-    let retryUntil = ContinuousClock.now.advanced(by: .seconds(5))
+    // Allow the relay's 15-second device idle timeout and its old-epoch evidence drain.
+    let retryUntil = ContinuousClock.now.advanced(by: .seconds(reconnecting ? 20 : 5))
     while true {
       try Task.checkCancellation()
       do {
         return try await fetch(route, JoinCredential.self, method: "POST", retryAfterRefresh: true)
-      } catch let issue as ClientError where issue.code == "resume_pending" && ContinuousClock.now < retryUntil {
+      } catch {
+        let waitingForRelay = (error as? ClientError)?.code == "resume_pending"
+        let networkCodes: [URLError.Code] = [
+          .networkConnectionLost, .notConnectedToInternet, .timedOut,
+          .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed,
+        ]
+        let waitingForNetwork = reconnecting && (error as? URLError).map { networkCodes.contains($0.code) } == true
+        guard ContinuousClock.now < retryUntil, waitingForRelay || waitingForNetwork else { throw error }
         try await Task.sleep(for: .milliseconds(400))
       }
     }

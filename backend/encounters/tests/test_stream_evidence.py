@@ -110,19 +110,42 @@ def test_websocket_one_ticket_safe_playout_cutoff_and_late_correction(call):
     assert client.get(url + "/transcript", headers=path_token("another", paths=[pin.path_id])).status_code == 404
 
 
-def test_resume_only_original_peer_with_new_epoch(call, monkeypatch):
+@pytest.mark.parametrize("finish_during_attach", [False, True])
+def test_resume_only_original_peer_with_new_epoch(call, monkeypatch, finish_during_attach):
     client, headers, aid, _ = call
     url = f"/v2/attempts/{aid}"
     detaching = Event()
     allow_detach = Event()
+    redeemed = Event()
+    watchdog_checked = Event()
+    allow_attach = Event()
     mark_detached = attempts_v2.mark_detached
+    redeem_ticket = attempts_v2.redeem
+    is_open = attempts_v2.is_open
 
     def delay_detach(attempt_id, epoch):
         detaching.set()
         assert allow_detach.wait(5)
         return mark_detached(attempt_id, epoch)
 
+    def delay_attach(attempt_id, ticket, can_resume):
+        binding = redeem_ticket(attempt_id, ticket, can_resume)
+        if binding.reconnect:
+            redeemed.set()
+            assert allow_attach.wait(5)
+        return binding
+
+    def check_open(attempt_id, provider_id):
+        check_handoff = redeemed.is_set() and not watchdog_checked.is_set()
+        opened = is_open(attempt_id, provider_id)
+        if check_handoff:
+            assert opened
+            watchdog_checked.set()
+        return opened
+
     monkeypatch.setattr(attempts_v2, "mark_detached", delay_detach)
+    monkeypatch.setattr(attempts_v2, "redeem", delay_attach)
+    monkeypatch.setattr(attempts_v2, "is_open", check_open)
     join = client.post(url + "/join", headers=headers).json()
     with client.websocket_connect(join["media_path"], subprotocols=[PROTOCOL]) as ws:
         ws.send_json({"type": "admit", "ticket": join["ticket"]})
@@ -148,6 +171,21 @@ def test_resume_only_original_peer_with_new_epoch(call, monkeypatch):
     assert again.status_code == 200, again.text
     with client.websocket_connect(join["media_path"], subprotocols=[PROTOCOL]) as ws:
         ws.send_json({"type": "admit", "ticket": again.json()["ticket"]})
+        try:
+            assert watchdog_checked.wait(3)
+            if finish_during_attach:
+                ended = client.post(url + "/end", headers=headers, json={"reason": "ended_by_student"})
+                assert ended.raise_for_status().json()["outcome"] == "ended_by_student"
+                deadline = time.monotonic() + 2
+                while aid in media._calls and time.monotonic() < deadline:
+                    time.sleep(0.02)
+                detail = client.get(url, headers=headers).raise_for_status().json()["attempt"]
+                assert detail["closure"] == "confirmed"
+        finally:
+            allow_attach.set()
+        if finish_during_attach:
+            assert ws.receive()["type"] == "websocket.close"
+            return
         assert ws.receive_json() == {"type": "ready", "epoch": 2}
         with transaction() as session:
             attempt = session.get(PathAttempt, aid)
@@ -156,6 +194,53 @@ def test_resume_only_original_peer_with_new_epoch(call, monkeypatch):
         assert ws.receive_json() == {"type": "pong"}
         client.post(url + "/end", headers=headers, json={"reason": "ended_by_student"})
         assert ws.receive_json()["state"] == "ended"
+
+
+@pytest.mark.parametrize("loss", ["idle", "write_timeout"])
+def test_transport_loss_keeps_original_call_reconnectable(call, monkeypatch, loss):
+    client, headers, aid, _ = call
+    url = f"/v2/attempts/{aid}"
+    monkeypatch.setattr(media, "IDLE_TIMEOUT", 0.5)
+    send = media.send
+    write_failed = Event()
+
+    async def send_with_loss(socket, frame):
+        if frame["type"] == "audio" and not write_failed.is_set():
+            write_failed.set()
+            raise TimeoutError
+        await send(socket, frame)
+
+    if loss == "write_timeout":
+        monkeypatch.setattr(media, "send", send_with_loss)
+
+    join = client.post(url + "/join", headers=headers).raise_for_status().json()
+    with client.websocket_connect(join["media_path"], subprotocols=[PROTOCOL]) as ws:
+        ws.send_json({"type": "admit", "ticket": join["ticket"]})
+        assert ws.receive_json()["epoch"] == 1
+        original_peer = media._calls[aid].peer
+        if loss == "write_timeout":
+            ws.send_json({"type": "audio", "seq": 0, "pcm": "AAA="})
+            assert ws.receive_json()["speaker"] == "student"
+            assert write_failed.wait(2)
+        assert ws.receive() == {"type": "websocket.close", "code": 1001, "reason": ""}
+
+    again = client.post(url + "/join", headers=headers).raise_for_status().json()
+    with client.websocket_connect(again["media_path"], subprotocols=[PROTOCOL]) as ws:
+        ws.send_json({"type": "admit", "ticket": again["ticket"]})
+        assert ws.receive_json() == {"type": "ready", "epoch": 2}
+        assert media._calls[aid].peer is original_peer
+        ws.send_json({"type": "audio", "seq": 0, "pcm": "AAA="})
+        assert ws.receive_json()["speaker"] == "student"
+        assert ws.receive_json()["type"] == "audio"
+        final = ws.receive_json()
+        ws.send_json({"type": "played", "samples": final["samples"], "turn_id": final["turn_id"]})
+        assert ws.receive_json()["speaker"] == "patient"
+        client.post(url + "/end", headers=headers, json={"reason": "ended_by_student"}).raise_for_status()
+        assert ws.receive_json() == {"type": "state", "state": "ended"}
+
+    turns = client.get(url + "/transcript", headers=headers).raise_for_status().json()["turns"]
+    assert [t["speaker"] for t in turns if t["text"]] == (
+        ["student", "student", "patient"] if loss == "write_timeout" else ["student", "patient"])
 
 
 def test_disclosures_are_distinct_from_learner_actions_and_uncertain_audio():

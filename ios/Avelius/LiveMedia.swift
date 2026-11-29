@@ -127,9 +127,12 @@ import Foundation
       }
       heartbeat = Task { [weak self] in
         while !Task.isCancelled {
-          do { try await Task.sleep(for: .seconds(10)) } catch { return }
+          do { try await Task.sleep(for: .seconds(4)) } catch { return }
           guard let self, self.active else { return }
-          if !self.enqueuePing() { self.lost() }
+          guard self.pongsPending == 0, self.enqueuePing() else {
+            self.lost()
+            return
+          }
         }
       }
     } catch {

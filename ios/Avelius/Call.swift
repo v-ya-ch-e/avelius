@@ -144,8 +144,12 @@ struct CallView: View {
               ProgressView("Joining…")
             }
             if let interruption = voice.interruption {
-              Text("Connection interrupted").font(.headline)
-              Problem(text: interruption.message)
+              if session.busy {
+                ProgressView("Reconnecting…")
+              } else {
+                Text("Connection interrupted").font(.headline)
+                Problem(text: interruption.message)
+              }
             } else {
 
               if let moment = encounter.moment, voice.started != nil, voice.captions.isEmpty {

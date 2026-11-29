@@ -26,9 +26,11 @@ import UIKit
     muted = previous?.muted ?? false
     noiseEnabled = previous?.noiseEnabled ?? noiseEnabled
     started = previous?.started
+    interruption = previous?.interruption
     let start = started ?? Date()
     do {
-      let credential = try await api.joinCall(attempt, liveProgress: encounter.supportsLiveProgress)
+      let credential = try await api.joinCall(
+        attempt, liveProgress: encounter.supportsLiveProgress, reconnecting: previous != nil)
       try Task.checkCancellation()
       let media = LiveMedia(output: output)
       relay = media
@@ -50,6 +52,7 @@ import UIKit
       guard accepting else { return }
       connected = true
       started = started ?? Date()
+      interruption = nil
     } catch {
       if !Task.isCancelled { connectionFailed(.from(error)) }
     }

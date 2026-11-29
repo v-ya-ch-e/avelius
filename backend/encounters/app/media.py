@@ -34,8 +34,13 @@ def resume_pending(attempt_id):
 
 
 async def receive(socket, deadline, *, admitting=False):
-    async with asyncio.timeout(deadline):
-        message = await socket.receive()
+    try:
+        async with asyncio.timeout(deadline):
+            message = await socket.receive()
+    except (OSError, TimeoutError):
+        if admitting:
+            raise
+        raise WebSocketDisconnect() from None
     if message["type"] == "websocket.disconnect":
         raise WebSocketDisconnect()
     return parse_frame(message.get("text"), admitting=admitting)
@@ -54,6 +59,7 @@ class Call:
         self.provider_id = provider_id
         self.stack = stack
         self.socket = None
+        self.socket_failed = False
         self.closed = False
         self.detached_until = None
         self.deadline = time.monotonic() + realtime.duration_budget()
@@ -74,8 +80,15 @@ class Call:
             raise MediaFault("Call storage unavailable") from None
 
     async def emit(self, frame):
-        if self.socket is not None:
+        if self.socket is None or self.socket_failed:
+            return False
+        try:
             await send(self.socket, frame)
+        except (OSError, TimeoutError, WebSocketDisconnect):
+            # The media handler detaches this device. Keep reading the private peer.
+            self.socket_failed = True
+            return False
+        return True
 
     async def persist(self):
         from .stream_evidence import record
@@ -104,8 +117,7 @@ class Call:
                 raise MediaFault("Call limit reached")
             if self.detached_until and time.monotonic() >= self.detached_until:
                 raise MediaFault("Reconnect expired")
-            opened = await asyncio.to_thread(attempts_v2.is_open, self.id, epoch)
-            if not opened and self.epoch == epoch:
+            if not await asyncio.to_thread(attempts_v2.is_open, self.id, self.provider_id):
                 return "ended"
             if isinstance(self.stream, LiveStream) and self.stream.track_learner_speech:
                 try:
@@ -121,7 +133,7 @@ class Call:
                                     or not await asyncio.to_thread(attempts_v2.objectives_ready, self.id, epoch)):
             return False
         async with self.lock:
-            if self.socket is None or self.epoch != epoch or not self.stream.track_learner_speech:
+            if self.socket is None or self.socket_failed or self.epoch != epoch or not self.stream.track_learner_speech:
                 return False
             if not self.evidence_settled():
                 return False
@@ -175,7 +187,7 @@ class Call:
         if reason == "interrupted":
             try:
                 async with asyncio.timeout(SEND_TIMEOUT):
-                    outcome = await asyncio.to_thread(attempts_v2.mark_interrupted, self.id, self.epoch)
+                    outcome = await asyncio.to_thread(attempts_v2.mark_interrupted, self.id, self.provider_id)
                 if outcome == "ended_by_student":
                     reason = "ended"
                 elif outcome == "objectives_completed":
@@ -213,7 +225,8 @@ class Call:
             if isinstance(self.peer, LivePeer):
                 confirmed = self.peer.confirmed
             try:
-                await asyncio.to_thread(attempts_v2.mark_closed, self.id, self.epoch, confirmed)
+                await asyncio.to_thread(attempts_v2.mark_closed, self.id, self.epoch, confirmed,
+                                        provider_id=self.provider_id)
             except SQLAlchemyError:
                 log.warning("Could not persist provider closure")
             finally:
@@ -224,13 +237,14 @@ class Call:
             if self.closed or self.socket is not None:
                 raise MediaFault("Call unavailable")
             self.socket = socket
+            self.socket_failed = False
             self.epoch = binding.epoch
             self.detached_until = None
             self.stream.sequence = 0
             self.stream.detached = False
             if isinstance(self.stream, LiveStream):
                 self.stream.track_learner_speech = binding.live_progress
-            await send(socket, {"type": "ready", "epoch": self.epoch})
+            await self.emit({"type": "ready", "epoch": self.epoch})
 
     async def detach(self, socket):
         needs_close = False
@@ -284,28 +298,34 @@ async def media(socket: WebSocket, attempt_id: UUID):
         return
     await socket.accept(subprotocol=PROTOCOL)
     binding = call = None
+    close_code = 1008
     try:
         admit = await receive(socket, ADMISSION_TIMEOUT, admitting=True)
         binding = await asyncio.to_thread(attempts_v2.redeem, attempt_id, admit.ticket, can_resume)
         if binding.reconnect:
-            if not can_resume(attempt_id):
+            call = _calls.get(attempt_id)
+            if not call or not can_resume(attempt_id):
                 raise MediaFault("Reconnect unavailable")
-            call = _calls[attempt_id]
         else:
             call = await new_call(binding)
         await call.attach(socket, binding)
         if not binding.reconnect:
             call.start()
         while not call.closed:
+            if call.socket_failed:
+                raise WebSocketDisconnect()
             frame = await receive(socket, IDLE_TIMEOUT)
             async with call.lock:
                 if call.closed or call.epoch != binding.epoch:
                     break
+                if call.socket_failed:
+                    raise WebSocketDisconnect()
                 await call.stream.client(frame)
     except WebSocketDisconnect:
         if call and call.supervisor:
             try:
                 await asyncio.shield(call.detach(socket))
+                close_code = 1001
                 return
             except (TimeoutError, MediaFault, OSError, SQLAlchemyError):
                 pass
@@ -320,10 +340,11 @@ async def media(socket: WebSocket, attempt_id: UUID):
                 _calls.pop(attempt_id, None)
                 await call.stack.aclose()
                 await asyncio.to_thread(attempts_v2.mark_lost, attempt_id, binding.epoch)
-        elif binding and (not call or call.epoch != binding.epoch):
+        elif binding and not call:
             await asyncio.to_thread(attempts_v2.mark_lost, attempt_id, binding.epoch)
-        with suppress(RuntimeError, WebSocketDisconnect):
-            await socket.close(code=1008)
+        with suppress(RuntimeError, WebSocketDisconnect, OSError, TimeoutError):
+            async with asyncio.timeout(SEND_TIMEOUT):
+                await socket.close(code=close_code)
 
 
 async def drain():

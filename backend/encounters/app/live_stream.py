@@ -286,8 +286,9 @@ class LiveStream(Stream):
         self.last_audio = time.monotonic()
         self.spans[item.key] = (item, end)
         if not item.stopped:
-            await self.emit({"type": "audio", "turn_id": str(item.turn_id), "offset_samples": item.sent,
-                             "pcm": base64.b64encode(pcm).decode()})
+            if await self.emit({"type": "audio", "turn_id": str(item.turn_id), "offset_samples": item.sent,
+                                "pcm": base64.b64encode(pcm).decode()}) is False:
+                return
             item.sent += len(pcm) // 2
             if new_item:
                 await self.learner_boundary(start)

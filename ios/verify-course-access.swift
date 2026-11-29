@@ -74,7 +74,11 @@ private final class CourseProtocol: URLProtocol {
           Self.joinRequests += 1
           return Self.joinRequests
         }
-        (status, body) = attempt == 1
+        if attempt == 1 {
+          client?.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost))
+          return
+        }
+        (status, body) = attempt == 2
           ? (409, #"{"error":{"code":"resume_pending","message":"Try again shortly."}}"#)
           : (200, """
             {"transport":"avelius.media.v2","ticket":"fictional-ticket","media_path":"/v2/attempts/\(Fixture.step)/media"}
@@ -322,11 +326,11 @@ private final class AccountProtocol: URLProtocol {
     let config = URLSessionConfiguration.ephemeral
     config.protocolClasses = [CourseProtocol.self]
     let api = API(session: URLSession(configuration: config), access: try LearnerAccess(token: Fixture.token))
-    let join = try await api.joinCall(Fixture.step, liveProgress: true)
+    let join = try await api.joinCall(Fixture.step, liveProgress: true, reconnecting: true)
     precondition(join.mediaPath == "/v2/attempts/" + Fixture.step + "/media")
     precondition(CallInterruption.audioPaused.canReconnect && CallInterruption.resumePending.canReconnect)
     do {
-      _ = try await api.joinCall(Fixture.ungranted, liveProgress: false)
+      _ = try await api.joinCall(Fixture.ungranted, liveProgress: false, reconnecting: true)
       preconditionFailure("The server no longer owns the call.")
     } catch let error as ClientError {
       precondition(error.code == "resume_unavailable" && !CallInterruption.from(error).canReconnect)

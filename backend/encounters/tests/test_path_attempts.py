@@ -147,7 +147,7 @@ def test_single_use_admission_intent_ambiguous_open_and_reconnect(path_call, mon
     second = api.redeem(aid, ticket2, app.state.can_resume)
     assert second.epoch == 2 and second.reconnect
     api.mark_lost(aid, 1)
-    assert api.is_open(aid, 2)
+    assert api.is_open(aid, "test-"+aid)
     with pytest.raises(SafeError):
         api.mark_open(aid, 2, "other")
     api.mark_open(aid, 2, "test-"+aid)
