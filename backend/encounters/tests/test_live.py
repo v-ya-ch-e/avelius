@@ -174,6 +174,52 @@ def test_timestamped_playout_correction_and_caption_isolation():
     asyncio.run(scenario())
 
 
+@pytest.mark.parametrize("boundary", ["silence", "audio_gap", "quiet_audio", "second_block"])
+def test_patient_caption_at_played_block_boundary(boundary):
+    async def scenario():
+        public = []
+
+        async def emit(event):
+            public.append(event)
+
+        async def send(event):
+            pass
+
+        stream = LiveStream(uuid4(), SimpleNamespace(send=send), emit, lambda *args: None)
+        voice, silence = b"\x00\x10" * 2400, bytes(4800)
+
+        async def audio(start, pcm):
+            await stream.provider(dict(type="session.output_audio.delta", start_ms=start, end_ms=start + 100,
+                                       delta=base64.b64encode(pcm).decode()))
+
+        await stream.client(Audio(type="audio", seq=0, pcm=base64.b64encode(voice).decode()))
+        if boundary != "audio_gap":
+            await audio(0, b"\x01\x00" * 2400 if boundary == "quiet_audio" else silence)
+        await audio(100, voice)
+        item = stream.output
+        await stream.provider(dict(type="session.output_transcript.delta", event_id="out_boundary",
+                                   start_ms=50, end_ms=650 if boundary == "second_block" else 550,
+                                   delta="I woke up tired."))
+        for start in range(200, 600, 100):
+            await audio(start, silence)
+        if boundary == "second_block":
+            await audio(600, voice)
+            second = stream.output
+            await stream.finish_audio()
+            await stream.client(Receipt(type="played", turn_id=second.turn_id, samples=second.sent))
+        assert item.completed and not item.public()["text"]
+        assert not any(event["type"] == "caption" for event in public)
+        await stream.client(Receipt(type="played", turn_id=item.turn_id, samples=item.sent))
+        if boundary == "silence":
+            assert item.public()["text"] == "I woke up tired."
+            await stream.client(Receipt(type="cutoff", turn_id=item.turn_id, samples=1000))
+            assert item.public()["delivery"] == "partial" and not item.public()["text"]
+        else:
+            assert not any(event["type"] == "caption" for event in public)
+
+    asyncio.run(scenario())
+
+
 def test_live_pin_and_retention_gate(monkeypatch):
     for k, value in {"AVELIUS_VOICE_MODE":"openai", "OPENAI_REALTIME_API_KEY":"fictional",
                      "OPENAI_REALTIME_MODEL":"gpt-live-1.1", "AVELIUS_VOICE_MAX_SECONDS":"60"}.items():

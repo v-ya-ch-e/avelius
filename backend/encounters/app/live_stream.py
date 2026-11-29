@@ -28,6 +28,7 @@ class LiveStream(Stream):
         self.student_end = 0
         self.learner_fragments = deque()
         self.spans = {}
+        self.skipped_silence = deque(maxlen=256)
         self.fragments = []
 
     async def microphone(self, frame):
@@ -114,22 +115,27 @@ class LiveStream(Stream):
         item.final = True
         await self.publish(item, key)
 
+    def silent_padding(self, start, end):
+        return start >= end or any(first <= start and end <= last for first, last in self.skipped_silence)
+
     async def align(self):
         pending = []
         for start, end, key, text in self.fragments:
-            # A whole fragment must belong to one contiguous audio block. A cut
-            # invalidates the entire block, even when part of it was rendered.
+            if end > self.output_end:
+                pending.append((start, end, key, text))
+                continue
+            # A fragment may include omitted digital silence at either edge. All
+            # other samples must belong to one block with its own playout receipt.
             item = next((item for item, last in reversed(self.spans.values())
-                         if item.start_ms <= start and end <= last), None)
+                         if item.start_ms < end and start < last
+                         and self.silent_padding(start, item.start_ms) and self.silent_padding(last, end)), None)
             if item is not None:
                 await self.append(item, text, key)
-            elif end <= self.output_end:
+            else:
                 missing = self.item("live-gap-" + key, "patient")
                 missing.start_ms = start
                 missing.final = True
                 await self.publish(missing, key)
-            else:
-                pending.append((start, end, key, text))
         self.fragments = pending
 
     async def finish_audio(self):
@@ -168,13 +174,15 @@ class LiveStream(Stream):
         # Keep short intra-word pauses, but don't make turns out of digital silence.
         audible = any(abs(sample) > 8 for sample, in iter_unpack("<h", pcm))
         item = self.output
-        if not audible:
-            if item is None or item.completed:
-                return
-            if start - self.last_audible_end >= 240 or item.stopped:
+        if not audible and (item is None or item.completed or item.stopped or start - self.last_audible_end >= 240):
+            if item and not item.completed:
                 await self.finish_audio()
-                return
-        else:
+            if not self.detached and not (item and item.stopped) and pcm.count(0) == len(pcm):
+                if self.skipped_silence and self.skipped_silence[-1][1] == start:
+                    start, _ = self.skipped_silence.pop()
+                self.skipped_silence.append((start, end))
+            return
+        if audible:
             self.last_audible_end = end
         if item is None or item.completed or start - item.start_ms >= 30_000:
             await self.finish_audio()
