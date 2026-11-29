@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button"
 import { StepEditor } from "@/features/steps"
 import { BuilderToolbar, CourseBuilder, builderHref } from "@/features/workspace"
 import { CourseBreadcrumb } from "@/features/workspace/course-breadcrumb"
-import { CourseDescription } from "@/features/workspace/course-description"
+import { ExpandableDescription } from "@/features/workspace/expandable-description"
 import { EditCourseDetails } from "@/features/workspace/course-details"
 import { InviteDialog } from "@/features/workspace/invite-dialog"
 import styles from "@/features/workspace/workspace.module.css"
@@ -243,7 +243,8 @@ function BuilderScreen({
       <div className={styles.courseHeading}>
         <div>
           <h1 id="builder-title" className={styles.pageTitle}>{saved.draft.title}</h1>
-          {saved.draft.description && <CourseDescription key={saved.draft.description} description={saved.draft.description} />}
+          {saved.draft.description && <ExpandableDescription key={saved.draft.description}
+            description={saved.draft.description} lines={3} className={styles.courseDescription} />}
         </div>
         <Button type="button" variant="outline" disabled={!!overlay || savingStructure} onClick={event => {
           setNotice("")

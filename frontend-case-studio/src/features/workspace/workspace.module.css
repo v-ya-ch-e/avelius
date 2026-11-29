@@ -55,8 +55,7 @@
 .courseHeading { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 12px 24px; margin-bottom: 24px; }
 .courseHeading > div { flex: 1 1 24rem; min-width: 0; }
 .courseHeading .pageTitle { margin: 0; }
-.courseDescription { max-width: 72ch; margin-top: 8px; color: var(--muted-foreground); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
-.courseDescription[data-expanded=false] { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.courseDescription { max-width: 72ch; margin-top: 8px; }
 .builder { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: clamp(12px, 1.6vw, 24px); align-items: start; }
 .builderPanel { gap: 16px; padding-block: 16px; background: var(--surface); }
 .builderPanel [data-slot=card-header], .builderPanel [data-slot=card-content] { padding-inline: clamp(12px, 1.4vw, 20px); }

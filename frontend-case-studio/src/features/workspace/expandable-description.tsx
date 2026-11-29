@@ -1,10 +1,14 @@
 "use client"
 
-import { useEffect, useId, useRef, useState } from "react"
+import { useEffect, useId, useRef, useState, type CSSProperties } from "react"
 import { Button } from "@/components/ui/button"
-import styles from "./workspace.module.css"
+import { cn } from "@/lib/utils"
 
-export function CourseDescription({ description }: { description: string }) {
+export function ExpandableDescription({ description, lines, className }: {
+  description: string
+  lines: number
+  className?: string
+}) {
   const id = useId()
   const text = useRef<HTMLParagraphElement>(null)
   const [expanded, setExpanded] = useState(false)
@@ -16,7 +20,7 @@ export function CourseDescription({ description }: { description: string }) {
 
     const measure = () => {
       const lineHeight = Number.parseFloat(getComputedStyle(element).lineHeight)
-      setOverflowing(element.scrollHeight > Math.ceil(lineHeight * 3))
+      setOverflowing(element.scrollHeight > Math.ceil(lineHeight * lines))
     }
 
     const observer = new ResizeObserver(measure)
@@ -26,10 +30,13 @@ export function CourseDescription({ description }: { description: string }) {
       observer.disconnect()
       document.fonts.removeEventListener("loadingdone", measure)
     }
-  }, [])
+  }, [description, lines])
 
   return <>
-    <p id={id} ref={text} className={styles.courseDescription} data-expanded={expanded}>{description}</p>
+    <p id={id} ref={text} data-expanded={expanded} style={{ "--description-lines": lines } as CSSProperties}
+      className={cn("leading-normal wrap-anywhere whitespace-pre-wrap text-muted-foreground data-[expanded=false]:line-clamp-(--description-lines)", className)}>
+      {description}
+    </p>
     {overflowing && <Button type="button" variant="link" size="sm" className="px-0"
       aria-controls={id} aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>
       {expanded ? "Show less" : "Show more"}

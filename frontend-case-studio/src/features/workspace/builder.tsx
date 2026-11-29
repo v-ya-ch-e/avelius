@@ -14,6 +14,7 @@ import { Portrait } from "@/features/characters/portraits"
 import { lessonDescriptionLimit, orderStepsByLesson, type Character, type DraftView, type Lesson, type PathDraft, type Step } from "@/lib/contracts"
 import { builderHref, Chip, WorkspaceIcon, WorkspaceLink } from "./shared"
 import { LessonHeading, LessonStepContent, StepModeChip, stepAssignment } from "./lesson-rows"
+import { ExpandableDescription } from "./expandable-description"
 import { originalPosition, reorderDraft, samePosition, type SortItem, type SortPosition } from "./reorder"
 import { useCourseSort } from "./use-course-sort"
 import styles from "./workspace.module.css"
@@ -172,7 +173,9 @@ export function CourseBuilder({ saved, characters, selectedLessonId, selectedSte
                   </DropdownMenu.Root>
                 </div>
               </div>
-              {lesson.description && <p className={lessonStyles.description}>{lesson.description}</p>}
+              {lesson.description && <div className={lessonStyles.descriptionBlock}>
+                <ExpandableDescription key={lesson.description} description={lesson.description} lines={2} className="text-sm" />
+              </div>}
               {(members.length > 0 || isDestination) && <ol className={lessonStyles.stepList}
                 data-drop-end={isDestination && !nextStep || undefined}>
                 {members.map((step, order) => <li key={step.id} className={lessonStyles.step}
