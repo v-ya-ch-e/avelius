@@ -31,6 +31,7 @@ import AVFoundation
     precondition(isSilent(waiting), "A waiting patient should be silent")
     PhoneLineUnit.setEnabled(false, on: effect)
     _ = try render()
+    player.stop()
 
     let input = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(sampleRate * 10))!
     input.frameLength = input.frameCapacity
@@ -40,7 +41,9 @@ import AVFoundation
         total + band.1 * sine(band.0, at: index)
       }
     }
+    // Queue the first buffer before play so the dry window starts at source sample zero.
     player.scheduleBuffer(input)
+    player.play()
     let dry = try render()
     precondition(matches(dry, input: input), "The default path must preserve source samples")
 
