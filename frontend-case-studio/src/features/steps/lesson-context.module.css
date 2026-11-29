@@ -20,6 +20,7 @@
 @media (min-width: 70rem) and (min-height: 34rem) {
   .card { padding: 16px; }
   .card > ol { display: grid; }
-  .step { grid-template-columns: minmax(0, 1fr); }
-  .row { display: flex; gap: 8px; padding: 8px 10px; align-items: center; }
+  /* The read-only card shares row styles with the builder, which has a drag-handle column. */
+  .card .step { grid-template-columns: minmax(0, 1fr); }
+  .card .row { display: flex; gap: 8px; padding: 8px 10px; align-items: center; }
 }
