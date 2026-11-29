@@ -429,6 +429,7 @@ enum LearnerAccountState: Equatable {
 
   func enroll(code: String) async throws -> CourseChoice {
     guard case .signedIn = accountState else { throw ClientError(message: "Sign in to enroll in this course.") }
+    let openingPages = pages
     let source = api
     let generation = identityGeneration
     let expectedID: String
@@ -452,7 +453,22 @@ enum LearnerAccountState: Equatable {
     catalogueRequest += 1
     appliedCatalogueRequest = catalogueRequest
     courseChoices = (courseChoices.filter { $0.id != choice.id } + [choice]).sorted(by: API.courseOrder)
-    try await selectCourse(choice.id)
+    guard pages == openingPages, !busy, !closing, !switchingCourse, !changingAccount else {
+      throw ClientError(message: "You joined this course. Open it from Learn when ready.")
+    }
+    if case .call = destination {
+      throw ClientError(message: "You joined this course. Open it from Learn after the call.")
+    }
+    let candidate = source.selectingCourse(choice.id)
+    let changedCourse = api.pathID != choice.id
+    saveCourseSelection(candidate)
+    api = candidate
+    learn()
+    if changedCourse || course == nil {
+      applyCourse(nil)
+      // The visible-screen poll loads publication and progress after the sheet closes.
+      loaded = choice.publicationId == nil
+    }
     return choice
   }
 
