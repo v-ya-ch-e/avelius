@@ -1,7 +1,7 @@
 "use client"
 
 import Image from "next/image"
-import { Check, Info, LoaderCircle, Play, Square } from "lucide-react"
+import { Check, Info, LoaderCircle, Square, Volume2 } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -488,21 +488,27 @@ function VoiceChoices({ voices, selected, available, onChange }: {
         {voices.map((voice) => {
           const active = preview?.voice === voice.key
           const label = `${active ? "Stop" : "Play"} voice sample for ${voice.label}`
-          const Icon = active ? (preview.loading ? LoaderCircle : Square) : Play
+          const Icon = active ? (preview.loading ? LoaderCircle : Square) : Volume2
           return (
-            <div key={voice.key} className="flex min-w-0 flex-[1_1_10rem] gap-1.5">
-              <Choice name="voice" label={voice.label} checked={selected === voice.key}
-                onChange={() => onChange(voice.key)} />
-              <Button type="button" variant="outline" size="icon" aria-label={label} title={label}
-                className={cn("size-[42px] rounded-lg border-(--control-border)", active && "border-ring bg-accent text-(--link)")}
+            <div key={voice.key} className={cn(styles.option, "flex min-h-[42px] min-w-0 flex-[1_1_10rem] rounded-lg border")}>
+              <label className="flex min-w-0 flex-1 cursor-inherit items-center justify-center py-2 ps-3 text-center text-sm wrap-anywhere">
+                <input className="sr-only" type="radio" name="voice" checked={selected === voice.key}
+                  onChange={() => onChange(voice.key)} />
+                {voice.label}
+              </label>
+              <button type="button" aria-label={label} title={label}
+                className={cn(
+                  "grid w-[42px] shrink-0 cursor-inherit place-items-center rounded-lg transition-colors duration-200 ease-(--studio-ease) hover:text-foreground focus-visible:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-ring",
+                  active ? "text-(--link)" : "text-muted-foreground",
+                )}
                 onClick={() => togglePreview(voice)}>
-                <Icon aria-hidden="true" className={active && preview.loading ? "motion-safe:animate-spin" : undefined} />
-              </Button>
+                <Icon aria-hidden="true" className={cn("size-4", active && preview.loading && "motion-safe:animate-spin")} />
+              </button>
             </div>
           )
         })}
       </div>
-      {voices.length > 0 && <p className="mt-2 text-xs text-muted-foreground">AI-generated voice samples</p>}
+      {voices.length > 0 && <p className="mt-2 text-xs text-muted-foreground">AI-generated reference samples</p>}
       <p role="status" className={cn("text-sm text-muted-foreground", message && "mt-1")}>{message}</p>
     </fieldset>
   )

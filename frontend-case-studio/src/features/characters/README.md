@@ -4,4 +4,4 @@ The grid, reusable assignment picker and settings sheet consume the authorized C
 
 Voice, attitude and difficulty use keyboard-operable choice buttons. Each group indicates the selection on its chosen button. Unselected difficulty choices use the form surface at rest.
 
-The play button beside each voice requests a public AI-generated sample from OpenAI's audio CDN on demand. Maya uses Coral, Lina uses Sage and Alex uses Ash, matching the provider voice IDs in the backend catalogue. These are reference clips. The live model and character instructions affect delivery in an actual encounter. Playing a clip leaves the chosen voice and character revision intact.
+The speaker icon inside each voice choice requests a public AI-generated sample from OpenAI's audio CDN on demand. Maya uses Coral, Lina uses Sage and Alex uses Ash, matching the provider voice IDs sent to GPT-Live 1.1 for Live publications. The reference files date to January 2025. Delivery in an actual encounter depends on the live model and character instructions. Playing a clip leaves the chosen voice and character revision intact.
