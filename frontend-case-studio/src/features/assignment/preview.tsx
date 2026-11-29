@@ -1,4 +1,4 @@
-import { BatteryFull, ChevronLeft, Circle, Clock3, GraduationCap, Signal, UserRound, Wifi } from "lucide-react"
+import { ChevronLeft, Circle, Clock3, GraduationCap, UserRound, Wifi } from "lucide-react"
 import { Portrait } from "@/features/characters/portraits"
 import type { CaseSource, Character, Step } from "@/lib/contracts"
 import { learnerBriefForPreview } from "./preview-model"
@@ -24,7 +24,9 @@ function LearnerPhone({ brief }: { brief: ReturnType<typeof learnerBriefForPrevi
       <div className={styles.statusBar} aria-hidden="true">
         <span>9:41</span>
         <span className={styles.island} />
-        <span className={styles.statusIcons}><Signal /><Wifi /><BatteryFull /></span>
+        <span className={styles.statusIcons}>
+          <span className={styles.signal} /><Wifi strokeWidth={3} /><span className={styles.battery} />
+        </span>
       </div>
       <div className={styles.navBar} aria-hidden="true">
         <span className={styles.back}><ChevronLeft /></span>
