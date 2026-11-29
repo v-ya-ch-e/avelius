@@ -1,7 +1,13 @@
 import SwiftUI
 
+enum LearnerAppearance: String {
+  case light, dark
+
+  var colorScheme: ColorScheme { self == .light ? .light : .dark }
+}
+
 private struct DesignTokens: Decodable {
-  let color: [String: String]
+  let color, learnerLightColor: [String: String]
   let radius, space: [String: CGFloat]
 }
 enum Theme {
@@ -15,20 +21,27 @@ enum Theme {
     return value
   }()
   static func color(_ key: String) -> Color {
-    let value = UInt32(tokens.color[key]!.dropFirst(), radix: 16)!
-    return Color(
+    let dark = rgb(tokens.color[key]!)
+    let light = tokens.learnerLightColor[key].map(rgb) ?? dark
+    return Color(uiColor: UIColor { $0.userInterfaceStyle == .light ? light : dark })
+  }
+  private static func rgb(_ hex: String) -> UIColor {
+    let value = UInt32(hex.dropFirst(), radix: 16)!
+    return UIColor(
       red: Double((value >> 16) & 255) / 255, green: Double((value >> 8) & 255) / 255,
-      blue: Double(value & 255) / 255)
+      blue: Double(value & 255) / 255, alpha: 1)
   }
   static let bg = color("background"), panel = color("panel"), surface = color("surface"),
     border = color("border"), text = color("text"), secondary = color("secondary"),
     muted = color("muted"), mint = color("accent"), danger = color("danger")
+  static let wordmark = color("wordmark")
   static let disabledOpacity = 0.38
   static let sheetTitle = Font.headline.weight(.semibold)
   static let radius = tokens.radius["panel"]!, inset = tokens.space["large"]!
 }
 struct Artwork: View {
   let name: String
+  var templated = false
   private static let images = NSCache<NSString, UIImage>()
   private var image: UIImage? {
     if let existing = Self.images.object(forKey: name as NSString) { return existing }
@@ -41,7 +54,8 @@ struct Artwork: View {
   }
   var body: some View {
     if let image {
-      Image(uiImage: image).resizable().scaledToFit().accessibilityHidden(true)
+      Image(uiImage: image).renderingMode(templated ? .template : .original)
+        .resizable().scaledToFit().accessibilityHidden(true)
     } else {
       Image(systemName: "person.crop.circle.fill").resizable().scaledToFit().foregroundStyle(
         Theme.muted

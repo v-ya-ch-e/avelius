@@ -2,6 +2,7 @@ import AVFAudio
 import SwiftUI
 
 struct LearnView: View {
+  @Binding var appearance: LearnerAppearance
   @EnvironmentObject var session: Session
   @ScaledMetric(relativeTo: .body) private var rowHeight: CGFloat = 149
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -178,6 +179,13 @@ struct LearnView: View {
           }.padding(.horizontal, Theme.inset).padding(.top, 16).padding(.bottom, 8)
         } content: {
           VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 8) {
+              Text("Appearance").font(.headline).accessibilityAddTraits(.isHeader)
+              Picker("Appearance", selection: $appearance) {
+                Text("Light").tag(LearnerAppearance.light)
+                Text("Dark").tag(LearnerAppearance.dark)
+              }.pickerStyle(.segmented)
+            }
             if session.api.access != nil {
               Text("Connected to doubleu.team").font(.headline)
               Button("Disconnect") {
@@ -189,7 +197,10 @@ struct LearnView: View {
             } else {
               Text("Connect to the published course on doubleu.team.").font(.subheadline)
             }
-            SecureField("Learner credential", text: $credential)
+            SecureField(
+              "Learner credential", text: $credential,
+              prompt: Text("Learner credential").foregroundStyle(Theme.muted)
+            )
               .textInputAutocapitalization(.never).autocorrectionDisabled().textFieldStyle(
                 .roundedBorder)
             Problem(text: accessIssue)
@@ -207,7 +218,9 @@ struct LearnView: View {
             }
           }.disabled(credential.isEmpty || signingIn)
             .padding(.horizontal, Theme.inset).padding(.vertical, 12)
-        }.onDisappear {
+        }
+        .preferredColorScheme(appearance.colorScheme)
+        .onDisappear {
           credential = ""
           accessIssue = ""
         }
@@ -423,6 +436,7 @@ private struct BriefGoals: View {
   }
 }
 private struct PathRow: View {
+  @Environment(\.colorScheme) private var colorScheme
   let step: LearningStep, left: Bool, last: Bool, height: CGFloat, open: () -> Void
   var completed: Bool { step.status == "completed" }
   var highlighted: Bool { step.canStart && (step.status == "current" || completed || step.isExam) }
@@ -436,44 +450,52 @@ private struct PathRow: View {
               ? "Exam" : completed ? "Completed" : step.status == "current" ? "Up next" : "Upcoming"
           ).font(.subheadline.weight(.semibold)).foregroundStyle(
             highlighted ? Theme.mint : Theme.muted)
-          Text(step.callTitle).font(.headline).fixedSize(
-            horizontal: false, vertical: true)
+          Text(step.callTitle).font(.headline)
+            .foregroundStyle(step.canStart || colorScheme == .dark ? Theme.text : Theme.secondary)
+            .fixedSize(horizontal: false, vertical: true)
           Text(step.callName + " · " + String(step.estimatedMinutes) + " min").font(.subheadline)
             .foregroundStyle(Theme.secondary)
         }.frame(maxWidth: .infinity, alignment: .leading)
         if !left { avatar }
       }.padding(.leading, left ? 7 : 0).padding(.trailing, left ? 0 : 13).frame(minHeight: height)
         .contentShape(Rectangle())
-    }.buttonStyle(PathPress()).opacity(step.canStart ? 1 : Theme.disabledOpacity).background {
-      if !last {
-        GeometryReader { g in
-          let width = g.size.width
-          let h = g.size.height
-          let from = left ? CGFloat(51) : width - 57
-          let to = left ? width - 57 : CGFloat(51)
-          Path { p in
-            p.move(to: CGPoint(x: from, y: h / 2))
-            p.addCurve(
-              to: CGPoint(x: to, y: h * 1.5), control1: CGPoint(x: from, y: h),
-              control2: CGPoint(x: to, y: h))
-          }.stroke(completed ? Theme.mint.opacity(0.5) : Theme.border, lineWidth: 4)
-        }.allowsHitTesting(false)
+    }.buttonStyle(PathPress())
+      .opacity(step.canStart || colorScheme == .light ? 1 : Theme.disabledOpacity)
+      .background {
+        if !last {
+          GeometryReader { g in
+            let width = g.size.width
+            let h = g.size.height
+            let from = left ? CGFloat(51) : width - 57
+            let to = left ? width - 57 : CGFloat(51)
+            Path { p in
+              p.move(to: CGPoint(x: from, y: h / 2))
+              p.addCurve(
+                to: CGPoint(x: to, y: h * 1.5), control1: CGPoint(x: from, y: h),
+                control2: CGPoint(x: to, y: h))
+            }.stroke(completed ? Theme.mint.opacity(0.5) : Theme.border, lineWidth: 4)
+          }.allowsHitTesting(false)
+        }
       }
-    }.disabled(!step.canStart && step.latestAttemptId == nil)
+      .disabled(!step.canStart && step.latestAttemptId == nil)
       .accessibilityElement(children: .combine)
       .accessibilityHint(step.canStart ? "" : "Pass the preceding steps to unlock.")
   }
   var avatar: some View {
-    Portrait(step: step, size: 80, concealIdentity: step.isExam).padding(4).background(Theme.bg, in: Circle()).overlay(
-      Circle().stroke(
-        completed ? Theme.mint.opacity(0.53) : highlighted ? Theme.mint : Theme.border,
-        lineWidth: step.status == "current" ? 3 : 1.5)
-    ).overlay(alignment: .bottomTrailing) {
-      if completed || !step.canStart {
-        Image(systemName: step.canStart ? "checkmark" : "lock.fill").font(.caption.bold()).frame(width: 24, height: 24)
-          .background(step.canStart ? Theme.mint : Theme.border, in: Circle()).foregroundStyle(step.canStart ? Theme.bg : Theme.text)
+    Portrait(step: step, size: 80, concealIdentity: step.isExam)
+      .opacity(!step.canStart && colorScheme == .light ? 0.6 : 1)
+      .padding(4).background(Theme.bg, in: Circle())
+      .overlay {
+        Circle().stroke(
+          completed ? Theme.mint.opacity(0.53) : highlighted ? Theme.mint : Theme.border,
+          lineWidth: step.status == "current" ? 3 : 1.5)
       }
-    }
+      .overlay(alignment: .bottomTrailing) {
+        if completed || !step.canStart {
+          Image(systemName: step.canStart ? "checkmark" : "lock.fill").font(.caption.bold()).frame(width: 24, height: 24)
+            .background(step.canStart ? Theme.mint : Theme.border, in: Circle()).foregroundStyle(step.canStart ? Theme.bg : Theme.text)
+        }
+      }
   }
 }
 struct BriefView: View {
