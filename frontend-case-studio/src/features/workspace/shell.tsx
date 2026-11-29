@@ -47,13 +47,13 @@ export function WorkspaceShell({ pathname, resumeCourseHref, account, onSignOut,
               <Button type="button" variant="ghost" className={`${styles.accountToggle} max-w-full min-w-0`}
                 aria-label={`Account for ${account.display_name}`}>
                 <CircleUserRound aria-hidden="true" className="size-5" />
-                <span className="min-w-0 truncate" title={accountName}>{accountName ?? "Educator"}</span>
-                <ChevronUp aria-hidden="true" className="ml-auto size-4 text-muted-foreground" />
+                <span className={`${styles.accountName} min-w-0 truncate`} title={accountName}>{accountName ?? "Educator"}</span>
+                <ChevronUp aria-hidden="true" className={`${styles.accountChevron} ml-auto size-4 text-muted-foreground`} />
               </Button>
             </DropdownMenu.Trigger>
             <DropdownMenu.Portal>
-              <DropdownMenu.Content align="start" side="top" sideOffset={8}
-                className="z-50 max-w-[min(18rem,calc(100vw-2rem))] min-w-40 rounded-md border bg-popover p-1.5 text-popover-foreground shadow-md">
+              <DropdownMenu.Content align="start" side="top" sideOffset={8} collisionPadding={12}
+                className={`${styles.accountMenu} z-50 max-w-[min(18rem,calc(100vw-2rem))] min-w-40 rounded-md border bg-popover p-1.5 text-popover-foreground shadow-md`}>
                 <DropdownMenu.Label className="grid gap-0.5 px-3 py-2 text-sm wrap-anywhere">
                   <span className="font-medium">{account.display_name}</span>
                   {account.email && <span className="text-xs text-muted-foreground">{account.email}</span>}

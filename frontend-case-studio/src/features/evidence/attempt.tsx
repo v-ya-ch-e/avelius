@@ -139,7 +139,7 @@ export function AttemptEvidence({api, scope, attemptId, publicationNumber, onCha
         document.getElementById("turn-"+ref.turn_id)?.focus();
       }}>“{ref.quote}”</a>;
   }
-  return <section aria-labelledby="attempt-heading" className="mt-6 space-y-5 rounded-xl border bg-secondary p-5">
+  return <section aria-labelledby="attempt-heading" className="mt-6 space-y-5 rounded-xl border bg-secondary p-3 min-[711px]:p-5 max-[711px]:wrap-anywhere">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h2 className="text-xl font-medium" id="attempt-heading">Attempt details</h2>
       <Button type="button" variant="outline" onClick={refresh}>Refresh evidence</Button>

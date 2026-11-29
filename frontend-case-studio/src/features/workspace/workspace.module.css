@@ -117,21 +117,63 @@
   .pathStatus { grid-column: 2; grid-row: 2; justify-self: end; }
 }
 @media (max-width: 710px) {
-  .shell { display: block; }
-  .sidebar { position: static; height: auto; padding: 12px 16px; gap: 8px; border-inline-end: 0; border-block-end: 1px solid var(--sidebar-border); }
-  .brand { min-height: 40px; margin: 0; padding: 0; }
-  .sidebar nav { display: flex; flex-wrap: wrap; }
-  .account { display: flex; flex-wrap: wrap; padding: 0; margin: 0; }
+  .shell {
+    display: block;
+    --workspace-gutter: .875rem;
+    padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+  }
+  .sidebar {
+    position: static;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "brand account" "nav nav";
+    align-items: center;
+    height: auto;
+    padding: max(.5rem, env(safe-area-inset-top)) var(--workspace-gutter) .625rem;
+    gap: .375rem .5rem;
+    border-inline-end: 0;
+    border-block-end: 1px solid var(--sidebar-border);
+  }
+  .brand { grid-area: brand; min-height: 40px; margin: 0; padding: 0; }
+  .brand > * { max-width: 100%; }
+  .sidebar nav { grid-area: nav; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
+  .navItem { min-height: 44px; justify-content: center; padding-inline: .375rem; overflow-wrap: anywhere; }
+  .account { grid-area: account; display: flex; align-items: center; padding: 0; margin: 0; }
   .themeToggle { margin: 0; }
-  .accountToggle { width: auto; min-height: 34px; }
-  .pathIcon { width: 32px; height: 38px; }
-  .stepRow { gap: 5px; }
-  .ordinal { width: 27px; margin: 0; }
-  .stepRow > img:last-child { display: none; }
+  .accountToggle { width: 44px; min-height: 44px; justify-content: center; border-radius: 50%; }
+  .accountName, .accountChevron { display: none; }
+  .accountMenu { border-radius: var(--radius-lg); }
+  .header { align-items: start; min-height: 0; padding-block: .75rem 0; }
+  .header[aria-hidden=true] { display: none; }
+  .breadcrumbs { flex-basis: 100%; }
+  .content { padding-block: 1.125rem max(3rem, env(safe-area-inset-bottom)); }
+  .toolbar { width: 100%; margin: 0; }
+  .toolbar > button, .toolbar > a { min-height: 44px; white-space: normal; }
+  .publicationStatus { min-height: 30px; padding-inline: .625rem; }
+  .courseHeading { gap: .75rem; margin-block-end: 1.125rem; }
+  .courseHeading button { min-height: 44px; }
+  .catalogue { padding: 0 .625rem; }
+  .pathRow { grid-template-columns: minmax(0, 1fr) auto 44px; align-items: start; padding: .875rem .375rem; }
+  .pathIntro { grid-column: 1 / 3; grid-row: 1; gap: .625rem; align-items: start; }
+  .pathIcon { width: 36px; height: 40px; }
+  .pathIcon img { max-width: 62%; }
+  .pathActions { grid-column: 3; gap: 0; padding: 0; }
+  .pathActions button { width: 44px; height: 44px; }
+  .rowChevron { display: none; }
+  .pathRow .structure { grid-column: 1; grid-row: 2; padding-inline-start: calc(36px + .625rem); }
+  .pathStatus { grid-column: 2 / -1; min-width: 0; }
+  .stepHeader button, .stepActions button { min-height: 44px; }
+  .stepRow { gap: .375rem; padding-inline: .25rem; }
+  .ordinal { width: 30px; height: 34px; margin: 0; }
+  .stepText small { flex-wrap: wrap; }
   .stepRow .chip, .stepRow .mintChip { padding-inline: 7px; }
-  .toolbar { margin: 0; }
+  .stepRow :is(.chip, .mintChip) .icon { display: none; }
+  .desktopInspector { display: none; }
 }
 @media (max-width: 420px) {
   .stepPatient { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px; width: 100%; text-align: start; }
   .stepPatient > span:last-child { justify-self: start; }
+  .toolbar:has(.publicationStatus) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .toolbar:has(.publicationStatus) > button { min-width: 0; }
+  .toolbar .publicationStatus { grid-column: 1 / -1; justify-self: start; }
 }

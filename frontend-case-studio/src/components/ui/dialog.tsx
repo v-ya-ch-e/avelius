@@ -82,6 +82,7 @@ function DialogContent({
           className
         )}
         {...props}
+        data-has-close={showCloseButton || undefined}
       >
         {children}
         {showCloseButton && (

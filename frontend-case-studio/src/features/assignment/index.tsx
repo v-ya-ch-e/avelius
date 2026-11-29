@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button"
 import {
   Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger,
 } from "@/components/ui/dialog"
+import { SelectField } from "@/components/ui/select-field"
 import type { AssignmentReview, CaseSource, Character, Step } from "@/lib/contracts"
 import { AssessmentFields } from "./assessment"
 import { LearnerBriefFields, PatientRoleFields } from "./case-fields"
@@ -43,6 +44,7 @@ export function AssignmentEditor({
   const count = step.objectives.length
   const criteria = exam ? (count === 1 ? "criterion" : "criteria") : (count === 1 ? "objective" : "objectives")
   const active = section ?? "brief"
+  const availableSections = scenarioSections.filter(key => key !== "preview" || loadSavedAssignment)
   const description = {
     brief: exam ? "Set the case and duration. Learners start with a neutral brief." : "Set what the learner sees before the call.",
     patient: "Give the patient a situation and a point of view for the call.",
@@ -73,6 +75,7 @@ export function AssignmentEditor({
     </DialogTrigger>
     <DialogContent
       showCloseButton={false}
+      data-layout="scenario"
       className={styles.dialog}
       onOpenAutoFocus={event => {
         event.preventDefault()
@@ -83,7 +86,7 @@ export function AssignmentEditor({
           <span className={styles.iconTile}><ListTree aria-hidden="true" size={21} /></span>
           <div className={styles.context}>
             <DialogTitle ref={heading} tabIndex={-1} className="focus-visible:outline-none">Scenario editor</DialogTitle>
-            <p>{step.title.trim() || (exam ? "Untitled exam" : "Untitled practice step")}</p>
+            <p className={styles.contextTitle}>{step.title.trim() || (exam ? "Untitled exam" : "Untitled practice step")}</p>
           </div>
         </div>
         <DialogClose asChild>
@@ -92,7 +95,7 @@ export function AssignmentEditor({
       </header>
       <div className={styles.layout}>
         <nav aria-label="Scenario sections" className={styles.nav}>
-          {scenarioSections.filter(key => key !== "preview" || loadSavedAssignment).map(key => {
+          {availableSections.map(key => {
             const { label, icon: Icon } = sections[key]
             return <button key={key} type="button" aria-current={active === key ? "page" : undefined}
               aria-controls="scenario-panel" onClick={() => select(key)}>
@@ -100,6 +103,11 @@ export function AssignmentEditor({
             </button>
           })}
         </nav>
+        <div className={styles.sectionPicker}>
+          <label htmlFor="scenario-section" className="sr-only">Scenario section</label>
+          <SelectField id="scenario-section" value={active} onValueChange={select}
+            options={availableSections.map(value => ({ value, label: sections[value].label }))} />
+        </div>
         <div className={styles.scroll} ref={scroll}>
           <section id="scenario-panel" className={styles.panel} aria-labelledby="scenario-panel-title">
             <div>

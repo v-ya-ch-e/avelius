@@ -9,3 +9,5 @@ The ui directory contains the reusable shadcn controls. Feature screens compose 
 `StudioNotifications` hosts the shared top overlay. `StudioNotification` uses it for brief confirmations and persistent notices with recovery actions.
 
 `StudioWordmark` displays the doubleU mark and name. The active theme sets its color and the white startup layer uses the light-surface color.
+
+`StudioViewport` keeps mobile dialogs and editor sheets within the visible area when the on-screen keyboard resizes only the visual viewport.

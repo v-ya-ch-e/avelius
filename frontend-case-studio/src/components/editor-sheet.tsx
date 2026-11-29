@@ -49,6 +49,7 @@ export function EditorSheet({
 }: EditorProps) {
   const [discard, setDiscard] = useState(false)
   const returnToEditor = useRef<HTMLElement | null>(null)
+  const heading = useRef<HTMLHeadingElement>(null)
   const modal = useModalDismiss(onCancel, returnFocus)
   useEffect(() => {
     if (!dirty) return
@@ -92,9 +93,14 @@ export function EditorSheet({
       <SheetContent
         closeButtonDisabled={busy}
         onCloseAutoFocus={modal.onCloseAutoFocus}
+        onOpenAutoFocus={event => {
+          if (!window.matchMedia("(max-width: 710px) and (pointer: coarse)").matches) return
+          event.preventDefault()
+          heading.current?.focus({ preventScroll: true })
+        }}
       >
         <SheetHeader>
-          <SheetTitle>{title}</SheetTitle>
+          <SheetTitle ref={heading} tabIndex={-1}>{title}</SheetTitle>
           <SheetDescription className="sr-only">Edit the fields and save your changes.</SheetDescription>
         </SheetHeader>
         <form

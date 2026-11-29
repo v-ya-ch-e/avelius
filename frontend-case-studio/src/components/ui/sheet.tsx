@@ -80,7 +80,7 @@ function SheetContent({
         {showCloseButton && (
           <SheetClose asChild>
             <Button type="button" variant="ghost" size="icon-lg" className="absolute top-4 right-4 text-muted-foreground"
-              aria-label="Close" disabled={closeButtonDisabled}>
+              data-sheet-close aria-label="Close" disabled={closeButtonDisabled}>
               <XIcon aria-hidden="true" className="size-5" />
             </Button>
           </SheetClose>
@@ -102,7 +102,7 @@ function SheetHeader({ className, ...props }: React.ComponentProps<"div">) {
 
 function SheetBody({ className, ...props }: React.ComponentProps<"div">) {
   return (
-    <div className={cn("min-h-0 flex-1 overflow-y-auto overscroll-contain px-7 py-5", className)} {...props} />
+    <div data-slot="sheet-body" className={cn("min-h-0 flex-1 overflow-y-auto overscroll-contain px-7 py-5", className)} {...props} />
   )
 }
 

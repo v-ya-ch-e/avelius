@@ -1,6 +1,6 @@
 "use client"
 
-import { useRef, useState, type FormEvent } from "react"
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react"
 import { createPortal } from "react-dom"
 import { Ellipsis, GripVertical } from "lucide-react"
 import { DropdownMenu } from "radix-ui"
@@ -9,6 +9,7 @@ import { Card, CardContent, CardHeader } from "@/components/ui/card"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Sheet, SheetBody, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import { Textarea } from "@/components/ui/textarea"
 import { Portrait } from "@/features/characters/portraits"
 import { lessonDescriptionLimit, orderStepsByLesson, type Character, type DraftView, type Lesson, type PathDraft, type Step } from "@/lib/contracts"
@@ -32,17 +33,31 @@ type Props = {
   busy?: boolean
 }
 
+const compactBuilder = "(max-width: 710px)"
+function subscribeToWidth(onChange: () => void) {
+  const query = window.matchMedia(compactBuilder)
+  query.addEventListener("change", onChange)
+  return () => query.removeEventListener("change", onChange)
+}
+
+type Details = { stepId?: string; lessonId: string; opener: HTMLElement; open: boolean }
+
 export function CourseBuilder({ saved, characters, selectedLessonId, selectedStepId, onSelect, onAdd, onEdit, onSave, busy }: Props) {
   const [pendingMove, setPendingMove] = useState<PathDraft | null>(null)
   const [lessonEditor, setLessonEditor] = useState<(Omit<Lesson, "id"> & { id: string | null }) | null>(null)
   const [lessonOpen, setLessonOpen] = useState(false)
   const [lessonError, setLessonError] = useState("")
+  const [details, setDetails] = useState<Details | null>(null)
+  const compact = useSyncExternalStore(subscribeToWidth, () => window.matchMedia(compactBuilder).matches, () => false)
+  const editAfterDetails = useRef<Step | null>(null)
+  const detailsTitle = useRef<HTMLHeadingElement>(null)
   const inFlight = useRef(false)
   const listRef = useRef<HTMLDivElement>(null)
   const { steps, lessons } = pendingMove ?? saved.draft
   const selected = steps.find(step => step.id === selectedStepId)
-  const activeLesson = lessons.find(lesson => lesson.id === (selected?.lesson_id ?? selectedLessonId))
-  const activeAssignment = selected && stepAssignment(selected, characters)
+  const inspectorStep = compact && details ? steps.find(step => step.id === details.stepId) : selected
+  const inspectorLesson = lessons.find(lesson => lesson.id === (compact && details ? details.lessonId : inspectorStep?.lesson_id ?? selectedLessonId))
+  const inspectorAssignment = inspectorStep && stepAssignment(inspectorStep, characters)
   const descriptionLength = [...(lessonEditor?.description?.trim() ?? "")].length
   const descriptionTooLong = descriptionLength > lessonDescriptionLimit
   const busyEditing = Boolean(busy || pendingMove || lessonEditor)
@@ -109,6 +124,68 @@ export function CourseBuilder({ saved, characters, selectedLessonId, selectedSte
     }
   }
 
+  const closeDetails = useCallback(() => {
+    setDetails(current => current && { ...current, open: false })
+  }, [])
+  const detailsOpen = details?.open
+  useEffect(() => {
+    if (!detailsOpen) return
+    window.addEventListener("popstate", closeDetails)
+    return () => window.removeEventListener("popstate", closeDetails)
+  }, [closeDetails, detailsOpen])
+
+  function finishClosingDetails(event: Event) {
+    event.preventDefault()
+    setDetails(null)
+    details?.opener.focus({ preventScroll: true })
+    const step = editAfterDetails.current
+    editAfterDetails.current = null
+    if (step) onEdit(step)
+  }
+
+  const inspectorTitle = inspectorLesson && !inspectorStep ? "Lesson details" : "Step details"
+  const inspector = inspectorStep && inspectorAssignment ? <>
+    <div key={inspectorStep.id} className={styles.stepOverviewHeader} data-studio-enter>
+      <div className={styles.stepOverview}>
+        <h3>{inspectorStep.title}</h3>
+        {inspectorLesson && <p className={styles.examNote}>{inspectorLesson.title}</p>}
+        <div className={styles.metadata}>
+          <StepModeChip mode={inspectorStep.mode} />
+          {!inspectorAssignment.character && <Chip icon="person">{inspectorAssignment.patient}</Chip>}
+          <Chip icon="difficulty" className={inspectorAssignment.difficulty && styles[inspectorAssignment.difficulty]}>
+            {inspectorAssignment.level}
+          </Chip>
+        </div>
+      </div>
+      {inspectorAssignment.character && <div className={styles.stepPatient}>
+        <span className={styles.stepAvatar}>
+          <Portrait name={inspectorAssignment.patient} portraitKey={inspectorAssignment.character.portrait_key} size={64} decorative />
+        </span>
+        <span>{inspectorAssignment.patient}</span>
+      </div>}
+    </div>
+    <div key={`objectives-${inspectorStep.id}`} className={styles.objectives} data-studio-enter>
+      <h4><WorkspaceIcon name="objectives" />{inspectorStep.mode === "practice" ? "Practice objectives" : "Exam grading criteria"}</h4>
+      {inspectorStep.objectives.length ? <ul>{inspectorStep.objectives.map(objective =>
+        <li key={objective.id}>{inspectorStep.mode === "practice" ? objective.public_focus : objective.demonstrated}</li>)}</ul>
+        : <p>{inspectorStep.mode === "practice" ? "No objectives assigned." : "No grading criteria assigned."}</p>}
+    </div>
+    <div className={styles.stepActions}>
+      <Button size="sm" onClick={() => {
+        if (compact && details) {
+          editAfterDetails.current = inspectorStep
+          closeDetails()
+        } else onEdit(inspectorStep)
+      }} disabled={locked}><WorkspaceIcon name="edit" />{inspectorStep.mode === "practice" ? "Edit step" : "Edit exam"}</Button>
+    </div>
+  </> : inspectorLesson ? (
+    <div key={inspectorLesson.id} className={styles.stepOverview} data-studio-enter>
+      <h3>{inspectorLesson.title}</h3>
+      {inspectorLesson.description && <p className="whitespace-pre-wrap wrap-anywhere text-muted-foreground">{inspectorLesson.description}</p>}
+      <p className={styles.examNote}>Select a step in this lesson to inspect its assignment.</p>
+    </div>
+  ) : <p>Select or add a step to inspect its assignment.</p>
+
   return <section aria-labelledby="builder-title">
     <div className={styles.builder}>
       <Card className={`${styles.builderPanel} border-0 shadow-none`}>
@@ -144,6 +221,11 @@ export function CourseBuilder({ saved, characters, selectedLessonId, selectedSte
                   </Button>}
                   <LessonHeading id={`lesson-${lesson.id}`} count={members.length} title={
                     <WorkspaceLink href={builderHref(saved.path_id, null, lesson.id)} allowNavigation={() => !locked}
+                      scroll={compact ? false : undefined} aria-haspopup={compact ? "dialog" : undefined}
+                      onNavigate={compact ? () => {
+                        const opener = document.getElementById(`lesson-${lesson.id}`)?.querySelector("a")
+                        if (opener) setDetails({ lessonId: lesson.id, opener, open: true })
+                      } : undefined}
                       aria-current={selectedLessonId === lesson.id && !selected ? "location" : undefined}
                       className="rounded-sm underline-offset-4 hover:underline">
                       {lessonIndex + 1}. {lesson.title}
@@ -190,10 +272,13 @@ export function CourseBuilder({ saved, characters, selectedLessonId, selectedSte
                     </Button>}
                   <Button type="button" variant="ghost" className={styles.stepRow}
                     aria-disabled={locked || undefined} aria-pressed={step.id === selected?.id}
-                    aria-haspopup={step.id === selected?.id ? "dialog" : undefined}
-                    onClick={() => {
+                    aria-haspopup={compact || step.id === selected?.id ? "dialog" : undefined}
+                    onClick={event => {
                       if (locked) return
-                      if (step.id === selected?.id) onEdit(step)
+                      if (compact) {
+                        if (step.id !== selected?.id) onSelect(step.id)
+                        setDetails({ stepId: step.id, lessonId: lesson.id, opener: event.currentTarget, open: true })
+                      } else if (step.id === selected?.id) onEdit(step)
                       else onSelect(step.id)
                     }}>
                     <LessonStepContent step={step} order={order + 1} characters={characters} />
@@ -205,50 +290,23 @@ export function CourseBuilder({ saved, characters, selectedLessonId, selectedSte
           })}
         </CardContent>
       </Card>
-      <Card className={`${styles.builderPanel} border-0 shadow-none`}>
+      {!compact && <Card className={`${styles.builderPanel} ${styles.desktopInspector} border-0 shadow-none`}>
         <CardHeader className={styles.stepHeader}>
-          <h2>{activeLesson && !selected ? "Lesson details" : "Step details"}</h2>
+          <h2>{inspectorTitle}</h2>
         </CardHeader>
-        <CardContent className={styles.inspector}>
-          {selected && activeAssignment ? <>
-            <div key={selected.id} className={styles.stepOverviewHeader} data-studio-enter>
-              <div className={styles.stepOverview}>
-                <h3>{selected.title}</h3>
-                {activeLesson && <p className={styles.examNote}>{activeLesson.title}</p>}
-                <div className={styles.metadata}>
-                  <StepModeChip mode={selected.mode} />
-                  {!activeAssignment.character && <Chip icon="person">{activeAssignment.patient}</Chip>}
-                  <Chip icon="difficulty" className={activeAssignment.difficulty && styles[activeAssignment.difficulty]}>
-                    {activeAssignment.level}
-                  </Chip>
-                </div>
-              </div>
-              {activeAssignment.character && <div className={styles.stepPatient}>
-                <span className={styles.stepAvatar}>
-                  <Portrait name={activeAssignment.patient} portraitKey={activeAssignment.character.portrait_key} size={64} decorative />
-                </span>
-                <span>{activeAssignment.patient}</span>
-              </div>}
-            </div>
-            <div key={`objectives-${selected.id}`} className={styles.objectives} data-studio-enter>
-              <h4><WorkspaceIcon name="objectives" />{selected.mode === "practice" ? "Practice objectives" : "Exam grading criteria"}</h4>
-              {selected.objectives.length ? <ul>{selected.objectives.map(objective =>
-                <li key={objective.id}>{selected.mode === "practice" ? objective.public_focus : objective.demonstrated}</li>)}</ul>
-                : <p>{selected.mode === "practice" ? "No objectives assigned." : "No grading criteria assigned."}</p>}
-            </div>
-            <div className={styles.stepActions}>
-              <Button size="sm" onClick={() => onEdit(selected)} disabled={locked}><WorkspaceIcon name="edit" />{selected.mode === "practice" ? "Edit step" : "Edit exam"}</Button>
-            </div>
-          </> : activeLesson ? (
-            <div key={activeLesson.id} className={styles.stepOverview} data-studio-enter>
-              <h3>{activeLesson.title}</h3>
-              {activeLesson.description && <p className="whitespace-pre-wrap wrap-anywhere text-muted-foreground">{activeLesson.description}</p>}
-              <p className={styles.examNote}>Select a step in this lesson to inspect its assignment.</p>
-            </div>
-          ) : <p>Select or add a step to inspect its assignment.</p>}
-        </CardContent>
-      </Card>
+        <CardContent className={styles.inspector}>{inspector}</CardContent>
+      </Card>}
     </div>
+    {compact && details && <Sheet open={details.open} onOpenChange={open => { if (!open) closeDetails() }}>
+      <SheetContent side="bottom" aria-describedby={undefined} onCloseAutoFocus={finishClosingDetails}
+        onOpenAutoFocus={event => {
+          event.preventDefault()
+          detailsTitle.current?.focus({ preventScroll: true })
+        }}>
+        <SheetHeader><SheetTitle ref={detailsTitle} tabIndex={-1}>{inspectorTitle}</SheetTitle></SheetHeader>
+        <SheetBody className={styles.inspector}>{inspector}</SheetBody>
+      </SheetContent>
+    </Sheet>}
     {lessonEditor && <Dialog open={lessonOpen} onOpenChange={open => { if (!busy) setLessonOpen(open) }}>
       <DialogContent showCloseButton={!busy} onCloseAutoFocus={event => {
         event.preventDefault()

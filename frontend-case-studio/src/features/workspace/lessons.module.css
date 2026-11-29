@@ -91,3 +91,16 @@
 .menu [role=menuitem] { padding: 6px 8px; border-radius: 4px; font-size: .875rem; outline: none; }
 .menu [data-highlighted] { background: var(--accent); }
 .menu [data-disabled] { opacity: .5; }
+
+@media (max-width: 710px) {
+  .lesson { --lesson-header-inset: .25rem; --lesson-handle-size: 2.75rem; }
+  .header { gap: .25rem; }
+  .header h3 a { display: flex; align-items: center; min-height: 44px; }
+  .actions { gap: .125rem; }
+  .actions button, .handle { min-height: 44px; }
+  .actions [data-size=icon], .handle { min-width: 44px; }
+  .stepList { margin-inline-start: .25rem; }
+  .step { grid-template-columns: 44px minmax(0, 1fr); padding-inline-start: 0; }
+  .step:not(:has(.handle)) { grid-template-columns: 6px minmax(0, 1fr); }
+  .menu [role=menuitem] { display: flex; align-items: center; min-height: 44px; }
+}
