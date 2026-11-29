@@ -25,6 +25,8 @@ deploy/studio-stack.sh studio-local
 
 Open `https://studio.localhost:58443` with the disposable CA at `/tmp/studio-local-studio-ca.crt` trusted by your browser. The stack enables fictional account signup and enrollment and accepts scoped short-lived credentials from the fixture issuer. Set `STUDIO_ACCOUNT_ACCESS_SECONDS` before starting the stack to exercise native credential expiry. The same CA verifies private Cases resolution through port 8443. To discard this project's fixture data, run `deploy/studio-stack.sh studio-local down`. [Fixture issuer](../backend/tools/README.md) · [Account smoke checks](../docs/smoke.md#accounts-and-enrollment)
 
+From `frontend-case-studio`, `npm run dev:accounts` starts the same `studio-local` project. Use its HTTPS address for account sign-in and registration.
+
 Set `STUDIO_SIGNUP_ENABLED=0` or `STUDIO_ENROLLMENT_OPEN=0` and start the same project to rehearse each pause with its existing data. Set `AVELIUS_IOS_APP_ID` and `AVELIUS_IOS_INSTALL_URL` to verify the association JSON and the optional distribution link on the isolated stack.
 
 [studio.fixture.env](studio.fixture.env) supplies disposable interpolation values for `docker compose --env-file deploy/studio.fixture.env -f deploy/compose.yaml config --quiet`. An earlier serving release can be restored from its own packaged manifest.

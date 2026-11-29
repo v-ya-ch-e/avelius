@@ -9,6 +9,7 @@
   "packageManager": "npm@11.19.1",
   "scripts": {
     "dev": "next dev",
+    "dev:accounts": "../deploy/studio-stack.sh studio-local",
     "lint": "eslint . --max-warnings=0",
     "typecheck": "next typegen && tsc --noEmit",
     "test:unit": "vitest run",

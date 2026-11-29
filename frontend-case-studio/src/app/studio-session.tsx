@@ -413,6 +413,7 @@ function StudioWorkspaceSession({ pathname, children }: { pathname: string | nul
         </Context.Provider>
       ) : !restoring && (legacyOpen ? (
         <StudioLegacySignIn onSignIn={token => enterLegacy(token, true)} sessionError={problem?.message}
+          localAccountUrl={process.env.NEXT_PUBLIC_STUDIO_LOCAL_ACCOUNT_URL}
           onRetrySession={problem?.retry === "legacy" ? () => {
             const token = legacyCredential()
             if (token) resumeLegacy(token)

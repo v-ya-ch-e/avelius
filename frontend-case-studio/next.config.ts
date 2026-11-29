@@ -11,8 +11,12 @@ export default function config(phase: string): NextConfig {
     agentRules: false,
     devIndicators: false,
     skipTrailingSlashRedirect: true,
+    env: { NEXT_PUBLIC_STUDIO_LOCAL_ACCOUNT_URL: `https://studio.localhost:${process.env.STUDIO_PORT || "58443"}/` },
     async rewrites() {
-      return [{ source: "/v2/:path*", destination: "https://doubleu.team/v2/:path*" }]
+      return [{
+        source: "/v2/:section(studio|paths|attempts)/:path*",
+        destination: "https://doubleu.team/v2/:section/:path*",
+      }]
     },
   }
 }

@@ -4,14 +4,22 @@ Case Studio is the educator workspace for doubleU. Next.js exports five fixed Ap
 
 ## Run locally
 
-Use Node 24.22.3 and its bundled npm 11.19.1. From this directory run the following commands.
+For educator registration and email sign-in, start the disposable HTTPS workspace from this directory. It uses local fictional data and a persistent Compose volume.
+
+```sh
+npm run dev:accounts
+```
+
+Open the URL printed by the script using the disposable CA. The default is `https://studio.localhost:58443`. For a custom port, pass the same `STUDIO_PORT` to the HTTPS stack and the Next.js development server. [Local HTTPS setup](../deploy/README.md)
+
+For hot reload, use Node 24.22.3 and its bundled npm 11.19.1.
 
 ```sh
 npm ci
 npm run dev
 ```
 
-The Next.js development server forwards `/v2` requests to `https://doubleu.team`. Use the [disposable TLS stack](../deploy/README.md) for local account and authoring checks against an API that accepts the same local origin.
+The Next.js development server forwards the workspace API to `https://doubleu.team` for use with a scoped team credential. Its sign-in screen links to the local HTTPS workspace for account registration and sessions.
 
 ## Verify the export
 
