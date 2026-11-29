@@ -5,7 +5,7 @@ import { useSearchParams, useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { StepEditor } from "@/features/steps"
 import { BuilderToolbar, CourseBuilder, builderHref } from "@/features/workspace"
-import { CourseBreadcrumb, type CourseCrumb } from "@/features/workspace/course-breadcrumb"
+import { CourseBreadcrumb } from "@/features/workspace/course-breadcrumb"
 import { PublishDialog } from "@/features/publication"
 import { StudioWorkspace } from "../studio-workspace"
 import { useStudioRead, StudioError } from "@/lib/api"
@@ -89,12 +89,6 @@ function BuilderScreen({
   useEffect(() => {
     rememberCourse({ pathId: saved.path_id, lessonId, stepId })
   }, [rememberCourse, saved.path_id, lessonId, stepId])
-  const breadcrumbs: CourseCrumb[] = [
-    { label: "Courses", href: "/paths/" },
-    { label: saved.draft.title, href: lesson ? builderHref(saved.path_id) : undefined },
-  ]
-  if (lesson) breadcrumbs.push({ label: lesson.title, href: step ? builderHref(saved.path_id, null, lesson.id) : undefined })
-  if (step) breadcrumbs.push({ label: step.title })
   const editing = overlay?.kind === "step" ? overlay.stepId : null
   const record = useCallback(
     (draft: StepEdits | null) =>
@@ -186,7 +180,9 @@ function BuilderScreen({
   return (
     <StudioWorkspace
       location="builder"
-      breadcrumbs={<CourseBreadcrumb items={breadcrumbs} />}
+      breadcrumbs={<CourseBreadcrumb items={[
+        { label: "Courses", href: "/paths/" }, { label: saved.draft.title },
+      ]} />}
       toolbar={
         <BuilderToolbar
           status={status}
