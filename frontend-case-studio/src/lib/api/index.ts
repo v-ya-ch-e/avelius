@@ -109,7 +109,6 @@ class EducatorClient {
     previous.forEach(id=>{if(!present.has(id)) this.revoke(kind,id)});
     returned.forEach(id=>this.#known[kind].add(id));
   }
-  portrait(key: string, signal?: AbortSignal) { return this.transport.portrait(key, signal); }
   async workspace(signal?: AbortSignal) {
     const previous=new Set(this.#known.path);
     const opened=this.#listRevision.path;

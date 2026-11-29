@@ -12,26 +12,20 @@ HEARTBEAT = Path("/tmp/avelius-worker-heartbeat")
 
 
 def run():
-    from . import assessment_jobs, attempts_v2, jobs, lifecycle, retention, review
-    from .events import finalize_handler
+    from . import assessment_jobs, attempts_v2, retention
 
-    handlers = {"close": lifecycle.close_handler, "finalize": finalize_handler,
-                "review": review.review_handler}
     next_expiry = next_purge = 0.0
     while True:
         now = time.monotonic()
         try:
             if now >= next_expiry:
-                lifecycle.expire_calls()
                 attempts_v2.expire_calls()
                 next_expiry = now + 1
             if now >= next_purge:
                 retention.maintain()
                 next_purge = now + 30
             HEARTBEAT.touch(mode=0o600)
-            legacy_work = jobs.run_once(handlers)
-            path_work = assessment_jobs.run_once()
-            if legacy_work or path_work:
+            if assessment_jobs.run_once():
                 continue
         except SQLAlchemyError:
             # Roll back through app.db.transaction and retry without logging query parameters.

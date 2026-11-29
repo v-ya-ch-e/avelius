@@ -10,12 +10,7 @@ from avelius_contracts.examples import example, example_v2
 
 
 @pytest.mark.parametrize(("name", "model"), [
-    ("draft", m.Draft), ("preview_bundle", m.Bundle), ("bundle", m.Bundle),
-    ("brief", m.Brief), ("publication", m.Publication), ("attempt", m.Attempt),
-    ("join_webrtc", m.Join), ("join_websocket", m.Join), ("client_event", m.ClientEvent),
-    ("turn", m.Turn), ("disclosure_event", m.DisclosureEvent), ("review", m.Review),
-    ("stats", m.Stats), ("resolve_preview", m.Resolve), ("resolve_published", m.Resolve),
-    ("objectives", m.Objectives), ("error", m.ErrorEnvelope),
+    ("attempt", m.Attempt), ("turn", m.Turn), ("review", m.Review), ("error", m.ErrorEnvelope),
 ])
 def test_contract_example(name, model):
     adapter = TypeAdapter(model)
@@ -34,17 +29,6 @@ def test_attempt_timestamps_are_utc(model, payload):
     assert tuple(attempt[key] for key in ("created_at", "started_at", "ended_at")) == (
         "2026-11-28T12:00:00Z", "2026-11-28T12:01:00Z", "2026-11-28T12:02:00Z"
     )
-
-
-def test_pin_and_transport_discriminators():
-    assert m.Bundle.model_validate(example("preview_bundle")).version_id is None
-    assert m.Bundle.model_validate(example("bundle")).version_id
-    with pytest.raises(ValidationError):
-        m.Bundle.model_validate(dict(example("bundle"), version_id=None))
-    with pytest.raises(ValidationError):
-        TypeAdapter(m.Join).validate_python(dict(example("join_webrtc"), transport="websocket"))
-    with pytest.raises(ValidationError):
-        m.Resolve.model_validate({"draft_revision": 1, **example("resolve_published")})
 
 
 def test_owned_database_and_isolation():

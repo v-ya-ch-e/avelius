@@ -6,9 +6,13 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 FIXTURE_PUBLIC = "A6EHv/POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg="
 
 
+def local_http_enabled():
+    return os.getenv("LOCAL_HTTP") == "1"
+
+
 def public_key():
     encoded = os.getenv("DEMO_PUBLIC_KEY")
-    if not encoded and os.getenv("ADAPTER_MODE") == "fixture" and os.getenv("LOCAL_HTTP") == "1":
+    if not encoded and local_http_enabled():
         encoded = FIXTURE_PUBLIC
     if not encoded:
         raise ValueError("Missing verification key")

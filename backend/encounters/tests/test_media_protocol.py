@@ -53,7 +53,7 @@ def test_server_owned_websocket_sends_one_card_and_reports_upstream_loss():
 
 def test_mismatched_model_pin_stops_before_card_or_upstream_admission(monkeypatch):
     from types import SimpleNamespace
-    from app import realtime
+    from app import live, realtime
     class Peer:
         async def receive(self):
             return {"type":"session.created", "session":{"id":"voice","model":"different-model"}}
@@ -63,12 +63,12 @@ def test_mismatched_model_pin_stops_before_card_or_upstream_admission(monkeypatc
         with pytest.raises(MediaFault):
             await configure(Peer(), {"voice":"coral"}, "approved-model")
         monkeypatch.setenv("AVELIUS_VOICE_MODE", "openai")
-        monkeypatch.setenv("OPENAI_REALTIME_MODEL", "gpt-realtime-approved-2026-01-01")
+        monkeypatch.setenv("OPENAI_REALTIME_MODEL", "gpt-live-1.1")
         monkeypatch.setenv("OPENAI_REALTIME_API_KEY", "fictional")
         monkeypatch.setenv("AVELIUS_OPENAI_RETENTION_VERIFIED", "1")
         monkeypatch.setenv("AVELIUS_VOICE_MAX_SECONDS", "10")
-        monkeypatch.setenv("AVELIUS_PROVIDER_CONFIG_VERSION", "realtime-en-v1/gpt-realtime-approved-2026-01-01")
-        monkeypatch.setattr(realtime, "open_realtime", lambda *args: pytest.fail("An upstream was opened"))
+        monkeypatch.setenv("AVELIUS_PROVIDER_CONFIG_VERSION", realtime.LIVE_CONFIG_VERSION)
+        monkeypatch.setattr(live, "open_live", lambda *args: pytest.fail("An upstream was opened"))
         with pytest.raises(MediaFault):
             async with realtime.open_peer(SimpleNamespace(provider_config_version="realtime-en-v1/old")):
                 pass

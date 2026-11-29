@@ -6,8 +6,7 @@ from sqlalchemy import delete
 
 from avelius_contracts.examples import example_v2
 from app import assessment_jobs as queue
-from app.db import transaction
-from app.jobs import utcnow
+from app.db import transaction, utcnow
 from app.models_v2 import PathAttempt, PathObservation, PathReview, TranscriptSnapshot
 
 

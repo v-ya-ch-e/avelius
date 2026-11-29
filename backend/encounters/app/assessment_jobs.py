@@ -1,5 +1,6 @@
 """Coalesced path observations and revision-fenced, higher-priority final assessments."""
 import os
+from dataclasses import dataclass
 from datetime import timedelta
 from uuid import UUID, uuid4
 
@@ -11,11 +12,22 @@ from avelius_contracts.access import Claims, SafeError, user_auth
 from avelius_contracts import v2
 from .assessment import AssessmentError, Sample, assess
 from .attempts_v2 import assessment_detail, current_review, get_attempt, incomplete_exam, not_found
-from .db import transaction
-from .jobs import Lease, MAX_TRIES, utcnow
+from .db import transaction, utcnow
 from .models_v2 import PathAttempt, PathJob, PathObservation, PathReview, PathWorkerState, TranscriptSnapshot
 
 router = APIRouter()
+MAX_TRIES = 4
+
+
+@dataclass(frozen=True)
+class Lease:
+    attempt_id: UUID
+    kind: str
+    revision: int
+    id: UUID
+    tries: int
+
+
 LEASE_TIME = timedelta(seconds=60)
 
 

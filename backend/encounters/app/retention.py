@@ -4,8 +4,7 @@ from datetime import timedelta
 
 from sqlalchemy import delete, update
 
-from .db import transaction
-from .jobs import utcnow
+from .db import transaction, utcnow
 from .models import Attempt
 from .models_v2 import PathAttempt, PathWorkerState
 
@@ -19,17 +18,18 @@ def retention_days():
 
 def maintain(now=None):
     timestamp = now or utcnow()
+    cutoff = timestamp - timedelta(days=retention_days())
     with transaction() as session:
         session.execute(update(Attempt).where(
             Attempt.join_secret_enc.is_not(None), Attempt.join_expires_at <= timestamp
         ).values(join_secret_enc=None))
         session.execute(delete(Attempt).where(
-            Attempt.created_at <= timestamp - timedelta(days=retention_days())))
+            Attempt.created_at <= cutoff))
         session.execute(update(PathAttempt).where(
             PathAttempt.ticket_nonce.is_not(None), PathAttempt.ticket_expires_at <= timestamp
         ).values(ticket_nonce=None, ticket_expires_at=None))
         session.execute(delete(PathAttempt).where(
-            PathAttempt.created_at <= timestamp - timedelta(days=retention_days())))
+            PathAttempt.created_at <= cutoff))
         session.execute(delete(PathWorkerState).where(
             PathWorkerState.key.like("voice-issuance:%"),
-            PathWorkerState.updated_at <= timestamp - timedelta(days=retention_days())))
+            PathWorkerState.updated_at <= cutoff))

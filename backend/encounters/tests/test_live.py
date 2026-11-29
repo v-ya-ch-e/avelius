@@ -154,7 +154,7 @@ def test_live_pin_and_retention_gate(monkeypatch):
     assert not realtime.available()
     monkeypatch.setenv("AVELIUS_OPENAI_RETENTION_VERIFIED", "1")
     assert realtime.available()
-    assert realtime.config_version("gpt-live-1.1") == "live-en-v1/gpt-live-1.1"
+    assert realtime.LIVE_CONFIG_VERSION == "live-en-v1/gpt-live-1.1"
 
 
 def test_live_listening_silence_and_late_input_caption_do_not_cut_the_reply():

@@ -16,7 +16,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 
-from avelius_contracts.access import Claims, SafeError, adapter_auth, educator, install, learner, require_case, service_auth
+from avelius_contracts.access import Claims, SafeError, educator, install, learner, require_case, service_auth
 from avelius_contracts.models import Wire
 from avelius_contracts.keys import FIXTURE_PUBLIC
 from app.main import app
@@ -46,7 +46,6 @@ def studio():
 
 
 @probe.get("/service", dependencies=[Depends(service_auth)])
-@probe.get("/adapter", dependencies=[Depends(adapter_auth)])
 def private():
     return {}
 
@@ -98,7 +97,7 @@ def test_subject_role_scope_and_private_boundaries(signed):
     assert client.post(f"/case/{UUID(int=2)}/visitor", **args).status_code == 404
     assert client.post(f"/case/{CASE}/peer", **args).status_code == 404
     assert client.get("/studio", headers=headers(signed)).status_code == 403
-    for route, credential in [("/service","local-service-aaaaaaaaaaaaaaaaaaaaaaaa"),("/adapter","local-adapter-aaaaaaaaaaaaaaaaaaaaaaaa")]:
+    for route, credential in [("/service","local-service-aaaaaaaaaaaaaaaaaaaaaaaa")]:
         assert client.get(route, headers=headers(signed)).status_code == 401
         assert client.get(route, headers=headers(credential)).status_code == 200
         assert client.post(path, json=args["json"], headers=headers(credential)).status_code == 401
@@ -159,7 +158,7 @@ def test_v2_wire_examples_and_public_boundaries():
         "characters": list[v2.Character], "draft": v2.PathDraft, "publish": v2.Publish,
         "publication": v2.Publication, "path": v2.PublicPath, "practice_brief": v2.Brief,
         "exam_brief": v2.Brief, "bundle": v2.Bundle, "start": v2.Start, "attempt": v2.Attempt,
-        "join": v2.Join, "resolve": v2.Resolve, "resolve_preview": v2.Resolve, "end": v2.End,
+        "join": v2.Join, "resolve": v2.Resolve, "end": v2.End,
         "replay": v2.Replay, "progress": v2.Progress, "transcript": v2.Transcript,
         "review": v2.Review, "error": ErrorEnvelope,
     }

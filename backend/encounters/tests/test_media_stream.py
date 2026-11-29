@@ -86,6 +86,8 @@ def test_live_mode_requires_explicit_time_model_project_and_key(monkeypatch):
     monkeypatch.setenv("AVELIUS_OPENAI_RETENTION_VERIFIED", "1")
     assert not available()
     monkeypatch.setenv("AVELIUS_VOICE_MAX_SECONDS", "60")
+    assert not available()
+    monkeypatch.setenv("OPENAI_REALTIME_MODEL", "gpt-live-1.1")
     assert available()
     monkeypatch.setenv("AVELIUS_VOICE_MAX_SECONDS", "-1")
     assert not available()

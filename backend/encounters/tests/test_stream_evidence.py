@@ -77,11 +77,12 @@ def test_websocket_one_ticket_safe_playout_cutoff_and_late_correction(call):
         assert student["speaker"] == "student" and "how many doses" in student["text"]
         assert ws.receive_json()["type"] == "audio"
         final = ws.receive_json()
-        event = {"type": "cutoff", "samples": 0, "epoch": 1, "event_id": str(uuid4()), "turn_id": final["turn_id"]}
-        assert client.post(url + "/events", headers=headers, json=event).status_code == 200
-        assert client.post(url + "/events", headers=headers, json=event).status_code == 200
-        assert client.post(url + "/events", headers=headers, json=event | {"samples": 20}).status_code == 409
-        assert client.post(url + "/events", headers=headers, json=event | {"epoch": 2, "event_id": str(uuid4())}).status_code == 409
+        assert final["type"] == "audio_end"
+        receipt = {"type": "cutoff", "samples": 0, "turn_id": final["turn_id"]}
+        ws.send_json(receipt)
+        ws.send_json(receipt)
+        ws.send_json({"type": "ping"})
+        assert ws.receive_json() == {"type": "pong"}
         assert client.post(url + "/end", headers=headers, json={"reason": "ended_by_student"}).is_success
         assert ws.receive_json() == {"type": "state", "state": "ended"}
     original = client.get(url + "/transcript", headers=headers).json()
@@ -105,10 +106,9 @@ def test_websocket_one_ticket_safe_playout_cutoff_and_late_correction(call):
     assert new["turns"][0]["text"] == corrected
     assert client.get(url + "/transcript", params={"revision": original["revision"]}, headers=headers).json() == original
     assert client.get(url + "/transcript", headers=path_token("another", paths=[pin.path_id])).status_code == 404
-    assert client.post(url + "/events", headers=headers, json=event).status_code == 200
 
 
-def test_resume_only_original_peer_and_reject_old_epoch(call):
+def test_resume_only_original_peer_with_new_epoch(call):
     client, headers, aid, _ = call
     url = f"/v2/attempts/{aid}"
     join = client.post(url + "/join", headers=headers).json()
@@ -118,7 +118,7 @@ def test_resume_only_original_peer_and_reject_old_epoch(call):
         ws.send_json({"type":"audio", "seq":0, "pcm":"AAA="})
         assert ws.receive_json()["speaker"] == "student"
         ws.receive_json()
-        final = ws.receive_json()
+        assert ws.receive_json()["type"] == "audio_end"
         with transaction() as session:
             original = session.get(PathAttempt, aid).provider_id
         ws.close()
@@ -134,9 +134,6 @@ def test_resume_only_original_peer_and_reject_old_epoch(call):
         with transaction() as session:
             attempt = session.get(PathAttempt, aid)
             assert attempt.provider_id == original and attempt.media_epoch == 2
-        res = client.post(url + "/events", headers=headers, json={"type":"played", "turn_id":final["turn_id"],
-                          "samples":final["samples"], "epoch":1, "event_id":str(uuid4())})
-        assert res.status_code == 409
         ws.send_json({"type": "ping"})
         assert ws.receive_json() == {"type": "pong"}
         client.post(url + "/end", headers=headers, json={"reason": "ended_by_student"})

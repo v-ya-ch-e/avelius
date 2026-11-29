@@ -13,7 +13,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, ValidationError
 from starlette.exceptions import HTTPException
 
-from .keys import public_key
+from .keys import local_http_enabled, public_key
 
 bearer = HTTPBearer(auto_error=False)
 
@@ -84,19 +84,11 @@ def educator(claims: Claims = Depends(user_auth)) -> Claims:
     return claims
 
 
-def _private(credentials, setting):
+def service_auth(credentials: HTTPAuthorizationCredentials | None = Depends(bearer)):
     token = _token(credentials)
-    expected = os.environ.get(setting)
+    expected = os.getenv("SERVICE_TOKEN")
     if not expected or not hmac.compare_digest(token.encode(), expected.encode()):
         raise SafeError(401, "unauthorized", "Authentication required.")
-
-
-def service_auth(credentials: HTTPAuthorizationCredentials | None = Depends(bearer)):
-    _private(credentials, "SERVICE_TOKEN")
-
-
-def adapter_auth(credentials: HTTPAuthorizationCredentials | None = Depends(bearer)):
-    _private(credentials, "ADAPTER_TOKEN")
 
 
 def response(error: SafeError):
@@ -122,8 +114,7 @@ def field_path(loc):
 def install(app: FastAPI):
     @app.middleware("http")
     async def secure_response(request: Request, call_next):
-        local_fixture = os.getenv("LOCAL_HTTP") == "1" and os.getenv("ADAPTER_MODE") == "fixture"
-        if request.url.scheme != "https" and not local_fixture and request.url.path != "/health":
+        if request.url.scheme != "https" and not local_http_enabled() and request.url.path != "/health":
             return response(SafeError(403, "tls_required", "Use a secure connection."))
         try:
             result = await call_next(request)

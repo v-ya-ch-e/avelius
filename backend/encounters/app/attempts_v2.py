@@ -4,34 +4,37 @@ import hmac
 import os
 from dataclasses import dataclass
 from datetime import UTC, timedelta
-from pathlib import Path
+from typing import Annotated
 from uuid import UUID, uuid4
 
 from avelius_contracts import v2
-from avelius_contracts.access import Claims, SafeError, educator, learner, require_path, user_auth
-from fastapi import APIRouter, Depends, Request
+from avelius_contracts.access import Claims, SafeError, learner, require_path, user_auth
+from fastapi import APIRouter, Depends, Header, Request
 from sqlalchemy import and_, func, or_, select
 
 from . import cases_client, realtime
-from .attempts import Preview, StartKey, lock_key
-from .db import transaction
-from .jobs import utcnow
-from .lifecycle import seconds
+from .db import lock_key, transaction, utcnow
+from .drain import DRAIN_FILE
 from .models_v2 import PathAttempt, PathReview, PathWorkerState, TranscriptSnapshot
 
 router = APIRouter()
 PASS_PERCENT = 50
+StartKey = Annotated[UUID, Header(alias="Idempotency-Key")]
 
 
-def require_admissions(pin=None):
+def seconds(setting, default):
+    return timedelta(seconds=max(1, int(os.getenv(setting, default))))
+
+
+def require_admissions(pinned_version=None):
     mode = os.getenv("AVELIUS_VOICE_MODE")
     if (os.getenv("AVELIUS_V2_ADMISSIONS") != "1" or mode not in {"fixture", "openai"}
-            or not realtime.available() or Path("/tmp/avelius-draining").exists()):
+            or not realtime.available() or DRAIN_FILE.exists()):
         raise SafeError(503, "admissions_paused", "New calls are temporarily unavailable.")
     config_version = os.getenv("AVELIUS_PROVIDER_CONFIG_VERSION")
     if mode == "openai" and (os.getenv("AVELIUS_OPENAI_PROJECT_VERIFIED") != "1"
-                            or config_version != realtime.config_version(os.getenv("OPENAI_REALTIME_MODEL", ""))
-                            or (pin is not None and pin["provider_config_version"] != config_version)
+                            or config_version != realtime.LIVE_CONFIG_VERSION
+                            or (pinned_version is not None and pinned_version != config_version)
                             or not all(os.getenv(name) for name in ("AVELIUS_VOICE_DAILY_CALLS", "MAX_GLOBAL_CALLS",
                                                                     "MAX_SIMULTANEOUS_CALLS", "MAX_JOINS_PER_MINUTE"))):
         raise SafeError(503, "voice_unavailable", "Call connection is unavailable.")
@@ -108,46 +111,35 @@ def step_eligibility(steps, passed):
         can_start = can_start and completed
 
 
-def create_attempt(path_id, step_id, selector, start_key, claims):
+@router.post("/v2/attempts", status_code=201)
+def start(body: v2.Start, start_key: StartKey, claims: Claims = Depends(learner)) -> v2.Attempt:
+    path_id, step_id, publication_id = body.path_id, body.step_id, body.expected_publication_id
     require_path(claims, path_id)
     with transaction() as session:
         existing = keyed_attempt(session, claims.sub, start_key)
         if existing is not None:
-            if (existing.mode == "replay" or existing.path_id != path_id or existing.step_id != step_id
-                    or existing.publication_id != selector.expected_publication_id
-                    or (selector.draft_revision is not None and existing.draft_revision != selector.draft_revision)):
+            if (existing.mode not in {"practice", "exam"}
+                    or (existing.path_id, existing.step_id, existing.publication_id) != (path_id, step_id, publication_id)):
                 raise SafeError(409, "key_reused", "Use a new key for a new attempt.")
             return project(existing)
         require_admissions()
-        pin = cases_client.resolve_step(path_id, step_id, selector)
-        if selector.expected_publication_id is not None:
-            path = cases_client.published_path(path_id, selector.expected_publication_id)
-            passed = passed_steps(session, claims.sub, path_id, selector.expected_publication_id)
-            can_start = next((allowed for candidate, _, allowed in step_eligibility(path.steps, passed)
-                              if candidate == step_id), None)
-            if can_start is None:
-                raise not_found()
-            if not can_start:
-                raise SafeError(409, "step_locked",
-                                f"Score at least {PASS_PERCENT}% on each preceding case to unlock this one.")
+        pin = cases_client.resolve_step(path_id, step_id, v2.Resolve(expected_publication_id=publication_id))
+        require_admissions(pin.provider_config_version)
+        path = cases_client.published_path(path_id, publication_id)
+        passed = passed_steps(session, claims.sub, path_id, publication_id)
+        can_start = next((allowed for candidate, _, allowed in step_eligibility(path.steps, passed)
+                          if candidate == step_id), None)
+        if can_start is None:
+            raise not_found()
+        if not can_start:
+            raise SafeError(409, "step_locked",
+                            f"Score at least {PASS_PERCENT}% on each preceding case to unlock this one.")
         attempt = PathAttempt(owner_sub=claims.sub, start_key=start_key, path_id=path_id, step_id=step_id,
-                              publication_id=pin.publication_id, draft_revision=pin.draft_revision,
-                              mode=pin.brief.mode if pin.publication_id else "preview", pin=pin.model_dump(mode="json"))
+                              publication_id=publication_id, draft_revision=pin.draft_revision,
+                              mode=pin.brief.mode, pin=pin.model_dump(mode="json"))
         session.add(attempt)
         session.flush()
         return project(attempt)
-
-
-@router.post("/v2/attempts", status_code=201)
-def start(body: v2.Start, start_key: StartKey, claims: Claims = Depends(learner)) -> v2.Attempt:
-    return create_attempt(body.path_id, body.step_id, v2.Resolve(expected_publication_id=body.expected_publication_id),
-                          start_key, claims)
-
-
-@router.post("/v2/studio/paths/{path_id}/steps/{step_id}/previews", status_code=201)
-def preview(path_id: UUID, step_id: UUID, body: Preview, start_key: StartKey,
-            claims: Claims = Depends(educator)) -> v2.Attempt:
-    return create_attempt(path_id, step_id, v2.Resolve(draft_revision=body.draft_revision), start_key, claims)
 
 
 def _evaluated_review(session, attempt):
@@ -228,7 +220,7 @@ def _ticket(attempt):
 def _issue(attempt_id, claims, can_resume):
     with transaction() as session:
         attempt = get_attempt(session, attempt_id, claims, owner_only=True, lock=True)
-        require_admissions(attempt.pin)
+        require_admissions(attempt.pin["provider_config_version"])
         now = utcnow()
         if attempt.phase == "ended" or _expired(attempt, now):
             _finish(session, attempt, "interrupted", now)
@@ -310,7 +302,7 @@ def redeem(attempt_id, ticket, can_resume=None):
                 or attempt.ticket_nonce is None or attempt.ticket_expires_at <= now
                 or not isinstance(ticket, str) or not ticket.isascii() or not hmac.compare_digest(_ticket(attempt), ticket)):
             raise SafeError(401, "invalid_admission", "Media admission is unavailable.")
-        require_admissions(attempt.pin)
+        require_admissions(attempt.pin["provider_config_version"])
         reconnect = attempt.binding_intent_at is not None
         if reconnect and not (attempt.detached and attempt.provider_id and can_resume and can_resume(attempt.id)):
             raise SafeError(409, "session_bound", "Finish this attempt to review the call.")

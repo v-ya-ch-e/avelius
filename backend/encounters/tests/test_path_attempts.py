@@ -33,11 +33,6 @@ def path_call(monkeypatch):
     published = v2.PublicPath.model_validate(example_v2("path"))
     monkeypatch.setattr(cases_client, "published_path", lambda *_: published)
     def resolve(path_id, step_id, selector):
-        if selector.draft_revision is not None:
-            if selector.draft_revision != bundle.draft_revision:
-                raise SafeError(409, "stale_draft", "Reload the draft.")
-            return bundle.model_copy(update={"publication_id": None, "brief": bundle.brief.model_copy(
-                update={"publication_id": None})})
         if selector.expected_publication_id != bundle.publication_id:
             raise SafeError(409, "version_changed", "Refresh your brief.")
         brief = next((step for step in published.steps if step.step_id == step_id), None)
@@ -135,21 +130,15 @@ def test_single_use_admission_intent_ambiguous_open_and_reconnect(path_call, mon
     assert again["ended_at"] == finished["ended_at"] and again["closure"] == "confirmed"
 
 
-def test_preview_expiry_and_upstream_failure(path_call):
-    client, sub, pin = path_call
-    headers = path_token(sub,"educator",[pin.path_id]) | {"Idempotency-Key":str(uuid4())}
-    url = f"/v2/studio/paths/{pin.path_id}/steps/{pin.step_id}/previews"
-    preview = client.post(url, headers=headers, json={"draft_revision":pin.draft_revision})
-    assert preview.status_code == 201
-    assert preview.json()["mode"] == "preview" and preview.json()["publication_id"] is None
-    aid = preview.json()["id"]
-    assert client.get(f"/v2/attempts/{aid}", headers=path_token(sub, paths=[pin.path_id])).status_code == 404
+def test_admission_expiry_and_upstream_failure(path_call):
+    client, _, _ = path_call
+    headers, _, aid = make_call(path_call)
     ticket = client.post(f"/v2/attempts/{aid}/join", headers=headers).json()["ticket"]
     bound = api.redeem(aid, ticket)
     api.mark_lost(aid, bound.epoch)
     with transaction() as session:
         attempt = session.get(PathAttempt, aid)
-        assert (attempt.phase,attempt.outcome,attempt.closure) == ("ended","failed_to_start","unconfirmed")
+        assert (attempt.phase, attempt.outcome, attempt.closure) == ("ended", "failed_to_start", "unconfirmed")
         assert attempt.ticket_nonce is None
 
     owner_headers, _, a2 = make_call(path_call)

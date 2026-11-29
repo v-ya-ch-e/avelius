@@ -2,11 +2,8 @@ name: avelius
 x-encounters-env: &encounters-env
   DATABASE_URL: postgresql+psycopg://encounters:encounters_local@postgres/avelius
   CASES_URL: http://cases:8000
-  ADAPTER_MODE: fixture
   LOCAL_HTTP: '1'
   SERVICE_TOKEN: local-service-aaaaaaaaaaaaaaaaaaaaaaaa
-  ADAPTER_TOKEN: local-adapter-aaaaaaaaaaaaaaaaaaaaaaaa
-  WEBHOOK_SECRET: local-webhook-aaaaaaaaaaaaaaaaaaaaaaaa
   JOIN_ENCRYPTION_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
 x-ready: &ready
   test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
@@ -32,7 +29,6 @@ services:
     build: {context: ., dockerfile: cases/Dockerfile}
     environment:
       DATABASE_URL: postgresql+psycopg://cases:cases_local@postgres/avelius
-      ADAPTER_MODE: fixture
       LOCAL_HTTP: '1'
       SERVICE_TOKEN: local-service-aaaaaaaaaaaaaaaaaaaaaaaa
     ports: ["127.0.0.1:${CASES_PORT:-58001}:8000"]

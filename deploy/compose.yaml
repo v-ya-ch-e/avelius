@@ -18,12 +18,6 @@ x-encounters: &encounters
   <<: *auth
   DATABASE_URL: ${ENCOUNTERS_DATABASE_URL:?}
   CASES_URL: https://${PUBLIC_HOST:?}:8443
-  ADAPTER_MODE: elevenlabs
-  ADAPTER_TOKEN: ${ADAPTER_TOKEN:?}
-  JOIN_ENCRYPTION_KEY: ${JOIN_ENCRYPTION_KEY:?}
-  ELEVENLABS_API_KEY: ${ELEVENLABS_API_KEY:-}
-  ELEVENLABS_BINDINGS: ${ELEVENLABS_BINDINGS:-}
-  WEBHOOK_SECRET: ${WEBHOOK_SECRET:-}
   AVELIUS_RETENTION_DAYS: ${AVELIUS_RETENTION_DAYS:-7}
 services:
   cases:
@@ -42,6 +36,7 @@ services:
     command: [uvicorn, app.main:app, --host, "0.0.0.0", --port, "8000", --ws, websockets, --ws-max-size, "8192", --ws-max-queue, "8", --no-access-log, --log-level, warning]
     environment:
       <<: *encounters
+      JOIN_ENCRYPTION_KEY: ${JOIN_ENCRYPTION_KEY:?}
       AVELIUS_VOICE_MODE: ${AVELIUS_VOICE_MODE:-disabled}
       AVELIUS_V2_REPLAY: ${AVELIUS_V2_REPLAY:-0}
       AVELIUS_V2_ADMISSIONS: ${AVELIUS_V2_ADMISSIONS:-0}

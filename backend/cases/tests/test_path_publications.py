@@ -1,6 +1,6 @@
 import os
 from concurrent.futures import ThreadPoolExecutor
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from avelius_contracts import v2
@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 
 from app.db import transaction
 from app.main import app
-from app.models import PathRevision
+from app.models import PathPublication, PathRevision
 from test_path_authoring import authored_path, grants
 
 
@@ -35,16 +35,13 @@ def test_publication_and_private_assignment(authored_path, service):
     assert both[0].json() == both[1].json()
     pub = both[0].json()["publication_id"]
     assert client.get(base + "/publications", params={"draft_revision": 1}).json()["items"] == [both[0].json()]
-    assert client.get(base + f"/publications/{pub}").json() == both[0].json()
     learner = TestClient(app, headers=grants(key, role="learner"))
-    path = learner.get(f"/v2/paths/{key}").json()
+    before = learner.get(f"/v2/paths/{key}", params={"publication_id": pub}).raise_for_status()
+    assert before.headers["cache-control"] == "no-store"
+    assert "EXAM_PRIVATE" not in before.text and "ACTOR_PRIVATE" not in before.text
+    path = before.json()
     assert path["publication_id"] == pub and len(path["steps"]) == 3
     assert [s["clinical_area"] for s in path["steps"]] == ["Chronic disease care", "Follow-up care", "Follow-up care"]
-    for row in path["steps"]:
-        url = f"/v2/paths/{key}/steps/{row['step_id']}/brief"
-        result = learner.get(url, params={"publication_id": pub})
-        assert result.json() == row and result.headers["cache-control"] == "no-store"
-        assert "EXAM_PRIVATE" not in result.text and "ACTOR_PRIVATE" not in result.text
     assert path["steps"][-1] == {**preview_exam, "publication_id": pub}
     mara, leyla, exam = [row["step_id"] for row in path["steps"]]
     internal = f"/internal/v2/paths/{key}/steps/{mara}/resolve"
@@ -71,7 +68,7 @@ def test_publication_and_private_assignment(authored_path, service):
     assert pub2 != pub
     assert learner.get(f"/v2/paths/{key}").json()["steps"][0]["clinical_area"] == "Primary care"
     assert client.post(internal, headers=service, json=dict(expected_publication_id=pub)).status_code == 409
-    assert learner.get(f"/v2/paths/{key}/steps/{mara}/brief", params={"publication_id": pub}).status_code == 409
+    assert learner.get(f"/v2/paths/{key}", params={"publication_id": pub}).status_code == 409
     new_pin = v2.Bundle.model_validate(client.post(internal, headers=service, json=dict(expected_publication_id=pub2)).json())
     assert new_pin.actor.name == "Leyla Demir" and new_pin.actor.difficulty == "challenging"
     assert new_pin.case_id == pin.case_id and new_pin.assessment == pin.assessment and new_pin.actor.facts == pin.actor.facts
@@ -145,8 +142,11 @@ def test_review_model_selection_is_pinned_per_step(authored_path, service, monke
     first["review_model"] = None
     reset = client.put(draft_url, json={"base_revision": 3, "draft": draft}).raise_for_status().json()
     assert "review_model" not in reset["draft"]["steps"][0]
-    assert resolve(first, draft_revision=4)["reviewer_policy_version"] == f"communication-v2/{luna}"
-    assert resolve(first, expected_publication_id=new)["reviewer_policy_version"] == f"communication-v2/{astra}"
+    pub4 = client.post(publish_url, json={"draft_revision": 4}).raise_for_status().json()["publication_id"]
+    assert resolve(first, expected_publication_id=pub4)["reviewer_policy_version"] == f"communication-v2/{luna}"
+    with transaction() as session:
+        archived = session.get_one(PathPublication, UUID(new)).snapshot["assignments"][first["id"]]
+        assert archived["reviewer_policy_version"] == f"communication-v2/{astra}"
 
 
 def test_concurrent_character_edit_and_publication(authored_path, service):

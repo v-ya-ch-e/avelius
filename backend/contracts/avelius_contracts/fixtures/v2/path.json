@@ -275,9 +275,6 @@
   "resolve": {
     "expected_publication_id": "00000000-0000-0000-0000-00000000044c"
   },
-  "resolve_preview": {
-    "draft_revision": 1
-  },
   "path": {
     "path_id": "00000000-0000-0000-0000-0000000003e8",
     "publication_id": "00000000-0000-0000-0000-00000000044c",

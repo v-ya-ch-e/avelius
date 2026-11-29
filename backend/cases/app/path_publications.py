@@ -1,4 +1,6 @@
 """Compile and store public, actor and reviewer projections under a single path lock."""
+import base64
+import binascii
 import os
 from typing import Annotated
 from uuid import UUID, uuid4
@@ -13,7 +15,6 @@ from sqlalchemy import select
 from .db import transaction
 from .models import CharacterHead, PathPublication, PathRevision
 from .path_authoring import allowed_character, character, default_review_policy, missing, path_document, path_head, stale
-from .publications import before_number, cursor_for
 
 router = APIRouter()
 EXAM_TASK = "Begin a conversation with the assigned patient."
@@ -196,6 +197,23 @@ def publish(path_id: UUID, payload: v2.Publish, response: Response, claims: Clai
         return metadata(row)
 
 
+def cursor_for(path_id, number):
+    return base64.urlsafe_b64encode(f"{path_id}:{number}".encode("ascii")).decode("ascii")
+
+
+def before_number(path_id, cursor):
+    try:
+        raw = base64.b64decode(cursor, altchars=b"-_", validate=True).decode("ascii")
+        scope, number = raw.split(":")
+        value = int(number)
+        if scope != str(path_id) or not 0 < value < 2**31:
+            raise ValueError
+        return value
+    except (ValueError, UnicodeError, binascii.Error):
+        raise SafeError(422, "invalid_fields", "Invalid publication cursor.",
+                        fields=[{"path": "/cursor", "code": "invalid", "message": "Reload publication history."}]) from None
+
+
 class History(Wire):
     items: list[v2.Publication]
     next_cursor: str | None
@@ -215,13 +233,6 @@ def history(path_id: UUID, draft_revision: Annotated[int | None, Query(ge=1)] = 
         rows = session.scalars(query.order_by(PathPublication.version_number.desc()).limit(limit + 1)).all()
         return History(items=[metadata(row) for row in rows[:limit]],
                        next_cursor=cursor_for(path_id, rows[limit-1].version_number) if len(rows) > limit else None)
-
-
-@router.get("/v2/studio/paths/{path_id}/publications/{publication_id}")
-def publication(path_id: UUID, publication_id: UUID, claims: Claims = Depends(educator)) -> v2.Publication:
-    require_path(claims, path_id)
-    with transaction() as session:
-        return metadata(published(session, path_id, publication_id))
 
 
 @router.get("/v2/studio/paths/{path_id}/preview")
@@ -256,21 +267,10 @@ def learn(path_id: UUID, publication_id: UUID | None = None, claims: Claims = De
         return learner_path(session, row)
 
 
-@router.get("/v2/paths/{path_id}/steps/{step_id}/brief")
-def brief(path_id: UUID, step_id: UUID, publication_id: UUID, claims: Claims = Depends(learner)) -> v2.Brief:
-    path = learn(path_id, publication_id, claims)
-    for item in path.steps:
-        if item.step_id == step_id:
-            return item
-    raise missing()
-
-
 @router.post("/internal/v2/paths/{path_id}/steps/{step_id}/resolve", dependencies=[Depends(service_auth)])
 def resolve(path_id: UUID, step_id: UUID, payload: v2.Resolve) -> v2.Bundle:
     with transaction() as session:
         head = path_head(session, path_id, lock=True)
-        if payload.draft_revision is not None:
-            return bundle_from(compile_path(session, head, payload.draft_revision), step_id)
         row = current(session, head, payload.expected_publication_id)
         return bundle_from(Snapshot.model_validate(row.snapshot), step_id)
 

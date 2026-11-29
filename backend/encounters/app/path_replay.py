@@ -7,8 +7,7 @@ from avelius_contracts.access import Claims, SafeError, learner
 from avelius_contracts.models import Turn
 from fastapi import APIRouter, Depends
 
-from .attempts import StartKey
-from .attempts_v2 import current_review, get_attempt, keyed_attempt, project, require_admissions
+from .attempts_v2 import StartKey, current_review, get_attempt, keyed_attempt, project, require_admissions
 from .db import transaction
 from .models_v2 import PathAttempt, TranscriptSnapshot
 from .stream_evidence import disclosures
@@ -65,7 +64,7 @@ def replay(attempt_id: UUID, body: v2.Replay, start_key: StartKey, claims: Claim
             ):
                 raise SafeError(409, "key_reused", "Use a new key for a new replay.")
             return project(prior)
-        require_admissions()
+        require_admissions(parent.pin["provider_config_version"])
         if os.getenv("AVELIUS_V2_REPLAY") != "1":
             raise SafeError(503, "replay_paused", "New replays are temporarily unavailable.")
         boundary, history = checkpoint(session, parent, body)

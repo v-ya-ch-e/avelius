@@ -1,16 +1,13 @@
 """Private Realtime peer, configuration handshake, and bounded WebSocket transport."""
 import asyncio
-import hashlib
 import json
 import os
 import re
 from contextlib import asynccontextmanager
-from urllib.parse import urlencode
 
-from websockets.asyncio.client import connect
 from websockets.exceptions import WebSocketException
 
-from .media_protocol import MediaFault, SAMPLE_RATE, SEND_TIMEOUT, UPSTREAM_MESSAGE_BYTES
+from .media_protocol import MediaFault, SAMPLE_RATE, SEND_TIMEOUT
 
 
 class SocketPeer:
@@ -99,20 +96,6 @@ async def configure(peer, card, model, history=()):
         return session_id
 
 
-@asynccontextmanager
-async def open_realtime(api_key, model, attempt_id):
-    url = "wss://api.openai.com/v1/realtime?" + urlencode({"model": model})
-    headers = {"Authorization": "Bearer " + api_key,
-               "OpenAI-Safety-Identifier": hashlib.sha256(str(attempt_id).encode()).hexdigest()}
-    try:
-        async with connect(url, additional_headers=headers, open_timeout=5, close_timeout=2,
-                           compression=None, max_size=UPSTREAM_MESSAGE_BYTES, max_queue=8,
-                           ping_interval=10, ping_timeout=10, proxy=None) as socket:
-            yield SocketPeer(socket)
-    except (WebSocketException, OSError, TimeoutError):
-        raise MediaFault("Voice connection interrupted") from None
-
-
 def duration_budget():
     mode = os.environ.get("AVELIUS_VOICE_MODE")
     try:
@@ -122,8 +105,8 @@ def duration_budget():
     return limit if 0 < limit <= 3600 else 0
 
 
-def config_version(model):
-    return ("live-en-v1/" if model == "gpt-live-1.1" else "realtime-en-v1/") + model
+LIVE_MODEL = "gpt-live-1.1"
+LIVE_CONFIG_VERSION = f"live-en-v1/{LIVE_MODEL}"
 
 
 def available():
@@ -131,7 +114,7 @@ def available():
     if mode == "fixture":
         return bool(duration_budget())
     return bool(mode == "openai" and duration_budget() and os.environ.get("OPENAI_REALTIME_API_KEY")
-                and re.fullmatch(r"(?:gpt-live-1\.1|gpt-realtime[\w.-]{0,96})", os.environ.get("OPENAI_REALTIME_MODEL", ""))
+                and os.getenv("OPENAI_REALTIME_MODEL") == LIVE_MODEL
                 and os.environ.get("AVELIUS_OPENAI_RETENTION_VERIFIED") == "1")
 
 
@@ -144,14 +127,10 @@ async def open_peer(binding):
     if os.environ["AVELIUS_VOICE_MODE"] == "fixture":
         yield FixturePeer(binding), "fixture"
     else:
-        model = os.environ["OPENAI_REALTIME_MODEL"]
-        version = os.environ.get("AVELIUS_PROVIDER_CONFIG_VERSION")
-        if version != config_version(model) or binding.provider_config_version != version:
+        from .live import open_live
+
+        if (os.getenv("AVELIUS_PROVIDER_CONFIG_VERSION") != LIVE_CONFIG_VERSION
+                or binding.provider_config_version != LIVE_CONFIG_VERSION):
             raise MediaFault("Pinned voice configuration unavailable")
-        if model == "gpt-live-1.1":
-            from .live import open_live
-            async with open_live(binding) as peer:
-                yield peer, model
-            return
-        async with open_realtime(os.environ["OPENAI_REALTIME_API_KEY"], model, binding.attempt_id) as peer:
-            yield peer, model
+        async with open_live(binding) as peer:
+            yield peer, LIVE_MODEL

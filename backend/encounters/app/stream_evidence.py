@@ -1,20 +1,18 @@
 """Versioned, playout-safe transcript snapshots from the server-owned stream."""
-import asyncio
 import hashlib
-from typing import Annotated, Literal
+from typing import Annotated
 from uuid import UUID, uuid5
 
 from avelius_contracts import v2
 from avelius_contracts.access import Claims, SafeError, user_auth
-from avelius_contracts.models import Turn, Wire
+from avelius_contracts.models import Turn
 from fastapi import APIRouter, Depends, Query
-from pydantic import Field
-from sqlalchemy import func, select
+from sqlalchemy import select
 
 from . import attempts_v2
 from .assessment_jobs import changed
 from .db import transaction
-from .media_protocol import MediaFault, Receipt
+from .media_protocol import MediaFault
 from .media_stream import identifier
 from .models_v2 import PathAttempt, StreamItem, StreamReceipt, TranscriptSnapshot
 
@@ -169,52 +167,3 @@ def transcript(attempt_id: UUID, revision: Annotated[int | None, Query(ge=0)] = 
             raise SafeError(409, "transcript_changed", "Refresh the attempt to load its transcript.",
                             current_revision=attempt.transcript_revision)
         return v2.Transcript(attempt_id=attempt_id, revision=selected, turns=snapshot.turns if snapshot else [])
-
-
-class PlaybackEvent(Wire):
-    event_id: UUID
-    epoch: int = Field(ge=1, strict=True)
-    type: Literal["played", "cutoff"]
-    turn_id: UUID
-    samples: int = Field(ge=0, le=24_000 * 3600, strict=True)
-
-
-def _playback_access(attempt_id, body, claims, *, save=False):
-    prefix = f"http/{body.event_id}/"
-    digest = hashlib.sha256(body.model_dump_json().encode()).hexdigest()
-    with transaction() as session:
-        attempt = attempts_v2.get_attempt(session, attempt_id, claims, owner_only=True, lock=True)
-        previous = session.scalar(select(StreamReceipt.event_key).where(StreamReceipt.attempt_id == attempt.id,
-                                                                         StreamReceipt.event_key.startswith(prefix)))
-        if previous == prefix + digest:
-            return True
-        if previous or attempt.phase != "active" or attempt.media_epoch != body.epoch:
-            raise SafeError(409, "media_changed", "Refresh the call state.")
-        if save:
-            count = session.scalar(select(func.count()).select_from(StreamReceipt).where(
-                StreamReceipt.attempt_id == attempt.id, StreamReceipt.event_key.startswith("http/")))
-            if count >= 512:
-                raise SafeError(429, "event_limit", "Call observation limit reached.", retry_after=60)
-            session.add(StreamReceipt(attempt_id=attempt_id, event_key=prefix + digest))
-        return False
-
-
-@router.post("/v2/attempts/{attempt_id}/events")
-async def playback_event(attempt_id: UUID, body: PlaybackEvent, claims: Claims = Depends(user_auth)):
-    from .media import _calls
-    duplicate = await asyncio.to_thread(_playback_access, attempt_id, body, claims)
-    if not duplicate:
-        call = _calls.get(attempt_id)
-        if not call:
-            raise SafeError(409, "media_changed", "Refresh the call state.")
-        async with call.lock:
-            # Recheck the body under the same lock as socket frames, including concurrent retries.
-            if not await asyncio.to_thread(_playback_access, attempt_id, body, claims):
-                if call.closed or call.epoch != body.epoch or call.socket is None:
-                    raise SafeError(409, "media_changed", "Refresh the call state.")
-                try:
-                    await call.stream.client(Receipt(type=body.type, turn_id=body.turn_id, samples=body.samples))
-                except MediaFault:
-                    raise SafeError(422, "invalid_playback", "Invalid playback observation.") from None
-                await asyncio.to_thread(_playback_access, attempt_id, body, claims, save=True)
-    return {"accepted": True}

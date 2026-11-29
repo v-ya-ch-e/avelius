@@ -141,14 +141,7 @@ class Publish(Wire):
 
 
 class Resolve(Wire):
-    expected_publication_id: UUID | None = None
-    draft_revision: Positive | None = None
-
-    @model_validator(mode="after")
-    def one_selector(self):
-        if len(self.model_fields_set) != 1 or (self.expected_publication_id is None) == (self.draft_revision is None):
-            raise ValueError("Select one saved draft or publication")
-        return self
+    expected_publication_id: UUID
 
 
 class BriefIdentity(Wire):

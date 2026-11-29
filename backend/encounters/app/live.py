@@ -10,9 +10,8 @@ from websockets.exceptions import InvalidStatus, WebSocketException
 
 from .media_protocol import MediaFault, SAMPLE_RATE, UPSTREAM_MESSAGE_BYTES
 from .media_stream import identifier
-from .realtime import SocketPeer, session_settings
+from .realtime import LIVE_MODEL, SocketPeer, session_settings
 
-MODEL = "gpt-live-1.1"
 URL = "wss://api.openai.com/v1/live/sessions"
 log = logging.getLogger(__name__)
 
@@ -50,7 +49,7 @@ class LivePeer:
         if replay:
             instructions += ("\nResume from the supplied conversation history. Wait for the learner's next "
                              "spoken turn before answering. Do not repeat the opening or the prior exchange.")
-        config = {"model": MODEL, "instructions": instructions,
+        config = {"model": LIVE_MODEL, "instructions": instructions,
                   "audio": {"format": {"type": "audio/pcm", "rate": SAMPLE_RATE}, "output": {"voice": card["voice"]}},
                   "input": messages, "delegation": {"type": "client"}, "store": False}
         async with asyncio.timeout(12):
@@ -63,7 +62,7 @@ class LivePeer:
             self.session_id = identifier(session.get("id"))
             self.reader = asyncio.create_task(self.monitor())
             audio = session.get("audio") or {}
-            expected = {"model": MODEL, "instructions": config["instructions"], "store": False,
+            expected = {"model": LIVE_MODEL, "instructions": config["instructions"], "store": False,
                         "format": config["audio"]["format"], "voice": card["voice"], "delegation": "client"}
             returned = {"model": session.get("model"), "instructions": session.get("instructions"),
                         "store": session.get("store", False), "format": audio.get("format"),

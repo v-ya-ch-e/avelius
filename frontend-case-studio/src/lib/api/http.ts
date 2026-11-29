@@ -53,12 +53,11 @@ export function decode<T>(schema: z.ZodType<T>, value: unknown, input = false): 
 }
 export type AccessLost = (status: 401 | 403) => void;
 
-/** One bearer, one lifetime. Stale in-flight JSON/blob reads cannot escape the session. */
+/** One bearer, one lifetime. Stale in-flight JSON reads cannot escape the session. */
 export class StudioTransport {
   #token: string;
   #lifetime = new AbortController();
   #retryAt = new Map<string, number>();
-  #urls = new Set<string>();
   constructor(token: string, private onAccessLost?: AccessLost) {
     const { protocol, hostname } = window.location;
     const isLoopback = ["localhost", "127.0.0.1", "[::1]"].includes(hostname);
@@ -72,8 +71,6 @@ export class StudioTransport {
     this.#token = "";
     this.#lifetime.abort();
     this.#retryAt.clear();
-    this.#urls.forEach(url => URL.revokeObjectURL(url));
-    this.#urls.clear();
   }
   async #request<T>(
     path: string, method: string, body: unknown, signal: AbortSignal | undefined,
@@ -128,22 +125,5 @@ export class StudioTransport {
       });
       return decode(schema, value);
     });
-  }
-  async portrait(key: string, signal?: AbortSignal) {
-    if (key !== "mara-v1") return null;
-    try {
-      const blob = await this.#request("/assets/mara-v1.svg", "GET", undefined, signal, async response => {
-        requireMatch(response.headers.get("content-type")?.split(";")[0] === "image/svg+xml");
-        return response.blob();
-      });
-      this.#lifetime.signal.throwIfAborted();
-      signal?.throwIfAborted();
-      const url = URL.createObjectURL(blob);
-      this.#urls.add(url);
-      return {url, release: () => { if (this.#urls.delete(url)) URL.revokeObjectURL(url); }};
-    } catch (error) {
-      if (error instanceof StudioError && error.status === 404) return null;
-      throw error;
-    }
   }
 }
