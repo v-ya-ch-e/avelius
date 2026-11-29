@@ -457,7 +457,7 @@ function VoiceChoices({ voices, selected, available, onChange }: {
                   active ? "text-(--link)" : "text-muted-foreground",
                 )}
                 onClick={() => togglePreview(voice)}>
-                <span className="grid size-8 place-items-center rounded-full border border-current duration-200 ease-(--studio-ease) group-focus-visible/preview:outline-2 group-focus-visible/preview:outline-offset-2 group-focus-visible/preview:outline-ring motion-safe:transition-transform motion-safe:group-hover/preview:scale-110">
+                <span className="grid size-8 place-items-center rounded-full border border-current/70 duration-200 ease-(--studio-ease) group-focus-visible/preview:outline-2 group-focus-visible/preview:outline-offset-2 group-focus-visible/preview:outline-ring motion-safe:transition-transform motion-safe:group-hover/preview:scale-110">
                   <Icon aria-hidden="true" className={cn("size-4", active && preview.loading && "motion-safe:animate-spin")} />
                 </span>
               </button>
