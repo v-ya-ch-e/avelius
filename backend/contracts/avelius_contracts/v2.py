@@ -94,6 +94,8 @@ class Step(Wire):
 class Lesson(Wire):
     id: UUID
     title: Label
+    description: Annotated[str, StringConstraints(strip_whitespace=True, max_length=400)] | None = Field(
+        default=None, exclude_if=lambda value: value is None)
 
 
 class PublishedLesson(Lesson):

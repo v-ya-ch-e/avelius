@@ -224,6 +224,16 @@ enum OfflinePreview {
       ]),
   ]
 
+  static let lessons: [Course.LessonLayout] = [
+    (title: "General practice", description: "Learn to build rapport and explain what happens next so patients can take part in their care. Before this lesson, know how to introduce yourself and ask an open question."),
+    (title: "Chronic disease care", description: "Learn to explore a patient’s daily routines and summarize what you hear so you can understand how care fits into everyday life. Review open questions and follow-up questions first."),
+    (title: "Follow-up care", description: "Learn to discuss follow-up in a way patients can understand and act on at home. Before this lesson, know how to listen for concerns and explain a next step in everyday language."),
+  ].compactMap { lesson in
+    let stepIDs = cases.filter { $0.lessonTitle == lesson.title }.map { $0.step.id }
+    guard let id = stepIDs.first else { return nil }
+    return Course.LessonLayout(id: id, title: lesson.title, description: lesson.description, stepIds: stepIDs)
+  }
+
   static let versionId = "bundled-preview-v1"
   static func scenario(for step: LearningStep) -> PreviewCase? {
     cases.first { $0.step.id == step.id }

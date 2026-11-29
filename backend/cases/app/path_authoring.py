@@ -85,7 +85,7 @@ def path_head(session, path_id, lock=False):
 def read_draft(saved):
     draft = v2.PathDraft.model_validate(saved.document)
     layout = (legacy_lesson_layout((step.id, step.clinical_area) for step in draft.steps)
-              if saved.lesson_layout is None else lesson_layout_schema.validate_python(saved.lesson_layout))
+              if saved.lesson_layout is None else read_lesson_layout(saved.lesson_layout, saved.lesson_descriptions))
     apply_lesson_layout(draft, layout)
     if saved.review_model_overrides:
         for step in draft.steps:
@@ -94,10 +94,18 @@ def read_draft(saved):
 
 
 def apply_lesson_layout(draft, layout):
-    draft.lessons = [v2.Lesson(id=lesson.id, title=lesson.title) for lesson in layout]
+    draft.lessons = [v2.Lesson(id=lesson.id, title=lesson.title, description=lesson.description) for lesson in layout]
     memberships = {step_id: lesson.id for lesson in layout for step_id in lesson.step_ids}
     for step in draft.steps:
         step.lesson_id = memberships[step.id]
+
+
+def read_lesson_layout(layout, descriptions):
+    lessons = lesson_layout_schema.validate_python(layout)
+    if descriptions:
+        for lesson in lessons:
+            lesson.description = descriptions.get(str(lesson.id))
+    return lessons
 
 
 def legacy_lesson_layout(steps):
@@ -113,7 +121,7 @@ def published_lessons(draft):
     steps = {lesson.id: [] for lesson in draft.lessons}
     for step in draft.steps:
         steps[step.lesson_id].append(step.id)
-    return [v2.PublishedLesson(id=lesson.id, title=lesson.title, step_ids=steps[lesson.id])
+    return [v2.PublishedLesson(id=lesson.id, title=lesson.title, description=lesson.description, step_ids=steps[lesson.id])
             for lesson in draft.lessons]
 
 
@@ -250,21 +258,29 @@ def save_draft(path_id: UUID, payload: v2.SaveDraft, claims: Claims = Depends(ed
         advance_case_revisions(payload.draft, previous)
         # Preserve the revision format for the preceding release and older learner clients.
         layout = None
+        descriptions = None
         if payload.draft.lessons is None:
             apply_lesson_layout(payload.draft, legacy_lesson_layout(
                 (step.id, step.clinical_area) for step in payload.draft.steps))
         else:
+            prior_descriptions = {lesson.id: lesson.description for lesson in previous.lessons} if previous else {}
+            for lesson in payload.draft.lessons:
+                if "description" not in lesson.model_fields_set:
+                    lesson.description = prior_descriptions.get(lesson.id)
+            descriptions = {str(lesson.id): lesson.description for lesson in payload.draft.lessons
+                            if lesson.description is not None}
             positions = {lesson.id: i for i, lesson in enumerate(payload.draft.lessons)}
             payload.draft.steps.sort(key=lambda step: positions[step.lesson_id])
             for step in payload.draft.steps:
                 step.clinical_area = payload.draft.lessons[positions[step.lesson_id]].title
-            layout = lesson_layout_schema.dump_python(published_lessons(payload.draft), mode="json")
+            layout = lesson_layout_schema.dump_python(
+                published_lessons(payload.draft), mode="json", exclude={"__all__": {"description"}})
         document = payload.draft.model_dump(
             mode="json", exclude={"lessons": True, "steps": {"__all__": {"review_model", "lesson_id"}}})
         overrides = {str(step.id): step.review_model for step in payload.draft.steps if step.review_model}
         session.add(PathRevision(path_id=path_id, revision=head.revision,
                                  document=document, review_model_overrides=overrides or None,
-                                 lesson_layout=layout, saved_by=claims.sub))
+                                 lesson_layout=layout, lesson_descriptions=descriptions or None, saved_by=claims.sub))
         return draft_view(session, head, payload.draft)
 
 

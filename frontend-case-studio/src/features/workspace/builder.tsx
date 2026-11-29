@@ -9,7 +9,8 @@ import { Card, CardContent, CardHeader } from "@/components/ui/card"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { orderStepsByLesson, type Character, type DraftView, type Lesson, type PathDraft, type Step } from "@/lib/contracts"
+import { Textarea } from "@/components/ui/textarea"
+import { lessonDescriptionLimit, orderStepsByLesson, type Character, type DraftView, type Lesson, type PathDraft, type Step } from "@/lib/contracts"
 import { Chip, WorkspaceIcon } from "./shared"
 import { originalPosition, reorderDraft, samePosition, type SortItem, type SortPosition } from "./reorder"
 import { useCourseSort } from "./use-course-sort"
@@ -38,7 +39,7 @@ function assignment(step: Step, characters: Character[]) {
 
 export function CourseBuilder({ saved, characters, selectedStepId, onSelect, onAdd, onEdit, onSave, busy }: Props) {
   const [pendingMove, setPendingMove] = useState<PathDraft | null>(null)
-  const [lessonEditor, setLessonEditor] = useState<{ id: string | null; title: string } | null>(null)
+  const [lessonEditor, setLessonEditor] = useState<(Omit<Lesson, "id"> & { id: string | null }) | null>(null)
   const [lessonOpen, setLessonOpen] = useState(false)
   const [lessonError, setLessonError] = useState("")
   const inFlight = useRef(false)
@@ -48,6 +49,8 @@ export function CourseBuilder({ saved, characters, selectedStepId, onSelect, onA
   const selected = steps[index]
   const activeLesson = lessons.find(lesson => lesson.id === selected?.lesson_id)
   const activeAssignment = selected && assignment(selected, characters)
+  const descriptionLength = [...(lessonEditor?.description?.trim() ?? "")].length
+  const descriptionTooLong = descriptionLength > lessonDescriptionLimit
   const busyEditing = Boolean(busy || pendingMove || lessonEditor)
   async function move(item: SortItem, destination: SortPosition) {
     if (busyEditing || inFlight.current) return "Order unchanged."
@@ -89,8 +92,8 @@ export function CourseBuilder({ saved, characters, selectedStepId, onSelect, onA
 
   async function submitLesson(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (busy || !lessonEditor?.title.trim()) return
-    const title = lessonEditor.title.trim()
+    if (busy || !lessonEditor?.title.trim() || descriptionTooLong) return
+    const details = { title: lessonEditor.title.trim(), description: lessonEditor.description?.trim() }
     const updated = [...lessons]
     if (lessonEditor.id) {
       const current = updated.findIndex(lesson => lesson.id === lessonEditor.id)
@@ -98,11 +101,11 @@ export function CourseBuilder({ saved, characters, selectedStepId, onSelect, onA
         setLessonError("This lesson was removed. Close the editor and refresh the draft.")
         return
       }
-      updated[current] = { id: lessonEditor.id, title }
+      updated[current] = { id: lessonEditor.id, ...details }
     } else {
       const exam = steps.find(step => step.mode === "exam")
       const examLesson = updated.findIndex(lesson => lesson.id === exam?.lesson_id)
-      updated.splice(examLesson < 0 ? updated.length : examLesson, 0, { id: crypto.randomUUID(), title })
+      updated.splice(examLesson < 0 ? updated.length : examLesson, 0, { id: crypto.randomUUID(), ...details })
     }
     try {
       await saveLessons(updated, lessonEditor.id ? "Lesson saved." : "Lesson added.")
@@ -173,6 +176,7 @@ export function CourseBuilder({ saved, characters, selectedStepId, onSelect, onA
                   </DropdownMenu.Root>
                 </div>
               </div>
+              {lesson.description && <p className="whitespace-pre-wrap wrap-anywhere text-sm text-muted-foreground">{lesson.description}</p>}
               {(members.length > 0 || isDestination) && <ol className={`${styles.steps} ${lessonStyles.stepList}`}
                 data-drop-end={isDestination && !nextStep || undefined}>
                 {members.map((step, order) => <li key={step.id} className={lessonStyles.step}
@@ -240,7 +244,7 @@ export function CourseBuilder({ saved, characters, selectedStepId, onSelect, onA
       }}>
         <DialogHeader>
           <DialogTitle>{lessonEditor.id ? "Edit lesson" : "Add lesson"}</DialogTitle>
-          <DialogDescription>Give the lesson a name learners will see in their course.</DialogDescription>
+          <DialogDescription>The title and description appear in the published course.</DialogDescription>
         </DialogHeader>
         <form className="grid gap-4" onSubmit={event => void submitLesson(event)}>
           <div className="grid gap-2">
@@ -248,10 +252,22 @@ export function CourseBuilder({ saved, characters, selectedStepId, onSelect, onA
             <Input id="lesson-title" required maxLength={160} disabled={busy} value={lessonEditor.title}
               onChange={event => setLessonEditor({ ...lessonEditor, title: event.target.value })} />
           </div>
+          <div className="grid gap-2">
+            <Label htmlFor="lesson-description">Lesson description</Label>
+            <Textarea id="lesson-description" rows={4} disabled={busy} aria-invalid={descriptionTooLong}
+              aria-describedby="lesson-description-help lesson-description-length" value={lessonEditor.description ?? ""}
+              onChange={event => setLessonEditor({ ...lessonEditor, description: event.target.value })} />
+            <p id="lesson-description-help" className="text-sm text-muted-foreground">
+              Briefly explain why the lesson matters, what students will learn, and what they should already know.
+            </p>
+            <p id="lesson-description-length" className={descriptionTooLong ? "text-sm text-destructive" : "text-sm text-muted-foreground"}>
+              {descriptionLength} / {lessonDescriptionLimit} characters
+            </p>
+          </div>
           {lessonError && <p role="alert" className="text-sm text-destructive">{lessonError}</p>}
           <DialogFooter>
             <Button type="button" variant="outline" disabled={busy} onClick={() => setLessonOpen(false)}>Cancel</Button>
-            <Button type="submit" disabled={busy || !lessonEditor.title.trim()}>{busy ? "Saving…" : "Save lesson"}</Button>
+            <Button type="submit" disabled={busy || !lessonEditor.title.trim() || descriptionTooLong}>{busy ? "Saving…" : "Save lesson"}</Button>
           </DialogFooter>
         </form>
       </DialogContent>

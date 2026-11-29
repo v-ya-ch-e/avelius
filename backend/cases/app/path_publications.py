@@ -15,8 +15,8 @@ from sqlalchemy import select
 from .db import transaction
 from .models import CharacterHead, PathPublication, PathRevision
 from .path_authoring import (
-    allowed_character, character, default_review_policy, legacy_lesson_layout, lesson_layout_schema, missing,
-    path_document, path_head, published_lessons, read_draft, stale,
+    allowed_character, character, default_review_policy, legacy_lesson_layout, missing,
+    path_document, path_head, published_lessons, read_draft, read_lesson_layout, stale,
 )
 
 router = APIRouter()
@@ -268,10 +268,10 @@ def learn(path_id: UUID, publication_id: UUID | None = None, claims: Claims = De
     with transaction() as session:
         row = current(session, path_head(session, path_id), publication_id)
         path = learner_path(session, row)
-        layout = session.scalar(select(PathRevision.lesson_layout).where(
-            PathRevision.path_id == row.path_id, PathRevision.revision == row.draft_revision))
+        layout, descriptions = session.execute(select(PathRevision.lesson_layout, PathRevision.lesson_descriptions).where(
+            PathRevision.path_id == row.path_id, PathRevision.revision == row.draft_revision)).one()
         lessons = (legacy_lesson_layout((step.step_id, step.clinical_area) for step in path.steps)
-                   if layout is None else lesson_layout_schema.validate_python(layout))
+                   if layout is None else read_lesson_layout(layout, descriptions))
         return course_projection(path, lessons)
 
 

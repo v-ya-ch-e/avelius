@@ -41,6 +41,10 @@ const flatDraft = draftViewSchema.extend({
 export const draftReadSchema = z.union([draftViewSchema, flatDraft]);
 
 export function flattenCourseDraft({ lessons, steps, ...draft }: PathDraft) {
+  if (lessons.some(lesson => lesson.description?.trim())) {
+    throw new StudioError(422, "lesson_descriptions_require_upgrade", [], undefined, undefined,
+      "Saving lesson descriptions requires an updated server.");
+  }
   const titles = new Map(lessons.map(lesson => [lesson.id, lesson.title]));
   const wireSteps = steps.map(({ lesson_id, ...step }) => ({ ...step, clinical_area: titles.get(lesson_id) }));
   const groups = groupByArea(wireSteps.map(step => ({ id: step.id, area: step.clinical_area })));

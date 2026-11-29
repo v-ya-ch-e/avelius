@@ -3,6 +3,7 @@ import Foundation
 struct Course: Equatable {
   struct LessonLayout: Decodable, Equatable, Identifiable {
     let id, title: String
+    let description: String?
     let stepIds: [String]
   }
   let versionId: String
@@ -17,7 +18,8 @@ struct Course: Equatable {
     if let layout {
       let byID = Dictionary(uniqueKeysWithValues: steps.map { ($0.id, $0) })
       lessons = layout.map { lesson in
-        Lesson(id: lesson.id, title: lesson.title, steps: lesson.stepIds.compactMap { byID[$0] })
+        Lesson(id: lesson.id, title: lesson.title, description: lesson.description,
+               steps: lesson.stepIds.compactMap { byID[$0] })
       }
       return
     }
@@ -27,7 +29,7 @@ struct Course: Equatable {
       if result.last?.title == title {
         result[result.count - 1].steps.append(step)
       } else {
-        result.append(Lesson(id: step.id, title: title, steps: [step]))
+        result.append(Lesson(id: step.id, title: title, description: nil, steps: [step]))
       }
     }
     lessons = result
@@ -35,6 +37,7 @@ struct Course: Equatable {
 }
 struct Lesson: Equatable, Identifiable {
   let id, title: String
+  let description: String?
   var steps: [LearningStep]
   var completed: Int { steps.filter { $0.status == "completed" }.count }
   var available: Bool { steps.first?.canStart == true }

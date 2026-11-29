@@ -30,4 +30,13 @@ describe("flat course responses", () => {
       ...edit.lessons, { id: "00000000-0000-0000-0000-000000009001", title: "New lesson" },
     ] })).toThrow(/requires each lesson to have a step/);
   });
+
+  it("retains descriptions in structured drafts and rejects lossy writes to a flat server", () => {
+    const view = draftReadSchema.parse(flatDraft);
+    const [first, ...rest] = view.draft.lessons;
+    const description = "Review open questions before practising how to explore routines.";
+    const draft = { ...view.draft, lessons: [{ ...first, description: ` ${description} ` }, ...rest] };
+    expect(draftReadSchema.parse({ ...flatDraft, draft }).draft.lessons[0].description).toBe(description);
+    expect(() => flattenCourseDraft(draft)).toThrow(/Saving lesson descriptions requires an updated server/);
+  });
 });

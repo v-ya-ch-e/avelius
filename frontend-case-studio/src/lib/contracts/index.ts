@@ -34,7 +34,11 @@ export const stepSchema = z.object({
   character_id: id.nullable(), character_revision: revision.nullable(),
   difficulty_override: difficultySchema.nullable(), objectives: z.array(objectiveSchema).max(16),
 });
-const lessonSchema = z.object({ id, title: label });
+export const lessonDescriptionLimit = 400;
+const lessonSchema = z.object({
+  id, title: label,
+  description: z.string().trim().refine(text => [...text].length <= lessonDescriptionLimit).optional(),
+});
 export const pathDraftSchema = z.object({
   schema_version: z.literal(2), title: label, description: z.string().max(1000).default(""),
   cases: z.array(caseSchema).max(24), lessons: z.array(lessonSchema).max(32), steps: z.array(stepSchema).max(32),

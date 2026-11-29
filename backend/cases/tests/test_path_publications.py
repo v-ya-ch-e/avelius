@@ -136,6 +136,49 @@ def test_blocked_draft_keeps_existing_publication(authored_path):
     assert client.get("/v2/studio/paths").json()["paths"][0]["status"] == "draft"
 
 
+def test_lesson_description_is_part_of_the_published_revision(authored_path):
+    client, key, url = authored_path
+    publish = url.replace("/draft", "/publications")
+    learn = f"/v2/paths/{key}"
+    learner = TestClient(app, headers=grants(key, role="learner"))
+    client.post(publish, json={"draft_revision": 1}).raise_for_status()
+    assert "description" not in learner.get(learn).raise_for_status().json()["lessons"][0]
+
+    draft = client.get(url).raise_for_status().json()["draft"]
+    lesson = draft["lessons"][0]
+    lesson["description"] = "x" * 401
+    rejected = client.put(url, json={"base_revision": 1, "draft": draft})
+    assert rejected.status_code == 422
+    assert rejected.json()["error"]["fields"][0]["path"] == "/draft/lessons/0/description"
+
+    description = "Explore routines so you can understand practical barriers.\nReview open questions first."
+    lesson["description"] = f"  {description}  "
+    saved = client.put(url, json={"base_revision": 1, "draft": draft}).raise_for_status().json()
+    assert saved["draft"]["lessons"][0]["description"] == description
+    assert client.get(url).raise_for_status().json() == saved
+    assert "description" not in learner.get(learn).raise_for_status().json()["lessons"][0]
+    client.post(publish, json={"draft_revision": 2}).raise_for_status()
+    published_lesson = learner.get(learn).raise_for_status().json()["lessons"][0]
+    assert published_lesson["id"] == lesson["id"]
+    assert published_lesson["description"] == description
+
+    del lesson["description"]
+    lesson["title"] = "Daily routines"
+    older_studio = client.put(url, json={"base_revision": 2, "draft": draft}).raise_for_status().json()
+    assert older_studio["draft"]["lessons"][0]["description"] == description
+    with transaction() as session:
+        stored = session.get_one(PathRevision, (key, 3))
+        assert "description" not in stored.lesson_layout[0]
+        assert stored.lesson_descriptions == {lesson["id"]: description}
+
+    lesson["description"] = " "
+    cleared = client.put(url, json={"base_revision": 3, "draft": draft}).raise_for_status().json()
+    assert cleared["draft"]["lessons"][0]["description"] == ""
+    assert learner.get(learn).raise_for_status().json()["lessons"][0] == published_lesson
+    client.post(publish, json={"draft_revision": 4}).raise_for_status()
+    assert learner.get(learn).raise_for_status().json()["lessons"][0]["description"] == ""
+
+
 def test_review_model_selection_is_pinned_per_step(authored_path, service, monkeypatch):
     client, key, draft_url = authored_path
     publish_url = draft_url.replace("/draft", "/publications")

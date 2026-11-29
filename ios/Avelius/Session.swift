@@ -57,7 +57,8 @@ import SwiftUI
       return step
     }
     return Course(
-      versionId: OfflinePreview.versionId, title: "Conversation skills", steps: steps)
+      versionId: OfflinePreview.versionId, title: "Conversation skills", steps: steps,
+      layout: OfflinePreview.lessons)
   }
 
   func openLastAttempt(_ step: LearningStep) {

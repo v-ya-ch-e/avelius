@@ -56,6 +56,17 @@ struct LearnView: View {
             Text(course.title).font(.title3.weight(.semibold))
               .accessibilityAddTraits(.isHeader)
               .padding(.bottom, 8)
+            if let index = lessonIndex, let description = lessons[index].description, !description.isEmpty {
+              VStack(alignment: .leading, spacing: 6) {
+                Text("Lesson overview").font(.headline).accessibilityAddTraits(.isHeader)
+                Text(description).font(.subheadline).foregroundStyle(Theme.secondary)
+                  .fixedSize(horizontal: false, vertical: true)
+              }
+              .frame(maxWidth: .infinity, alignment: .leading)
+              .padding(14)
+              .background(Theme.panel, in: RoundedRectangle(cornerRadius: Theme.radius))
+              .padding(.bottom, 8)
+            }
             ForEach(Array(visibleSteps.enumerated()), id: \.element.id) { index, step in
               PathRow(
                 step: step, left: index.isMultiple(of: 2), last: index == visibleSteps.count - 1,

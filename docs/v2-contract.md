@@ -26,14 +26,15 @@ Activity counts record calls. Each progress step also reports `completed` and `c
 
 ## Lesson structure
 
-The draft lists lessons as `{id, title}`. Each step names its lesson by `lesson_id`. Cases orders steps by lesson, preserving their submitted order within each lesson. Duplicate lesson IDs or unknown step membership return 422. Empty lessons can be saved. Publication requires each lesson to contain a step and the only exam to be last in the course.
+The draft lists lessons as `{id, title, description?}`. The optional public description is plain text, trimmed at both ends and limited to 400 characters. A missing field preserves an existing description by lesson ID. An empty string clears it. Each step names its lesson by `lesson_id`. Cases orders steps by lesson, preserving their submitted order within each lesson. Duplicate lesson IDs or unknown step membership return 422. Empty lessons can be saved. Publication requires each lesson to contain a step and the only exam to be last in the course.
 
-Learn returns ordered `lessons` with `id`, `title` and ordered `step_ids`. For example, a fictional lesson can appear as follows.
+Learn returns ordered `lessons` with `id`, `title`, an optional `description` and ordered `step_ids`. For example, a fictional lesson can appear as follows.
 
 ```json
 {
   "id": "00000000-0000-0000-0000-000000008011",
   "title": "Follow-up care",
+  "description": "Learn to explain follow-up in plain language so patients can act on it. Review how to ask an open question first.",
   "step_ids": ["00000000-0000-0000-0000-000000008012"]
 }
 ```
