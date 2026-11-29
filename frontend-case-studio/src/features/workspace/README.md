@@ -1,6 +1,6 @@
 # Educator workspace
 
-WorkspaceShell keeps the sidebar and educator account mounted across authenticated routes. WorkspacePage displays breadcrumbs beside the toolbar and provides the content landmark. From Characters, the sidebar resumes the last Courses location, either the catalogue or an authorized course selection. The Courses breadcrumb opens the catalogue. PathsCatalogue links each authorized row to the builder.
+WorkspaceShell keeps the sidebar and educator account mounted across authenticated routes. The account button displays the signed-in account name or **Educator** for team credential access. WorkspacePage displays breadcrumbs beside the toolbar and provides the content landmark. From Characters, the sidebar resumes the last Courses location, either the catalogue or an authorized course selection. The Courses breadcrumb opens the catalogue. PathsCatalogue links each authorized row to the builder.
 
 The catalogue summarizes course statuses and displays descriptions and structure counts in rows separated by rules. The builder displays the course description beneath its title. Descriptions longer than three visible lines can be expanded and collapsed. EditCourseDetails opens from both screens and changes a title or description against the opened draft revision. After a stale save it shows the latest details and keeps the fields the educator changed for review. A confirmed save updates the current screen in place.
 

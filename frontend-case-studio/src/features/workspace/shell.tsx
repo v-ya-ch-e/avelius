@@ -24,6 +24,7 @@ type Props = {
 export function WorkspaceShell({ pathname, resumeCourseHref, account, onSignOut, allowNavigation, children }: Props) {
   const primary = pathname?.replace(/\/$/, "") === "/characters" ? "Characters" : "Courses"
   const coursesHref = primary === "Characters" ? resumeCourseHref : "/paths/"
+  const accountName = account.email ? account.display_name : undefined
 
   return (
     <div className={styles.shell}>
@@ -43,9 +44,10 @@ export function WorkspaceShell({ pathname, resumeCourseHref, account, onSignOut,
           <StudioThemeToggle className={styles.themeToggle} />
           <DropdownMenu.Root>
             <DropdownMenu.Trigger asChild>
-              <Button type="button" variant="ghost" className={styles.accountToggle} aria-label={`Account for ${account.display_name}`}>
+              <Button type="button" variant="ghost" className={`${styles.accountToggle} max-w-full min-w-0`}
+                aria-label={`Account for ${account.display_name}`}>
                 <CircleUserRound aria-hidden="true" className="size-5" />
-                <span>Educator</span>
+                <span className="min-w-0 truncate" title={accountName}>{accountName ?? "Educator"}</span>
                 <ChevronUp aria-hidden="true" className="ml-auto size-4 text-muted-foreground" />
               </Button>
             </DropdownMenu.Trigger>
