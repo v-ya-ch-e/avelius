@@ -1,3 +1,4 @@
+import type { ReactNode } from "react"
 import Image from "next/image"
 import { WorkspacePage } from "@/features/workspace/shell"
 import workspace from "@/features/workspace/workspace.module.css"
@@ -118,8 +119,8 @@ export function WorkspaceLoadingToolbar({ layout }: { layout: Exclude<Layout, "e
   </div>
 }
 
-export function WorkspaceLoadingPage({ layout = "list", ...props }: Props) {
-  return <WorkspacePage loading toolbar={layout !== "evidence" ? <WorkspaceLoadingToolbar layout={layout} /> : undefined}>
+export function WorkspaceLoadingPage({ layout = "list", breadcrumbs, ...props }: Props & { breadcrumbs?: ReactNode }) {
+  return <WorkspacePage loading breadcrumbs={breadcrumbs} toolbar={layout !== "evidence" ? <WorkspaceLoadingToolbar layout={layout} /> : undefined}>
     <WorkspaceLoading {...props} layout={layout} />
   </WorkspacePage>
 }
