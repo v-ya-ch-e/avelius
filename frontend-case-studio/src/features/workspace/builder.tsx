@@ -209,7 +209,6 @@ export function CourseBuilder({ saved, characters, selectedLessonId, selectedSte
                 <Chip mint={selected.mode === "exam"}>{selected.mode === "practice" ? "Practice" : "Exam"}</Chip>
                 <Chip icon="person">{activeAssignment.patient}</Chip>
                 <Chip icon="difficulty">{activeAssignment.level}</Chip>
-                {selected.topic.trim() && selected.topic.trim() !== selected.title.trim() && <Chip icon="topic">{selected.topic}</Chip>}
               </div>
             </div>
             <div key={`objectives-${selected.id}`} className={styles.objectives} data-studio-enter>

@@ -40,7 +40,8 @@ private final class CourseProtocol: URLProtocol {
         (status, body) = (200, """
           {"path_id":"\(Fixture.second)","title":"First alphabetically","publication_id":"\(Fixture.publication)",
            "steps":[{"step_id":"\(Fixture.step)","mode":"practice","title":"Greeting a patient",
-                     "patient_name":"Sample Patient","portrait_key":"neutral","task":"Say hello","estimated_minutes":2}]}
+                     "topic":"Opening a call","patient_name":"Sample Patient","portrait_key":"neutral",
+                     "task":"Say hello","estimated_minutes":2}]}
           """)
       case "/v2/paths/" + Fixture.second + "/progress":
         precondition(url.query == "publication_id=" + Fixture.publication)
@@ -216,6 +217,7 @@ private final class AccountProtocol: URLProtocol {
     precondition(api.storageScope(for: Fixture.second) == secondCourse.storageScope)
     let course = try await secondCourse.publishedCourse()
     precondition(course?.versionId == Fixture.publication)
+    precondition(course?.steps.first?.title == "Greeting a patient")
     precondition(course?.steps.first?.status == "completed")
 
     do {

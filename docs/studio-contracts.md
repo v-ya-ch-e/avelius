@@ -20,7 +20,7 @@ All product API requests use same-origin paths, no-store, scoped bearer and canc
 
 The backend exposes the educator-only `review_models` catalogue on the assets response and an optional `review_model` on each draft step. The Studio control can use the catalogue's default and approved IDs, submit the selected ID, and send null to restore the default. Existing saves without this field preserve an explicit selection. [Review model API](review.md#select-the-assessment-model)
 
-The course layout carries lesson titles, descriptions and membership. The learner-safe brief includes the step topic. The exam task stays neutral. [Lesson structure and compatibility](v2-contract.md#lesson-structure)
+The course layout carries lesson titles, descriptions and membership. The v2 draft still requires `topic` for compatibility. Studio sends `Practice` for new practice steps and carries existing values forward when saving. The exam task stays neutral. [Lesson structure and compatibility](v2-contract.md#lesson-structure)
 
 ## Feature boundaries
 

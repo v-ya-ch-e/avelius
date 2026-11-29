@@ -44,7 +44,7 @@ struct Lesson: Equatable, Identifiable {
 }
 
 struct LearningStep: Codable, Identifiable, Equatable {
-  let id, kind, title, topic, patientName, portraitKey, brief: String
+  let id, kind, title, patientName, portraitKey, brief: String
   var status: String
   let ageYears: Int?
   let estimatedMinutes: Int

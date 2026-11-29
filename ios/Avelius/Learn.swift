@@ -490,9 +490,11 @@ struct BriefView: View {
         VStack(alignment: .leading, spacing: 24) {
           Text("Before the call").font(.largeTitle.bold())
           VStack(alignment: .leading, spacing: 16) {
-            Label(step.isExam ? "Exam" : step.topic, systemImage: "graduationcap").font(
-              .caption.weight(.semibold)
-            ).foregroundStyle(Theme.secondary)
+            if step.isExam {
+              Label("Exam", systemImage: "graduationcap")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(Theme.secondary)
+            }
             Text(step.callTitle).font(.title2.weight(.semibold))
             HStack {
               Portrait(step: step, size: 56, concealIdentity: step.isExam)

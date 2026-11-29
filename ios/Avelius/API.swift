@@ -273,7 +273,7 @@ struct CourseChoice: Decodable, Identifiable {
 struct PublishedCourse: Decodable {
   struct Step: Decodable {
     let stepId, mode, title, patientName, portraitKey, task: String
-    let situation, topic, clinicalArea: String?
+    let situation, clinicalArea: String?
     let objectives: [String]?
     let estimatedMinutes: Int
   }
@@ -450,7 +450,7 @@ struct API {
     let steps = zip(path.steps, progress.steps).map { step, activity in
       let portrait = step.portraitKey.components(separatedBy: "-v").first ?? step.portraitKey
       return LearningStep(
-        id: step.stepId, kind: step.mode, title: step.title, topic: step.topic ?? step.title,
+        id: step.stepId, kind: step.mode, title: step.title,
         patientName: step.patientName, portraitKey: portrait,
         brief: [step.situation, step.task].compactMap { $0 }.joined(separator: "\n\n"),
         status: activity.completed ? "completed" : activity.canStart ? "current" : "locked", ageYears: nil,

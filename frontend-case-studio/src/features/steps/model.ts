@@ -7,7 +7,7 @@ export function startEdit(opened: DraftView, stepId: string | null, lessonId: st
   const lesson = opened.draft.lessons.find(l => l.id === lessonId) ?? opened.draft.lessons[0]
   if (!lesson) throw new Error("Add a lesson before creating a step.")
   const step: Step = {
-    id: crypto.randomUUID(), lesson_id: lesson.id, title: "", mode: "practice", topic: "Opening a call",
+    id: crypto.randomUUID(), lesson_id: lesson.id, title: "", mode: "practice", topic: "Practice",
     task: "Begin a conversation with the assigned patient.", estimated_minutes: 5,
     case_id: null, character_id: null, character_revision: null, difficulty_override: null, objectives: [],
   }
@@ -33,7 +33,7 @@ export function locateIssue(issue: FieldIssue, draft: PathDraft, fallbackId: str
   const ordinal = Number(nestedIndex)
   const objective = field === "objectives" && step ? step.objectives[ordinal] : null
   const mainFields: Record<string,string> = {
-    title:"step-title", topic:"step-topic", lesson_id:"step-lesson-context", character_id:"step-character", character_revision:"step-character",
+    title:"step-title", lesson_id:"step-lesson-context", character_id:"step-character", character_revision:"step-character",
     difficulty_override:"step-difficulty",
   }
   const assignmentFields = new Set(["public_situation","opening","situation","missing_detail_reply","required_patient_name","case_id","estimated_minutes","task"])

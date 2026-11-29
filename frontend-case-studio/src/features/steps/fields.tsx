@@ -1,6 +1,5 @@
 "use client"
 
-import Image from "next/image"
 import { useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -12,31 +11,15 @@ import { CharacterPicker, DifficultyChoices, titleCase } from "@/features/charac
 import type { Assets, Character, Step } from "@/lib/contracts"
 import { cn } from "@/lib/utils"
 import { asPractice, templates, type TemplateName } from "./model"
-import conversation from "./assets/conversation.svg"
-import clock from "./assets/clock.svg"
-import followUp from "./assets/follow-up.svg"
-import documentIcon from "./assets/document.svg"
-
-const topics = [
-  ["Opening a call", "Put a patient at ease", conversation],
-  ["Daily routines", "Understand the patient’s routine", clock],
-  ["Follow-up", "Call after discharge", followUp],
-  ["Next steps", "Explain next steps", documentIcon],
-] as const
 
 type Props = { step: Step; otherExam?: string; characters: Character[]; assets: Assets; disabled: boolean; onChange: (step:Step)=>void }
 
 export function StepFields({step, otherExam, characters, assets, disabled, onChange}: Props) {
-  const [suggestedTitle,setSuggestedTitle] = useState("")
   const [confirmMode,setConfirmMode] = useState<Step["mode"] | null>(null)
   const [template,setTemplate] = useState<TemplateName|null>(null)
   const [replaceId,setReplaceId] = useState("")
   const character = characters.find(c => c.id === step.character_id)
   const exam = step.mode === "exam"
-  const options = topics.map(([topic,title,icon],index) => ({
-    topic: exam && index===0 ? "Patient concern" : topic, title: exam && index===0 ? "Explore the patient’s concern" : title, icon,
-  }))
-  if (!options.some(o=>o.topic===step.topic)) options.push({topic:step.topic,title:"",icon:documentIcon})
   const suggestions: TemplateName[] = exam ? ["Acknowledge concern","Confirm next steps","Clarify and summarize"] :
     ["Open and listen","Clarify and summarize","Confirm next steps"]
   const section = exam ? "Exam grading criteria" : "Practice objectives"
@@ -44,7 +27,6 @@ export function StepFields({step, otherExam, characters, assets, disabled, onCha
     setConfirmMode(null)
     setTemplate(null)
     setReplaceId("")
-    setSuggestedTitle("")
     onChange(mode === "practice"
       ? asPractice(step)
       : {...step, mode})
@@ -86,18 +68,6 @@ export function StepFields({step, otherExam, characters, assets, disabled, onCha
     <div><Label htmlFor="step-title">Case title</Label>
       <Input id="step-title" className="mt-2 min-h-[42px] rounded-lg bg-secondary px-3" maxLength={160} value={step.title} onChange={e=>onChange({...step,title:e.target.value})}/>
     </div>
-    <fieldset id="step-topic"><legend className="mb-2 font-medium">Topic</legend>
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">{options.map(o=><label key={o.topic}
-        className={cn(styles.option, "flex min-h-16 min-w-0 flex-col items-center justify-center gap-2 rounded-[17px] border bg-secondary p-2 text-center text-sm wrap-anywhere")}>
-        <input type="radio" className="sr-only" name="step-topic" checked={step.topic===o.topic} onChange={()=>{
-          const offer = o.title && step.title.trim() && step.title !== o.title
-          setSuggestedTitle(offer ? o.title : "")
-          onChange({...step,topic:o.topic,title:step.title.trim() ? step.title : o.title})
-        }}/><Image src={o.icon} alt="" width={22} height={22} unoptimized data-studio-wordmark />{o.topic}</label>)}</div>
-      {suggestedTitle && <div className="mt-2 flex flex-wrap items-center gap-2 text-sm" data-studio-enter><span>Suggested title · {suggestedTitle}</span>
-        <Button type="button" variant="outline" size="sm" onClick={()=>{onChange({...step,title:suggestedTitle});setSuggestedTitle("")}}>Use suggested title</Button>
-        <Button type="button" variant="ghost" size="sm" onClick={()=>setSuggestedTitle("")}>Keep my title</Button></div>}
-    </fieldset>
     <div id="step-character"><CharacterPicker characters={characters} selectedId={step.character_id} onChange={c=>onChange({...step,character_id:c.id,character_revision:c.revision,difficulty_override:null})}/></div>
     <div id="step-difficulty"><DifficultyChoices options={assets.difficulties} value={step.difficulty_override ?? character?.default_difficulty ?? null}
       onChange={difficulty_override=>onChange({...step,difficulty_override})}/>

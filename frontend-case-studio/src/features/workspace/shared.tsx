@@ -25,7 +25,7 @@ export function WorkspaceLink({ allowNavigation, ...props }: ComponentProps<type
 
 type IconName = "nav-path" | "nav-person" | "collapse" | "path-chat" | "path-document" | "path-idea"
   | "count-chat" | "count-exam" | "draft" | "published" | "chevron" | "plus" | "student" | "exam-small"
-  | "person-small" | "chevron-small" | "objectives" | "edit" | "topic" | "person"
+  | "person-small" | "chevron-small" | "objectives" | "edit" | "person"
   | "difficulty" | "publish"
 
 export function WorkspaceIcon({ name, alt = "" }: { name: IconName; alt?: string }) {
