@@ -56,8 +56,12 @@ export function Feedback({
   )
 }
 export function PathsRoute() {
-  const { api, workspace, recordPath, rememberCoursesLocation } = useStudio()
-  const [editor, setEditor] = useState<{ course: PathSummary; trigger: HTMLButtonElement } | null>(null)
+  const { api, workspace, recordPath, rememberCoursesLocation, readEditor, rememberEditor } = useStudio()
+  const [editor, setEditor] = useState<{ pathId: string; trigger: HTMLButtonElement | null } | null>(() => {
+    const saved = readEditor()
+    return saved?.kind === "course-details" && saved.source === "catalogue"
+      ? { pathId: saved.pathId, trigger: null } : null
+  })
   const [updated, setUpdated] = useState<Record<string, PathSummary>>({})
   const [saveCount, setSaveCount] = useState(0)
   useEffect(() => { rememberCoursesLocation("catalogue") }, [rememberCoursesLocation])
@@ -66,27 +70,35 @@ export function PathsRoute() {
   const ready = paths.state === "ready"
   const empty = ready && paths.data.paths.length === 0
   const rows = (paths.data?.paths ?? []).map(course => updated[course.path_id] ?? course)
+  const editedCourse = ready && rows.find(course => course.path_id === editor?.pathId)
+  function closeEditor() {
+    rememberEditor(null)
+    setEditor(null)
+  }
   return (
     <StudioWorkspace location="paths" loading={loading} toolbar={ready && !empty ? <CreateCourseAction /> : undefined}>
       {loading ? <WorkspaceLoading message="Loading courses…" /> : <PathsCatalogue
         paths={rows} error={paths.error?.message} onRetry={paths.reload}
-        onEdit={(course, trigger) => setEditor({ course, trigger })}
+        onEdit={(course, trigger) => {
+          rememberEditor({ kind: "course-details", pathId: course.path_id, source: "catalogue" })
+          setEditor({ pathId: course.path_id, trigger })
+        }}
         emptyAction={empty ? <CreateCourseAction firstCourse /> : undefined}
       />}
       {saveCount > 0 && <StudioNotification key={saveCount} message="Course details saved." />}
-      {editor && <EditCourseDetails key={editor.course.path_id} api={api} course={editor.course} returnFocus={editor.trigger}
-        onCancel={() => setEditor(null)} onSaved={saved => {
+      {editor && editedCourse && <EditCourseDetails key={editedCourse.path_id} api={api} course={editedCourse} returnFocus={editor.trigger}
+        onCancel={closeEditor} onSaved={saved => {
           const summary = summarizeCourseDraft(saved)
           setUpdated(current => ({ ...current, [summary.path_id]: summary }))
           recordPath(saved)
           setSaveCount(count => count + 1)
-          setEditor(null)
+          closeEditor()
         }} />}
     </StudioWorkspace>
   )
 }
 export function CharactersRoute() {
-  const { api, workspace } = useStudio()
+  const { api, workspace, rememberEditor } = useStudio()
   const read = useStudioRead(workspace.educator_id, (s) => Promise.all([api.characters(s), api.assets(s)]))
   const [focusId, setFocusId] = useState<string>()
   const [add, setAdd] = useState(0)
@@ -96,7 +108,10 @@ export function CharactersRoute() {
       location="characters"
       loading={read.state === "loading"}
       toolbar={read.state === "loading" ? <WorkspaceLoadingToolbar layout="cards" /> : undefined}
-      onAddCharacter={read.state === "ready" ? () => setAdd((n) => n + 1) : undefined}
+      onAddCharacter={read.state === "ready" ? () => {
+        rememberEditor({ kind: "character", characterId: null })
+        setAdd(n => n + 1)
+      } : undefined}
     >
       {saveCount > 0 && <StudioNotification key={saveCount} message="Character saved." />}
       {read.state === "error" ? <Feedback message={read.error.message} retry={read.reload} />
@@ -134,22 +149,22 @@ function CharactersScreen({
   onCloseAdd: () => void
   onSaved: (id: string) => void
 }) {
-  const { api, pending, remember } = useStudio()
-  const [restore] = useState(() =>
-    pending?.kind === "character" && (pending.isNew || characters.some((c) => c.id === pending.initial.id))
-      ? pending
-      : null,
-  )
+  const { api, pending, remember, readEditor, rememberEditor } = useStudio()
   const [edit, setEdit] = useState<{
     initial: Character
     isNew: boolean
     focus: HTMLElement | null
     restored?: Character
-  } | null>(() =>
-    restore
-      ? { initial: restore.initial, isNew: restore.isNew, focus: null, restored: restore.value }
-      : null,
-  )
+  } | null>(() => {
+    if (pending?.kind === "character" && (pending.isNew || characters.some(c => c.id === pending.initial.id))) {
+      return { initial: pending.initial, isNew: pending.isNew, focus: null, restored: pending.value }
+    }
+    const saved = readEditor()
+    if (saved?.kind !== "character") return null
+    if (!saved.characterId) return { initial: newCharacter(assets), isNew: true, focus: null }
+    const initial = characters.find(c => c.id === saved.characterId)
+    return initial ? { initial, isNew: false, focus: null } : null
+  })
   const [seenAdd, setSeenAdd] = useState(0)
   if (add !== seenAdd) {
     setSeenAdd(add)
@@ -168,9 +183,10 @@ function CharactersScreen({
         focusId={focusId}
         characters={characters}
         assets={assets}
-        onEdit={(initial, focus) =>
+        onEdit={(initial, focus) => {
+          rememberEditor({ kind: "character", characterId: initial.id })
           setEdit({ initial, isNew: false, focus })
-        }
+        }}
       />
       {edit && (
         <CharacterSettings
@@ -183,6 +199,7 @@ function CharactersScreen({
           onPending={record}
           onCancel={() => {
             remember(null)
+            rememberEditor(null)
             setEdit(null)
             onCloseAdd()
           }}
@@ -190,6 +207,7 @@ function CharactersScreen({
           onSave={async (c, create) => {
             await api.saveCharacter(c, create)
             remember(null)
+            rememberEditor(null)
             onSaved(c.id)
           }}
         />

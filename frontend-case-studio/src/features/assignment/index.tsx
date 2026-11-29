@@ -10,7 +10,7 @@ import type { AssignmentReview, CaseSource, Character, Step } from "@/lib/contra
 import { AssessmentFields } from "./assessment"
 import { LearnerBriefFields, PatientRoleFields } from "./case-fields"
 import { FactsAndReactions } from "./facts"
-import type { ScenarioSection } from "./model"
+import { scenarioSections, type ScenarioSection } from "./model"
 import { SavedAssignmentPreview } from "./preview"
 import styles from "./scenario.module.css"
 
@@ -21,7 +21,6 @@ const sections = {
   assessment: { label: "Assessment", icon: ClipboardCheck },
   preview: { label: "Saved preview", icon: ScanEye },
 }
-const sectionOrder: ScenarioSection[] = ["brief", "patient", "facts", "assessment", "preview"]
 
 export function AssignmentEditor({
   step, cases, character, sharedCount, disabled, section, onSectionChange, onChange, loadSavedAssignment,
@@ -92,7 +91,7 @@ export function AssignmentEditor({
       </header>
       <div className={styles.layout}>
         <nav aria-label="Scenario sections" className={styles.nav}>
-          {sectionOrder.filter(key => key !== "preview" || loadSavedAssignment).map(key => {
+          {scenarioSections.filter(key => key !== "preview" || loadSavedAssignment).map(key => {
             const { label, icon: Icon } = sections[key]
             return <button key={key} type="button" aria-current={active === key ? "page" : undefined}
               aria-controls="scenario-panel" onClick={() => select(key)}>

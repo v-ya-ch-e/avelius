@@ -43,7 +43,7 @@ export function EditCourseDetails({ api, course, onSaved, onCancel, returnFocus 
   course: PathSummary
   onSaved: (draft: DraftView) => void
   onCancel: () => void
-  returnFocus: HTMLElement
+  returnFocus: HTMLElement | null
 }) {
   const read = useStudioRead(course.path_id, signal => api.draft(course.path_id, signal))
   const [titleEdit, setTitleEdit] = useState<string>()

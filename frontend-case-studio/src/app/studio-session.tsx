@@ -14,6 +14,7 @@ import {
 import { summarizeCourseDraft, type Character, type DraftView, type PathDraft, type Workspace } from "@/lib/contracts"
 import { StudioStartup } from "./workspace-loading"
 import { coursesLocationFor, readCoursesLocation, writeCoursesLocation, type CoursesLocation } from "./course-location"
+import { readEditorLocation, writeEditorLocation, type EditorLocation } from "./editor-location"
 import { serializeStudioAuth, synchronizeStudioSession, type SessionChange } from "./studio-session-sync"
 import { StudioLegacySignIn } from "./studio-legacy-sign-in"
 
@@ -45,6 +46,8 @@ type Session = Identity & {
   recordPath: (saved: DraftView) => void
   resumeCoursesHref: string | null
   rememberCoursesLocation: (location: CoursesLocation) => void
+  readEditor: () => EditorLocation | null
+  rememberEditor: (location: EditorLocation | null) => void
   pending: Pending | null
   remember: (pending: Pending | null) => void
 }
@@ -91,6 +94,12 @@ function StudioWorkspaceSession({ pathname, children }: { pathname: string | nul
   const mode = session?.mode
   const isCurrent = session?.isCurrent
   const currentApi = session?.api
+  function readEditor() {
+    return owner.current && isCurrent?.() ? readEditorLocation(owner.current) : null
+  }
+  function rememberEditor(location: EditorLocation | null) {
+    if (owner.current && isCurrent?.()) writeEditorLocation(owner.current, location)
+  }
   const rememberEdit = useCallback((value: Pending | null) => {
     if (currentApi && currentApi === live.current) remember(value)
   }, [currentApi])
@@ -151,7 +160,10 @@ function StudioWorkspaceSession({ pathname, children }: { pathname: string | nul
     setSession(null)
     setCoursesLocation(null)
     if (forget) {
-      if (owner.current) writeCoursesLocation(owner.current.mode, owner.current.subject, null)
+      if (owner.current) {
+        writeCoursesLocation(owner.current.mode, owner.current.subject, null)
+        writeEditorLocation(owner.current, null)
+      }
       owner.current = null
       remember(null)
     }
@@ -168,6 +180,7 @@ function StudioWorkspaceSession({ pathname, children }: { pathname: string | nul
       onObjectLost: ({ kind, id }) => {
         if (!isCurrent()) return
         remember(null)
+        if (owner.current) writeEditorLocation(owner.current, null)
         if (kind === "path") {
           setCoursesLocation(location => location && location !== "catalogue" && location.pathId === id ? null : location)
           setSession(active => active && {
@@ -201,7 +214,10 @@ function StudioWorkspaceSession({ pathname, children }: { pathname: string | nul
     if (!previousOwner || ownerChanged) remember(null)
     if (ownerChanged) writeCoursesLocation(previousOwner.mode, previousOwner.subject, null)
     const freshNavigation = explicitSignIn || ownerChanged
-    if (freshNavigation) returnToCourses()
+    if (freshNavigation) {
+      writeEditorLocation({ mode: source.mode, subject }, null)
+      returnToCourses()
+    }
     owner.current = { mode: source.mode, subject }
     live.current = next.api
     setCoursesLocation(freshNavigation ? "catalogue" : readCoursesLocation(source.mode, next.workspace))
@@ -405,7 +421,8 @@ function StudioWorkspaceSession({ pathname, children }: { pathname: string | nul
           </Button>} />
       )}
       {session ? !returningToCourses && (
-        <Context.Provider key={accessGeneration} value={{ ...session, signOut, pending, remember: rememberEdit, recordPath, resumeCoursesHref, rememberCoursesLocation }}>
+        <Context.Provider key={accessGeneration} value={{ ...session, signOut, pending, remember: rememberEdit, recordPath,
+          resumeCoursesHref, rememberCoursesLocation, readEditor, rememberEditor }}>
           <WorkspaceShell pathname={pathname} account={session.account ?? { display_name: session.workspace.display_name }} onSignOut={signOut}
             resumeCourseHref={resumeCoursesHref ?? "/paths/"}>
             {children}

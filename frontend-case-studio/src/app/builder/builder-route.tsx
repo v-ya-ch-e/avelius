@@ -6,6 +6,8 @@ import { PencilLine, UserPlus } from "lucide-react"
 import { StudioNotification } from "@/components/studio-notifications"
 import { Button } from "@/components/ui/button"
 import { StepEditor } from "@/features/steps"
+import { locateIssue } from "@/features/steps/model"
+import type { ScenarioLocation } from "@/features/assignment/model"
 import { BuilderToolbar, CourseBuilder, builderHref } from "@/features/workspace"
 import { CourseBreadcrumb } from "@/features/workspace/course-breadcrumb"
 import { ExpandableDescription } from "@/features/workspace/expandable-description"
@@ -18,6 +20,7 @@ import { useStudioRead, StudioError } from "@/lib/api"
 import { summarizeCourseDraft, type Assets, type Character, type DraftView, type FieldIssue, type PathDraft } from "@/lib/contracts"
 import { useStudio, type StepEdits } from "../studio-session"
 import { resolveCourseSelection } from "../course-location"
+import { stepEditorLocation } from "../editor-location"
 import { Feedback, ReturnToCourses } from "../workspace-entry"
 import { WorkspaceLoading, WorkspaceLoadingToolbar } from "../workspace-loading"
 
@@ -54,7 +57,7 @@ export function BuilderRoute() {
 type Overlay =
   | { kind: "publish"; focus: HTMLElement | null }
   | { kind: "invite"; focus: HTMLElement | null }
-  | { kind: "details"; focus: HTMLElement }
+  | { kind: "details"; focus: HTMLElement | null }
   | {
       kind: "step"
       stepId: string | null
@@ -62,6 +65,7 @@ type Overlay =
       focus: HTMLElement | null
       restored?: StepEdits
       initialIssue?: FieldIssue
+      scenario?: ScenarioLocation
     }
 function BuilderScreen({
   initial,
@@ -72,16 +76,24 @@ function BuilderScreen({
   characters: Character[]
   assets: Assets
 }) {
-  const { api, mode, pending, recordPath, remember, rememberCoursesLocation } = useStudio()
+  const { api, mode, pending, recordPath, remember, rememberCoursesLocation, readEditor, rememberEditor } = useStudio()
   const router = useRouter(),
     params = useSearchParams()
   const [saved, setSaved] = useState(initial)
   const [roster, setRoster] = useState(characters)
-  const [overlay, setOverlay] = useState<Overlay | null>(() =>
-    pending?.kind === "step" && pending.pathId === initial.path_id
-      ? { kind: "step", stepId: pending.editing, focus: null, restored: pending.draft }
-      : null,
-  )
+  const [overlay, setOverlay] = useState<Overlay | null>(() => {
+    const location = readEditor()
+    const savedStep = stepEditorLocation(location, initial.path_id, initial.draft)
+    if (pending?.kind === "step" && pending.pathId === initial.path_id) {
+      return { kind: "step", stepId: pending.editing, focus: null, restored: pending.draft,
+        lessonId: savedStep?.lessonId, scenario: savedStep?.stepId === pending.editing ? savedStep.scenario : undefined }
+    }
+    if (savedStep) return { ...savedStep, focus: null }
+    if (location?.kind === "course-details" && location.source === "builder" && location.pathId === initial.path_id) {
+      return { kind: "details", focus: null }
+    }
+    return null
+  })
   const [notice, setNotice] = useState("")
   const [problem, setProblem] = useState("")
   const [refreshingDraft, setRefreshingDraft] = useState(false)
@@ -117,6 +129,15 @@ function BuilderScreen({
     if (replace) router.replace(href, { scroll: false })
     else router.push(href, { scroll: false })
   }
+  function rememberStep(next: Extract<Overlay, { kind: "step" }>, scenario: ScenarioLocation | undefined) {
+    const { stepId, lessonId } = next
+    rememberEditor({ kind: "step", pathId: saved.path_id, stepId, lessonId, scenario })
+  }
+  function showEditor(next: Extract<Overlay, { kind: "step" | "details" }>) {
+    if (next.kind === "step") rememberStep(next, next.scenario)
+    else rememberEditor({ kind: "course-details", pathId: saved.path_id, source: "builder" })
+    setOverlay(next)
+  }
   function confirmPublication() {
     setProblem("")
     setNotice("")
@@ -125,10 +146,11 @@ function BuilderScreen({
   function edit(id: string | null, lessonId?: string) {
     setProblem("")
     setNotice("")
-    setOverlay({ kind: "step", stepId: id, lessonId, focus: document.activeElement as HTMLElement })
+    showEditor({ kind: "step", stepId: id, lessonId, focus: document.activeElement as HTMLElement })
   }
   function cancel() {
     remember(null)
+    rememberEditor(null)
     setOverlay(null)
   }
   async function refresh() {
@@ -197,12 +219,14 @@ function BuilderScreen({
         ? head.draft.steps[Number(pointer[1])]
         : head.draft.steps.find((s) => s.id === selected?.id)
       if (item) {
-        select(item.id, true)
-        setOverlay({
+        const issue = locateIssue(issues[0], head.draft, item.id)
+        window.history.replaceState(null, "", builderHref(saved.path_id, item.id))
+        showEditor({
           kind: "step",
           stepId: item.id,
           focus: document.activeElement as HTMLElement,
           initialIssue: issues[0],
+          scenario: issue.section ? { section: issue.section, stepId: issue.stepId } : undefined,
         })
       } else setOverlay(null)
     } catch (e) {
@@ -248,7 +272,7 @@ function BuilderScreen({
         </div>
         <Button type="button" variant="outline" disabled={!!overlay || savingStructure} onClick={event => {
           setNotice("")
-          setOverlay({ kind: "details", focus: event.currentTarget })
+          showEditor({ kind: "details", focus: event.currentTarget })
         }}><PencilLine aria-hidden="true" />Edit course details</Button>
       </div>
       <CourseBuilder
@@ -289,6 +313,8 @@ function BuilderScreen({
           assets={assets}
           returnFocus={overlay.focus}
           restored={overlay.restored}
+          initialScenario={overlay.scenario}
+          onScenarioChange={scenario => rememberStep(overlay, scenario ?? undefined)}
           onPending={record}
           onCancel={cancel}
           onSaved={(head, id) => {

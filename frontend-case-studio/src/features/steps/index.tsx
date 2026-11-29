@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react"
 import { EditorSheet } from "@/components/editor-sheet"
 import { Button } from "@/components/ui/button"
 import { AssignmentEditor } from "@/features/assignment"
-import type { ScenarioSection } from "@/features/assignment/model"
+import type { ScenarioLocation, ScenarioSection } from "@/features/assignment/model"
 import { rebaseDraft, StudioError, type StudioApi } from "@/lib/api"
 import { orderStepsByLesson, type Assets, type Character, type DraftView, type FieldIssue, type Step } from "@/lib/contracts"
 import { StepFields } from "./fields"
@@ -22,6 +22,8 @@ type Props = {
   assets: Assets
   initialIssue?: FieldIssue
   restored?: PendingStepEdit
+  initialScenario?: ScenarioLocation
+  onScenarioChange?: (location: ScenarioLocation | null) => void
   returnFocus?: HTMLElement | null
   onPending?: (value: PendingStepEdit | null) => void
   onSaved: (saved:DraftView, stepId:string) => void
@@ -42,13 +44,18 @@ function focusIssue(target: ReturnType<typeof locateIssue>) {
   control?.focus()
 }
 
-export function StepEditor({api,opened,stepId,lessonId,characters,assets,initialIssue,restored,onPending,onCancel,onSaved,returnFocus}: Props) {
+export function StepEditor({api,opened,stepId,lessonId,characters,assets,initialIssue,restored,initialScenario,onScenarioChange,
+  onPending,onCancel,onSaved,returnFocus}: Props) {
   const matchingRestore = restored?.opened.path_id === opened.path_id && (!stepId || restored.stepId === stepId) ? restored : undefined
   const [initial] = useState(()=>matchingRestore ?? startEdit(opened,stepId,lessonId))
   const [edit,setEdit] = useState(initial)
   const [focusTarget,setFocusTarget] = useState(()=>initialIssue ? locateIssue(initialIssue,initial.pending,initial.stepId) : null)
-  const [editingId,setEditingId] = useState(focusTarget?.stepId ?? initial.stepId)
-  const [scenarioSection,setScenarioSection] = useState<ScenarioSection | null>(focusTarget?.section ?? null)
+  const [editingId,setEditingId] = useState(focusTarget?.stepId ?? initialScenario?.stepId ?? initial.stepId)
+  const [scenarioSection,setScenarioSection] = useState<ScenarioSection | null>(focusTarget?.section ?? initialScenario?.section ?? null)
+  function showScenario(section: ScenarioSection | null, id = editingId) {
+    setScenarioSection(section)
+    onScenarioChange?.(section ? { section, stepId: id === edit.stepId ? undefined : id } : null)
+  }
   useEffect(()=>{
     if (!focusTarget) return
     const frame = requestAnimationFrame(()=>focusIssue(focusTarget))
@@ -150,7 +157,7 @@ export function StepEditor({api,opened,stepId,lessonId,characters,assets,initial
   function navigateIssue(issue:FieldIssue) {
     const target=locateIssue(issue,pending,editingId)
     setEditingId(target.stepId)
-    setScenarioSection(target.section)
+    showScenario(target.section, target.stepId)
     setFocusTarget(target)
   }
   const saveLabel=step?.mode==="exam"?"Save exam":"Save step"
@@ -181,7 +188,7 @@ export function StepEditor({api,opened,stepId,lessonId,characters,assets,initial
         <AssignmentEditor key={`assignment-${step.id}`} step={step} cases={pending.cases}
           character={latestCharacters.find(character=>character.id===step.character_id)}
           sharedCount={pending.steps.filter(row=>row.case_id && row.case_id===step.case_id).length}
-          section={scenarioSection} onSectionChange={setScenarioSection}
+          section={scenarioSection} onSectionChange={showScenario}
           disabled={busy || Boolean(conflict)} onChange={update} loadSavedAssignment={edit.opened.draft.steps.some(s=>s.id===step.id) ?
             ()=>api.assignment(edit.opened.path_id,step.id,edit.opened.draft_revision,lifetime.current?.signal) : undefined}/>
       </fieldset> : <p role="alert">This step is no longer in the opened draft.</p>}

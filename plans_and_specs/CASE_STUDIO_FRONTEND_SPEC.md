@@ -67,6 +67,8 @@ The Page 06 step and exam frames remain layout references for the step sheet. Wi
 - **Assessment.** Show each observable objective or exam criterion as an expandable entry with its statement, full and partial credit, opportunity and references to case evidence. Open new entries and focus their statements. Editing a statement preserves its ID and links.
 - **Saved preview.** Show the learner brief and the private patient-known role assembled from the saved draft revision. Identify conflicting names, unavailable voice or broken references at the field that needs attention. The service retains provider instructions and assessor inputs.
 
+On browser reload, reopen the step, character or course details sheet for the same verified educator if its target remains available. If the scenario editor was open, return to its selected section. **Done** returns to the step sheet, and closing or saving a sheet clears its location. Restore fields from the saved revision and give the existing discard warning when the form has unsaved changes.
+
 For example, Mara’s practice brief can invite the learner to explore a typical morning, clarify changes and summarize. Her missed doses and worry about sounding careless belong to the authored case. Reassigning her step changes who plays the patient and how they speak. The disclosure routes and assessed actions remain attached to the step. In a second step, Leyla can repeat her understanding of the plan after an explanation. The educator must be able to author and verify that different reaction and rubric. Additional cases need clinical review before live demonstration. [Patient behavior and examples](APP_SPEC.md#conversation-and-patient-behavior)
 
 ## Manage characters
