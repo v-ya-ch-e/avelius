@@ -8,15 +8,14 @@ struct LearnView: View {
   @ScaledMetric(relativeTo: .body) private var rowHeight: CGFloat = 149
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.dynamicTypeSize) private var textSize
+  @Environment(\.layoutDirection) private var layoutDirection
   let openAccount: (LearnerAccountPage) -> Void
   let briefDismissed: () -> Void
   @State private var selectedLessonID: String?
+  @State private var pagingLesson = false
   private var lessons: [Lesson] { session.course?.lessons ?? [] }
   private var lessonIndex: Int? {
     session.course?.lessonIndex(selecting: selectedLessonID)
-  }
-  private var visibleSteps: [LearningStep] {
-    lessonIndex.map { lessons[$0].steps } ?? []
   }
   @State private var previewVersion = ""
   @State private var retryingCourse = false
@@ -39,65 +38,15 @@ struct LearnView: View {
             colors: [Theme.bg, Theme.bg.opacity(0.68), .clear], startPoint: .top, endPoint: .bottom)
         }
         .zIndex(1)
-      ScrollView {
-        VStack(alignment: .leading, spacing: 0) {
-          Problem(text: session.courseError)
-          if !session.courseError.isEmpty && session.course == nil {
-            Button(retryingCourse ? "Retrying…" : "Try again") {
-              retryingCourse = true
-              Task {
-                defer { retryingCourse = false }
-                if session.accountState == .legacy {
-                  do { try await session.refresh() }
-                  catch { session.courseError = error.localizedDescription }
-                } else {
-                  await session.restoreLearner()
-                }
-              }
-            }.buttonStyle(CompactGlassButton()).disabled(retryingCourse)
-              .padding(.vertical, 8)
-          }
-          Problem(text: session.notice)
-          if let course = session.course, !course.steps.isEmpty {
-            if let index = lessonIndex, let description = lessons[index].description, !description.isEmpty {
-              VStack(alignment: .leading, spacing: 6) {
-                Text("Lesson overview").font(.headline).accessibilityAddTraits(.isHeader)
-                Text(description).font(.subheadline).foregroundStyle(Theme.secondary)
-                  .fixedSize(horizontal: false, vertical: true)
-              }
-              .frame(maxWidth: .infinity, alignment: .leading)
-              .padding(14)
-              .background(Theme.panel, in: RoundedRectangle(cornerRadius: Theme.radius))
-              .padding(.bottom, 8)
-            }
-            ForEach(Array(visibleSteps.enumerated()), id: \.element.id) { index, step in
-              PathRow(
-                step: step, left: index.isMultiple(of: 2), last: index == visibleSteps.count - 1,
-                height: rowHeight
-              ) {
-                if step.briefPresentation == "sheet"
-                  || (step.briefPresentation == nil && step.status != "current" && !step.isExam)
-                {
-                  previewVersion = course.versionId
-                  selectedBrief = step
-                } else {
-                  session.brief(step)
-                }
-              }
-            }
-          } else if session.courseError.isEmpty && session.notice.isEmpty {
-            emptyCourse
-          }
-        }.padding(.horizontal, Theme.inset).padding(.top, 8).padding(.bottom, Theme.inset)
-      }.scrollClipDisabled()
-        .id([session.course?.versionId, lessonIndex.map { lessons[$0].id }])
+      lessonPages
+        .id(session.course?.versionId)
         .disabled(session.switchingCourse)
       if let index = lessonIndex {
         let lesson = lessons[index]
         let next = index + 1 < lessons.count ? lessons[index + 1] : nil
         HStack(spacing: 10) {
           IconControl(symbol: "chevron.backward", label: "Previous lesson") {
-            selectedLessonID = lessons[index - 1].id
+            if index > 0 { selectLesson(lessons[index - 1]) }
           }.disabled(index == 0)
           VStack(alignment: .leading, spacing: 5) {
             Text("Lesson \(index + 1) of \(lessons.count)")
@@ -112,7 +61,7 @@ struct LearnView: View {
             }.accessibilityHidden(true)
           }.frame(maxWidth: .infinity, alignment: .leading).accessibilityElement(children: .combine)
           IconControl(symbol: "chevron.forward", label: next.map { "Next lesson, " + $0.title } ?? "Last lesson") {
-            selectedLessonID = next?.id
+            if let next { selectLesson(next) }
           }.disabled(next == nil)
         }.padding(.horizontal, 16).padding(.vertical, 12)
           .learnerGlass(in: RoundedRectangle(cornerRadius: Theme.radius), tint: Theme.panel)
@@ -124,6 +73,7 @@ struct LearnView: View {
           }
           .accessibilityElement(children: .contain).accessibilityIdentifier("path-progress")
           .disabled(session.switchingCourse)
+          .transaction(value: selectedLessonID) { $0.animation = nil }
       }
     }.clipped()
       .animation(reduceMotion ? nil : .smooth(duration: 0.28), value: session.course)
@@ -164,6 +114,108 @@ struct LearnView: View {
           Text("This step changed.").onAppear { selectedBrief = nil }
         }
       }
+  }
+
+  @ViewBuilder private var lessonPages: some View {
+    if let course = session.course, let index = lessonIndex {
+      GeometryReader { viewport in
+        let nearby = max(index - 1, 0)..<min(index + 2, lessons.count)
+        let direction: CGFloat = layoutDirection == .rightToLeft ? -1 : 1
+        ZStack {
+          // Keep both pages mounted so they can slide together in either direction.
+          ForEach(Array(lessons.enumerated())[nearby], id: \.element.id) { position, lesson in
+            let selected = position == index
+            lessonScroll(lesson, version: course.versionId, selected: selected)
+              .frame(width: viewport.size.width, height: viewport.size.height)
+              .offset(x: CGFloat(position - index) * viewport.size.width * direction)
+              .allowsHitTesting(selected && !pagingLesson)
+              .accessibilityHidden(!selected)
+              .transition(.identity)
+          }
+        }
+      }
+    } else {
+      lessonScroll(nil, version: nil, selected: true)
+    }
+  }
+
+  private func selectLesson(_ lesson: Lesson) {
+    guard !pagingLesson else { return }
+    if reduceMotion {
+      selectedLessonID = lesson.id
+      return
+    }
+    pagingLesson = true
+    withAnimation(.easeInOut(duration: 0.32)) {
+      selectedLessonID = lesson.id
+    } completion: {
+      pagingLesson = false
+    }
+  }
+
+  private func lessonScroll(_ lesson: Lesson?, version: String?, selected: Bool) -> some View {
+    ScrollViewReader { scroll in
+      ScrollView {
+        VStack(alignment: .leading, spacing: 0) {
+          Problem(text: session.courseError)
+          if !session.courseError.isEmpty && session.course == nil {
+            Button(retryingCourse ? "Retrying…" : "Try again") {
+              retryingCourse = true
+              Task {
+                defer { retryingCourse = false }
+                if session.accountState == .legacy {
+                  do { try await session.refresh() }
+                  catch { session.courseError = error.localizedDescription }
+                } else {
+                  await session.restoreLearner()
+                }
+              }
+            }.buttonStyle(CompactGlassButton()).disabled(retryingCourse)
+              .padding(.vertical, 8)
+          }
+          Problem(text: session.notice)
+          if let lesson, let version {
+            lessonContent(lesson, version: version)
+          } else if session.courseError.isEmpty && session.notice.isEmpty {
+            emptyCourse
+          }
+        }.padding(.horizontal, Theme.inset).padding(.top, 8).padding(.bottom, Theme.inset)
+          .id("lesson-top")
+      }.scrollClipDisabled()
+        .onChange(of: selected) { _, active in
+          guard active else { return }
+          var transaction = Transaction(animation: nil)
+          transaction.disablesAnimations = true
+          withTransaction(transaction) { scroll.scrollTo("lesson-top", anchor: .top) }
+        }
+    }
+  }
+
+  @ViewBuilder private func lessonContent(_ lesson: Lesson, version: String) -> some View {
+    if let description = lesson.description, !description.isEmpty {
+      VStack(alignment: .leading, spacing: 6) {
+        Text("Lesson overview").font(.headline).accessibilityAddTraits(.isHeader)
+        Text(description).font(.subheadline).foregroundStyle(Theme.secondary)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .padding(14)
+      .background(Theme.panel, in: RoundedRectangle(cornerRadius: Theme.radius))
+      .padding(.bottom, 8)
+    }
+    ForEach(Array(lesson.steps.enumerated()), id: \.element.id) { index, step in
+      PathRow(step: step, left: index.isMultiple(of: 2), last: index == lesson.steps.count - 1,
+              height: rowHeight) {
+        if step.briefPresentation == "sheet"
+          || (step.briefPresentation == nil && step.status != "current" && !step.isExam)
+        {
+          previewVersion = version
+          selectedBrief = step
+        } else {
+          session.brief(step)
+        }
+      }
+    }
   }
 
   private var profileButton: some View {
