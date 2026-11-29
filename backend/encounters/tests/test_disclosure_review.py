@@ -126,7 +126,13 @@ def test_worker_applies_authored_disclosure_rules_and_keeps_findings_private(pat
     def provider_response(request):
         body = json.loads(request.content)
         payload = json.loads(body["input"])
-        requests.append(payload)
+        name = body["text"]["format"]["name"]
+        requests.append(name)
+        if name == "call_recap":
+            assert set(payload) == {"turns", "complete"}
+            text = {"type": "output_text", "text": json.dumps({"text": None, "evidence": []})}
+            return httpx.Response(200, json={"status": "completed", "output": [{"type": "message", "content": [text]}]})
+        assert name == "communication_evidence"
         assert payload["actor_fact_rules"] == [rule]
         assert payload["objectives"][0]["fact_ids"] == [rule["id"]]
         assert "disclosures" in body["text"]["format"]["schema"]["required"]
@@ -145,7 +151,7 @@ def test_worker_applies_authored_disclosure_rules_and_keeps_findings_private(pat
 
     with httpx.Client(transport=httpx.MockTransport(provider_response)) as http:
         assert assessment_jobs.run_once(reviewer=lambda data: assessment.evaluate(data, http))
-    assert len(requests) == 2
+    assert sorted(requests) == ["call_recap", "communication_evidence", "communication_evidence"]
     student_detail = client.get(href, headers=headers).raise_for_status().json()
     review = student_detail["review"]
     assert [result["status"] for result in review["objectives"]] == [

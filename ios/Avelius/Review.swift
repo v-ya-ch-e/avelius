@@ -321,7 +321,7 @@ struct ReviewView: View {
       turns.contains { $0.id == evidence.turnId && $0.text.contains(evidence.quote) }
     })
     return VStack(alignment: .leading, spacing: 14) {
-      recapContent(recapText(for: result, turns: turns))
+      recapContent(result.summary)
       Divider()
       Text("What to improve").font(.headline).accessibilityAddTraits(.isHeader)
       Text(advice).fixedSize(horizontal: false, vertical: true)
@@ -343,28 +343,6 @@ struct ReviewView: View {
       Text("Call recap").font(.headline).accessibilityAddTraits(.isHeader)
       Text(summary).fixedSize(horizontal: false, vertical: true)
     }
-  }
-
-  private func recapText(for result: Assessment, turns: [SpokenTurn]) -> String {
-    // Earlier reviews contain a score count. Show the saved exchange behind it.
-    guard result.summary.hasSuffix(" assessable objectives fully demonstrated.") else { return result.summary }
-    let verified = turns.filter { $0.finality == "final" && ["captured", "played"].contains($0.delivery) }
-    let evidenceIDs = Set(result.objectives.flatMap(\.evidence).map(\.turnId))
-    let pairs = zip(verified, verified.dropFirst()).filter { $0.0.speaker == "student" && $0.1.speaker == "patient" }
-    let example = pairs.first { evidenceIDs.contains($0.0.id) || evidenceIDs.contains($0.1.id) } ?? pairs.first
-    if let (learner, patient) = example {
-      func quote(_ text: String) -> String {
-        if text.count <= 180 { return text }
-        let prefix = text.prefix(180)
-        return (prefix.lastIndex(of: " ").map { String(prefix[..<$0]) } ?? String(prefix)) + "…"
-      }
-      return "You said “" + quote(learner.text) + "” The patient said “" + quote(patient.text) + "”"
-    }
-    if let line = verified.first, verified.allSatisfy({ $0.speaker == line.speaker }) {
-      return line.speaker == "student" ? "Only your side of the call was available to review."
-        : "Only the patient’s side of the call was available to review."
-    }
-    return result.summary
   }
 
   private var statusTitle: String {

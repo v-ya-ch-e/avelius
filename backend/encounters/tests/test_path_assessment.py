@@ -38,13 +38,13 @@ def test_half_credit_denominator_and_opportunity():
     assert review["criteria"] == []
 
 
-def test_recap_quotes_the_verified_exchange_and_excludes_unplayed_words():
+def test_recap_reports_verified_speech_and_excludes_unplayed_words():
     data = sample(0, [("student", "What does a typical week look like for you?"),
-                      ("patient", "My shifts change a lot.")])
+                      ("patient", "My shifts change every week.")])
     selection = select_labels(data.payload())
     review = build_review(data, data.payload(), selection)
-    assert review["summary"] == "You asked, “What does a typical week look like for you?” The patient replied, “My shifts change a lot.”"
-    assert [e["turn_id"] for e in review["summary_evidence"]] == [t["id"] for t in data.turns]
+    assert review["summary"] == "The patient said that their shifts change every week."
+    assert review["summary_evidence"] == [{"turn_id": data.turns[1]["id"], "quote": data.turns[1]["text"]}]
     data.turns[1]["delivery"] = "partial"
     one_side = build_review(data, data.payload(), selection)
     assert "Only your side" in one_side["summary"] and not one_side["summary_evidence"]
@@ -514,7 +514,7 @@ def test_review_deadline_cancels_slow_verification_instead_of_scoring_unverified
 
     async def evaluate_with_mock():
         async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
-            return await assessment._provider_review(data.payload(), "fictional", client)
+            return await assessment._provider_review(data.payload(), "fictional", client, recap_allowed=False)
 
     with pytest.raises(AssessmentError, match="^review_timeout$"):
         asyncio.run(evaluate_with_mock())

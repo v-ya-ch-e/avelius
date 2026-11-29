@@ -1,6 +1,6 @@
 """Coalesced path observations and revision-fenced, higher-priority final assessments."""
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import timedelta
 from hashlib import sha256
 from uuid import UUID, uuid4
@@ -215,12 +215,21 @@ def prepare(lease, clock):
         sample = Sample(attempt.id, revision, objectives, turns,
                         pin["brief"]["mode"], attempt.transcript_status == "complete",
                         tuple(pin["assessment"]["case_context"]), pin["reviewer_policy_version"],
-                        tuple(pin["actor"]["facts"]))
+                        tuple(pin["actor"]["facts"]),
+                        recap_allowed=not observing and {t["speaker"] for t in eligible} == {"student", "patient"})
         # No-evidence results are derived locally and consume no provider allowance.
         now = clock()
         if eligible and not _reserve(session, attempt, job, now):
             session.delete(job)
             return None
+        if sample.recap_allowed and os.getenv("AVELIUS_REVIEW_MODE") == "openai":
+            try:
+                with session.begin_nested():
+                    _reserve_allowance(session, attempt, now, observing=False, requests=2)
+            except AssessmentError as exc:
+                if str(exc) != "review_budget":
+                    raise
+                sample = replace(sample, recap_allowed=False)
         return sample
 
 
@@ -249,13 +258,15 @@ def finish(lease, clock, *, content=None, error=None, observed_revision=None):
         elif error:
             attempt.review_status, attempt.review_reason = "failed", error
         else:
+            recap_verified = False
             if isinstance(content, AssessmentResult):
                 from .stream_evidence import store_disclosures
 
                 store_disclosures(session, attempt, content.disclosures)
+                recap_verified = content.recap_verified
                 content = content.review
             session.execute(insert(PathReview).values(attempt_id=attempt.id, revision=job.revision,
-                content=content).on_conflict_do_nothing())
+                content=content, recap_verified=recap_verified).on_conflict_do_nothing())
             attempt.review_status, attempt.review_reason = "available", None
         return True
 

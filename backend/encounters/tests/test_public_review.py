@@ -27,7 +27,7 @@ def test_review_recap_uses_present_verified_evidence(path_call, provenance):
                 "verified_prefix_chars": 0 if delivery == "partial" else len(text)}
 
     turns = [turn(0, "student", "How have your shifts been?", "captured"),
-             turn(200, "patient", "They change every week.", "played"),
+             turn(200, "patient", "My shifts change every week.", "played"),
              turn(400, "patient", "Unplayed fictional line.", "partial")]
     stored = example_v2("review")
     narrative = "You asked about the patient's work shifts. The patient said they change each week."
@@ -50,8 +50,10 @@ def test_review_recap_uses_present_verified_evidence(path_call, provenance):
     assert student == educator
     if provenance == "verified":
         assert student["summary"] == narrative
+        sources = turns[:2]
     else:
         assert student["summary"] == (
             "This recap covers the saved part of the call. "
-            "You asked, “How have your shifts been?” The patient said, “They change every week.”")
-    assert student["summary_evidence"] == [{"turn_id": t["id"], "quote": t["text"]} for t in turns[:2]]
+            "The patient said that their shifts change every week.")
+        sources = turns[1:2]
+    assert student["summary_evidence"] == [{"turn_id": t["id"], "quote": t["text"]} for t in sources]

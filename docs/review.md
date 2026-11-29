@@ -20,7 +20,9 @@ New publications limit the encoded patient facts and disclosure rules to 192 KiB
 
 ### Call recap and next step
 
-The server builds the recap locally from substantive verified excerpts. It selects evidence from the current transcript revision and identifies partial coverage, one-sided dialogue or unavailable dialogue. For an ended attempt with verified dialogue, detail can carry `recap` while the final review is preparing or failed. The recap has its own `transcript_revision` and contains no score or rubric. Once the final review is available, it carries its own recap and citations. Previously approved recaps remain readable on their evaluated revision when their citations still match the saved transcript.
+The final recap summarizes what the learner explored, what the patient shared and any explicitly agreed next step. Its two transcript-only requests generate and verify the synthesis in parallel with grading, with up to eight seconds per recap request. Each receives only the verified turns and the coverage flag. The server also checks the exact excerpts, turn IDs and speakers. If recap capacity or verification is unavailable, the review uses a short patient account built locally from the same dialogue. This fallback also replaces legacy lists of quotes. It reports limited coverage or insufficient detail when appropriate.
+
+For an ended attempt with verified dialogue, detail can carry the local `recap` while the final review is preparing or failed. Its `transcript_revision` identifies the available evidence. The final review carries its recap and exact supporting excerpts. Previously approved recaps remain readable on their evaluated revision while their sources still match.
 
 A partially demonstrated or missed objective supplies one next step. When none of the practice objectives can be scored, the review offers a published objective as a focus for a future attempt.
 
@@ -30,7 +32,7 @@ Fixture mode recognizes only hand-labelled exchanges for the unchanged fictional
 
 Original practice clients opt in at Join. A separate worker lane coalesces nearby evidence changes for one second and makes one structured GPT-6 Luna request with reasoning effort `none` per check. The live worker validates cited turns and stores positives while their supporting context remains current. Continuous speech does not postpone the first queued check. Appended dialogue preserves a confirmed mark and a correction can retract it. Pending live work is cleared at End. [Live progress contract](v2-contract.md) · [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna)
 
-The two final provider requests share a 20-second deadline and each has a 10-second limit. Rate limits and transient provider outages may automatically retry once. Timeout, refusal and invalid results settle immediately and the authorized user can retry the same attempt. A worker whose lease expires can publish a final result only if its lease ID and the transcript revision are still current.
+The final provider work shares a 20-second deadline. Each grading request has a 10-second limit. Rate limits and transient provider outages may automatically retry once. Timeout, refusal and invalid results settle immediately and the authorized user can retry the same attempt. A worker whose lease expires can publish a final result only if its lease ID and the transcript revision are still current.
 
 Live checks use newly settled evidence and the disclosure rules referenced by unresolved objectives. A transient loss of provisional wording can retract a mark while settlement is pending. On End the worker gives a closing provider up to 16 seconds to drain. It starts earlier when the relay finishes that drain and reviews any late correction against the new revision. Final adjudication looks for the strongest supported action across the recorded dialogue, including when the proposed judgment is partial.
 

@@ -183,7 +183,8 @@ def test_pending_recap_uses_current_verified_dialogue_and_survives_failure(attem
         recap = pending["recap"]
         assert recap["transcript_revision"] == 1
         assert "saved part" in recap["summary"]
-        assert question["text"] in recap["summary"] and answer["text"] in recap["summary"]
+        assert "they want to make sure they’re okay" in recap["summary"]
+        assert question["text"] not in recap["summary"]
         assert provisional["text"] not in recap["summary"]
 
         now = utcnow()
@@ -197,12 +198,13 @@ def test_pending_recap_uses_current_verified_dialogue_and_survives_failure(attem
         corrected["verified_prefix_chars"] = len(corrected["text"])
         change(attempt, ended=True, turns=[question, corrected])
         pending = api.get(route, headers=headers).raise_for_status().json()["recap"]
-        assert pending["transcript_revision"] == 2 and corrected["text"] in pending["summary"]
-        assert answer["text"] not in pending["summary"]
+        assert pending["transcript_revision"] == 2 and "why they feel tired" in pending["summary"]
+        assert "make sure" not in pending["summary"]
 
         assert queue.run_once(kind="review")
         final = api.get(route, headers=headers).raise_for_status().json()
         assert final["review"]["transcript_revision"] == 2 and final["recap"] is None
+        assert final["review"]["summary"] == pending["summary"]
 
 
 def test_observation_cap_preserves_final(attempt, monkeypatch):
@@ -504,16 +506,25 @@ def test_retry_recovers_partial_review_on_same_attempt_and_revision(attempt, mon
         body = json.loads(request.content)
         payload = json.loads(body["input"])
         assert not payload["complete"] and len(payload["turns"]) == 26
+
         def cite(index):
             turn = payload["turns"][index]
             return {"turn_id": turn["id"], "speaker": turn["speaker"], "quote": turn["text"]}
 
-        judgments = [dict(objective_id=obj["id"], status="cannot_assess", action=None, opportunity=None,
-                          confirmation=None)
-                     for obj in payload["objectives"]]
-        judgments[0].update(status="demonstrated", action=cite(0))
-        judgments[1].update(status="not_observed", action=cite(2), opportunity=cite(1))
-        part = {"type": "output_text", "text": json.dumps({"results": judgments, "disclosures": []})}
+        name = body["text"]["format"]["name"]
+        if name == "call_recap":
+            result = {"text": "You explored the patient’s work routine and asked for more detail. "
+                              "Their shifts vary, and they work evenings some weeks.",
+                      "evidence": [cite(i) for i in range(4)]}
+        elif name == "call_recap_check":
+            result = {"supported": True}
+        else:
+            judgments = [dict(objective_id=obj["id"], status="cannot_assess", action=None, opportunity=None,
+                              confirmation=None) for obj in payload["objectives"]]
+            judgments[0].update(status="demonstrated", action=cite(0))
+            judgments[1].update(status="not_observed", action=cite(2), opportunity=cite(1))
+            result = {"results": judgments, "disclosures": []}
+        part = {"type": "output_text", "text": json.dumps(result)}
         return httpx.Response(200, json={"status": "completed", "output": [{"type": "message", "content": [part]}]})
 
     route = f"/v2/attempts/{attempt}"
@@ -531,7 +542,7 @@ def test_retry_recovers_partial_review_on_same_attempt_and_revision(attempt, mon
         assert review["objectives"][0]["status"] == "demonstrated"
         assert review["objectives"][1]["status"] == "cannot_assess" and not review["objectives"][1]["evidence"]
         assert len(review["summary_evidence"]) == 4
-        assert "Some weeks I work evenings" in review["summary"]
+        assert "they work evenings some weeks" in review["summary"]
 
 
 def test_retry_keeps_previews_private_and_withholds_active_exam_feedback():

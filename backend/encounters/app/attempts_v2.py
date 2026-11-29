@@ -182,7 +182,7 @@ def assessment_detail(session, attempt):
         turns = {turn["id"]: turn for turn in assessable_turns(saved)}
         complete = attempt.transcript_status == "complete" and len(turns) == len(saved)
         if review is None and turns:
-            summary, _ = conversation_recap(turns, set(), complete=complete)
+            summary, _ = conversation_recap(turns, complete=complete)
             recap = v2.ReviewRecap(transcript_revision=attempt.transcript_revision, summary=summary)
     if review is not None:
         # Only recap text with worker provenance and present evidence may survive a read.
@@ -194,11 +194,10 @@ def assessment_detail(session, attempt):
                     valid_sources.append(turn["speaker"])
         if (len(valid_sources) != len(review.summary_evidence)
                 or set(valid_sources) != {"student", "patient"}):
-            cited = {str(source.turn_id) for outcome in review.objectives for source in outcome.evidence}
-            review.summary, evidence = conversation_recap(turns, cited, complete=complete)
+            review.summary, evidence = conversation_recap(turns, complete=complete)
             review.summary_evidence = [Evidence.model_validate(source) for source in evidence]
         if review.next_step is None:
-            review.next_step = practice_focus(review.summary_evidence, attempt.pin["assessment"]["objectives"],
+            review.next_step = practice_focus(turns, attempt.pin["assessment"]["objectives"],
                                               [outcome.model_dump() for outcome in review.objectives],
                                               attempt.pin["brief"]["mode"])
     return v2.Detail(attempt=project(attempt), review=review, passed=passed, recap=recap)
