@@ -59,6 +59,15 @@
 .builder { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: clamp(12px, 1.6vw, 24px); align-items: start; }
 .builderPanel { gap: 16px; padding-block: 16px; background: var(--surface); }
 .builderPanel [data-slot=card-header], .builderPanel [data-slot=card-content] { padding-inline: clamp(12px, 1.4vw, 20px); }
+@media (width > 1050px) {
+  .desktopInspector {
+    --inspector-inset: 16px;
+    position: sticky;
+    inset-block-start: var(--inspector-inset);
+    max-block-size: calc(100dvh - 2 * var(--inspector-inset));
+    overflow-y: auto;
+  }
+}
 .stepHeader { min-height: 32px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .stepHeader h2 { font-weight: 600; }
 .stepRow { justify-content: flex-start; width: 100%; min-width: 0; min-height: 60px; padding-inline-start: 4px; text-align: left; white-space: normal; }
