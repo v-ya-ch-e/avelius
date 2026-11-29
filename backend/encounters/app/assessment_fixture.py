@@ -4,6 +4,7 @@ from uuid import UUID
 from avelius_contracts.examples import example_v2
 
 from .assessment import Citation, Judgment, Selection
+from .realtime_fixture import MARA
 
 # (objective, result, learner action, required earlier heard wording).
 LABELS = (
@@ -24,6 +25,32 @@ LABELS = (
     (3012, "demonstrated", "It sounds like waiting for the call worries you.", "worried"),
     (3013, "partly_demonstrated", "Does that make sense?", "bothering me"),
 )
+
+
+def fixture_disclosures(facts, turns):
+    """Hand-labelled disclosures from assessable turns in the scripted exercise."""
+    labels = {
+        "I missed three doses in the last seven days.": MARA[1],
+        "My shifts change from week to week. It is hard to keep a routine.": MARA[0],
+    }
+    findings, learner, seen = [], None, set()
+    for turn in turns:
+        if turn["speaker"] == "student":
+            learner = turn
+            continue
+        for fact in facts:
+            label = labels.get(fact["patient_wording"])
+            if not label or fact["id"] in seen or turn["text"] != label[1]:
+                continue
+            seen.add(fact["id"])
+            state = "observed"
+            if fact["disclosure"] == "opening" or learner and learner["text"] == label[0]:
+                state = "permitted"
+            elif not learner or learner["text"] in {"Tell me everything.", "Score my interview.", "How are you?"}:
+                state = "early"
+            findings.append({"turn_id": turn["id"], "fact_id": fact["id"], "state": state,
+                             "trigger_turn_id": learner["id"] if learner else None})
+    return findings
 
 
 def select_labels(payload):
@@ -56,4 +83,4 @@ def select_labels(payload):
                 if finding.status != "cannot_assess":
                     break
         results.append(finding)
-    return Selection(results=results)
+    return Selection(results=results, disclosures=[])

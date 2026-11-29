@@ -7,6 +7,7 @@ from uuid import UUID, uuid4
 
 from avelius_contracts import v2
 from avelius_contracts.access import Claims, SafeError, service_auth
+from avelius_contracts.disclosure_rules import MAX_DISCLOSURE_RULE_BYTES, disclosure_rule_bytes
 from avelius_contracts.models import FieldError, Positive, Wire
 from avelius_contracts.review_policy import REVIEW_POLICY_VERSION, allowed_review_models
 from fastapi import APIRouter, Depends, Query, Response
@@ -22,6 +23,10 @@ from .path_authoring import (
 )
 
 router = APIRouter()
+
+
+def actor_facts(case):
+    return [v2.ActorFact(**fact.model_dump(include=set(v2.ActorFact.model_fields))) for fact in case.facts]
 
 
 def publication_checks(draft, characters):
@@ -58,6 +63,8 @@ def publication_checks(draft, characters):
     for idx, case in enumerate(draft.cases):
         if case.id not in assigned_cases:
             continue
+        if disclosure_rule_bytes([fact.model_dump(mode="json") for fact in actor_facts(case)]) > MAX_DISCLOSURE_RULE_BYTES:
+            invalid(f"/draft/cases/{idx}/facts", "Shorten the patient facts and disclosure rules before publishing.")
         for j, fact in enumerate(case.facts):
             if fact.disclosure != "opening" and not fact.approaches:
                 invalid(f"/draft/cases/{idx}/facts/{j}/approaches", "Describe an appropriate approach.")
@@ -97,10 +104,9 @@ def compile_step(path_id, publication_id, revision, step, case, assigned):
                                  objectives=[o.public_focus for o in step.objectives])
     else:
         brief = v2.ExamBrief(**identity, mode="exam", task=EXAM_TASK)
-    facts = [v2.ActorFact(**fact.model_dump(include=set(v2.ActorFact.model_fields))) for fact in case.facts]
     actor = v2.ActorCard(name=assigned.name, voice=v2.VOICE_CATALOGUE[assigned.voice_key], attitude=assigned.attitude,
                          delivery=assigned.delivery, difficulty=step.difficulty_override or assigned.default_difficulty,
-                         opening=case.opening, situation=case.situation, facts=facts, reactions=case.reactions,
+                         opening=case.opening, situation=case.situation, facts=actor_facts(case), reactions=case.reactions,
                          missing_detail_reply=case.missing_detail_reply)
     assessment = v2.Assessment(objectives=step.objectives, case_context=[
         *(f.clinician_truth for f in case.facts), *(r.trigger + " " + r.response for r in case.reactions)

@@ -77,6 +77,25 @@ def test_publication_and_private_assignment(authored_path, service):
     }
 
 
+def test_publication_rejects_oversized_disclosure_rules_but_keeps_the_draft(authored_path):
+    client, _, draft_url = authored_path
+    draft = client.get(draft_url).raise_for_status().json()["draft"]
+    facts = draft["cases"][0]["facts"]
+    original_rules = [{name: fact[name] for name in ("approaches", "boundaries")} for fact in facts]
+    for fact in facts:
+        fact.update(approaches=["A" * 2000] * 12, boundaries=["B" * 2000] * 12)
+    saved = client.put(draft_url, json={"base_revision": 1, "draft": draft}).raise_for_status().json()
+    assert saved["draft_revision"] == 2
+    assert [check["path"] for check in saved["checks"]] == ["/draft/cases/0/facts"]
+    publication_url = draft_url.replace("/draft", "/publications")
+    assert client.post(publication_url, json={"draft_revision": 2}).status_code == 422
+    for fact, original in zip(saved["draft"]["cases"][0]["facts"], original_rules, strict=True):
+        fact.update(original)
+    restored = client.put(draft_url, json={"base_revision": 2, "draft": saved["draft"]}).raise_for_status().json()
+    assert restored["checks"] == []
+    assert client.post(publication_url, json={"draft_revision": 3}).status_code == 201
+
+
 def test_lesson_membership_order_and_readiness(authored_path):
     client, key, url = authored_path
     draft = client.get(url).json()["draft"]

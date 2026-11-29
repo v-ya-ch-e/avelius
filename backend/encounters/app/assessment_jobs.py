@@ -12,7 +12,7 @@ from sqlalchemy.dialects.postgresql import insert
 from avelius_contracts.access import SafeError
 from avelius_contracts import v2
 from . import live_progress
-from .assessment import AssessmentError, Sample, assess, observe
+from .assessment import AssessmentError, AssessmentResult, Sample, evaluate, observe
 from .attempts_v2 import assessment_detail, current_review, get_attempt, incomplete_exam, not_found
 from .db import transaction, utcnow
 from .models_v2 import PathAttempt, PathJob, PathObservation, PathReview, PathWorkerState, TranscriptSnapshot
@@ -176,8 +176,6 @@ def prepare(lease, clock):
         if snapshot is None and revision != 0:
             raise AssessmentError("transcript_unavailable")
         turns = snapshot.turns if snapshot else []
-        from .stream_evidence import disclosures
-
         pin = attempt.pin
         objectives = pin["assessment"]["objectives"]
         if observing:
@@ -188,7 +186,7 @@ def prepare(lease, clock):
         sample = Sample(attempt.id, revision, objectives, turns,
                         pin["brief"]["mode"], attempt.transcript_status == "complete",
                         tuple(pin["assessment"]["case_context"]), pin["reviewer_policy_version"],
-                        tuple(disclosures(pin, turns)))
+                        tuple(pin["actor"]["facts"]))
         # No-evidence results are derived locally and consume no provider allowance.
         eligible = sample.assessable_turns()
         if observing and not any(turn["speaker"] == "student" for turn in eligible):
@@ -224,13 +222,18 @@ def finish(lease, clock, *, content=None, error=None, observed_revision=None):
         elif error:
             attempt.review_status, attempt.review_reason = "failed", error
         else:
+            if isinstance(content, AssessmentResult):
+                from .stream_evidence import store_disclosures
+
+                store_disclosures(session, attempt, content.disclosures)
+                content = content.review
             session.execute(insert(PathReview).values(attempt_id=attempt.id, revision=job.revision,
                                                       content=content).on_conflict_do_nothing())
             attempt.review_status, attempt.review_reason = "available", None
         return True
 
 
-def run_once(clock=utcnow, reviewer=assess, observer=observe, *, kind=None):
+def run_once(clock=utcnow, reviewer=evaluate, observer=observe, *, kind=None):
     lease = claim(clock(), kind)
     if lease is None:
         return False

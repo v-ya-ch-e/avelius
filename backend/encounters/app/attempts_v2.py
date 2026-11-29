@@ -9,10 +9,12 @@ from uuid import UUID, uuid4
 
 from avelius_contracts import v2
 from avelius_contracts.access import SafeError
+from avelius_contracts.models import Evidence
 from fastapi import APIRouter, Depends, Header, Request
 from sqlalchemy import and_, func, or_, select
 
 from . import cases_client, realtime
+from .course_progress import expired_step_ids
 from .db import lock_key, transaction, utcnow
 from .drain import DRAIN_FILE
 from .models_v2 import PathAttempt, PathReview, PathWorkerState, TranscriptSnapshot
@@ -107,7 +109,7 @@ def passed_steps(session, subject, path_id, publication_id):
              .where(PathAttempt.owner_sub == subject, PathAttempt.path_id == path_id,
                     PathAttempt.publication_id == publication_id, _reviewed_original_passes())
              .distinct())
-    return set(session.scalars(query))
+    return set(session.scalars(query.union(expired_step_ids(subject, path_id, publication_id))))
 
 
 def step_eligibility(steps, passed):
@@ -167,7 +169,18 @@ def current_review(session, attempt):
 
 
 def assessment_detail(session, attempt):
+    from .assessment import assessable_turns, conversation_recap
+
     review, passed = _evaluated_review(session, attempt)
+    if review is not None:
+        # Retained reviews can contain model-authored prose. Use the verified
+        # transcript of this revision to build the same public recap for every read.
+        snapshot = session.get(TranscriptSnapshot, (attempt.id, review.transcript_revision))
+        turns = {turn["id"]: turn for turn in assessable_turns(snapshot.turns if snapshot else [])}
+        cited = {str(source.turn_id) for outcome in review.objectives for source in outcome.evidence}
+        summary, evidence = conversation_recap(turns, cited)
+        review.summary = summary
+        review.summary_evidence = [Evidence.model_validate(source) for source in evidence]
     return v2.Detail(attempt=project(attempt), review=review, passed=passed)
 
 
@@ -410,6 +423,15 @@ def mark_detached(attempt_id, epoch):
         attempt = session.get(PathAttempt, attempt_id, with_for_update=True)
         if attempt and attempt.media_epoch == epoch and attempt.phase == "active":
             attempt.detached = True
+
+
+def mark_interrupted(attempt_id, epoch):
+    """Commit the outcome independently of provider teardown."""
+    with transaction() as session:
+        attempt = session.get(PathAttempt, attempt_id, with_for_update=True)
+        if attempt and attempt.media_epoch == epoch and attempt.binding_intent_at:
+            _finish(session, attempt, "interrupted", utcnow())
+            return "objectives_completed" if attempt.auto_completed else attempt.outcome
 
 
 def mark_closed(attempt_id, epoch, confirmed):

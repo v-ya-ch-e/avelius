@@ -11,7 +11,7 @@ from .attempts_v2 import StartKey, current_review, get_attempt, keyed_attempt, n
 from .db import transaction
 from .models_v2 import PathAttempt, TranscriptSnapshot
 from .product_access import ProductAccess, learner
-from .stream_evidence import disclosures
+from .stream_evidence import review_disclosures
 
 router = APIRouter()
 
@@ -39,8 +39,8 @@ def checkpoint(session, parent, request):
             if turn.speaker != "student" or turn.start_ms != moment.at_ms or turn.finality != "final":
                 raise refresh()
             facts_by_turn = {}
-            for finding in disclosures(parent.pin, snapshot.turns[:index]):
-                if finding["fact_id"] is not None:
+            for finding in review_disclosures(session, parent, snapshot.turns[:index]):
+                if finding["fact_id"] is not None and finding["state"] != "uncertain":
                     facts_by_turn.setdefault(finding["turn_id"], []).append(finding["fact_id"])
             for prior in history:
                 prior["observed_fact_ids"] = facts_by_turn.get(prior["turn_id"], [])

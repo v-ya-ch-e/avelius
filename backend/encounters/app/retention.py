@@ -2,8 +2,10 @@
 import os
 from datetime import timedelta
 
-from sqlalchemy import delete, or_, update
+from sqlalchemy import delete, or_, select, update
 
+from .attempts_v2 import _reviewed_original_passes
+from .course_progress import preserve_completions
 from .db import transaction, utcnow
 from .models import Attempt
 from .models_v2 import PathAttempt, PathWorkerState
@@ -28,8 +30,11 @@ def maintain(now=None):
         session.execute(update(PathAttempt).where(
             PathAttempt.ticket_nonce.is_not(None), PathAttempt.ticket_expires_at <= timestamp
         ).values(ticket_nonce=None, ticket_expires_at=None))
-        session.execute(delete(PathAttempt).where(
-            PathAttempt.created_at <= cutoff))
+        expired = list(session.scalars(select(PathAttempt.id).where(PathAttempt.created_at <= cutoff)
+                                       .order_by(PathAttempt.id).limit(500).with_for_update()))
+        if expired:
+            preserve_completions(session, expired, _reviewed_original_passes())
+            session.execute(delete(PathAttempt).where(PathAttempt.id.in_(expired)))
         session.execute(delete(PathWorkerState).where(
             or_(PathWorkerState.key.like("voice-issuance:%"), PathWorkerState.key.like("responses:%")),
             PathWorkerState.updated_at <= cutoff))

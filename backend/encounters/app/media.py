@@ -63,6 +63,7 @@ class Call:
         self.evidence = asyncio.Queue(maxsize=128)
         self.tasks = []
         self.supervisor = None
+        self.close_task = None
         self.wrapup = None
 
     def observe(self, event_key, item_key, version, turn, evidence):
@@ -154,12 +155,24 @@ class Call:
             await asyncio.gather(*self.tasks, return_exceptions=True)
 
     async def close(self, reason):
-        if self.closed:
-            return
-        self.closed = True
-        _calls.pop(self.id, None)
+        if self.close_task is None:
+            self.closed = True
+            self.close_task = asyncio.create_task(self._close(reason))
+        await asyncio.shield(self.close_task)
+
+    async def _close(self, reason):
         self.tasks[0].cancel()
         self.tasks[1].cancel()
+        if reason == "interrupted":
+            try:
+                async with asyncio.timeout(SEND_TIMEOUT):
+                    outcome = await asyncio.to_thread(attempts_v2.mark_interrupted, self.id, self.epoch)
+                if outcome == "ended_by_student":
+                    reason = "ended"
+                elif outcome == "objectives_completed":
+                    reason = "objectives_completed"
+            except (SQLAlchemyError, TimeoutError):
+                log.warning("Could not persist call outcome before closing the media relay")
         # Hand off the sideband reader before finalization drains it for the terminal event.
         await asyncio.gather(*self.tasks[:2], return_exceptions=True)
         async with self.lock:
@@ -184,11 +197,18 @@ class Call:
             async with asyncio.timeout(4):
                 await self.stack.aclose()
             confirmed = self.provider_id.startswith("fixture-") and os.getenv("AVELIUS_VOICE_MODE") == "fixture"
+        except (MediaFault, OSError, TimeoutError):
+            log.warning("Could not complete provider connection teardown")
         finally:
             # Local transport teardown may time out after a verified remote terminal event.
             if isinstance(self.peer, LivePeer):
                 confirmed = self.peer.confirmed
-            await asyncio.to_thread(attempts_v2.mark_closed, self.id, self.epoch, confirmed)
+            try:
+                await asyncio.to_thread(attempts_v2.mark_closed, self.id, self.epoch, confirmed)
+            except SQLAlchemyError:
+                log.warning("Could not persist provider closure")
+            finally:
+                _calls.pop(self.id, None)
 
     async def attach(self, socket, binding):
         async with self.lock:
@@ -204,18 +224,26 @@ class Call:
             await send(socket, {"type": "ready", "epoch": self.epoch})
 
     async def detach(self, socket):
-        async with self.lock:
-            if self.closed or self.socket is not socket:
-                return
-            self.socket = None
-            self.stream.detached = True
-            self.wrapup = None
-            await self.stream.stop_pending(detach=True)
-            # Drain the old epoch's observation queue before issuing another ticket.
-            async with asyncio.timeout(3):
-                await self.evidence.join()
-            await asyncio.to_thread(attempts_v2.mark_detached, self.id, self.epoch)
-            self.detached_until = time.monotonic() + RECONNECT_SECONDS
+        needs_close = False
+        try:
+            async with self.lock:
+                if self.closed or self.socket is not socket:
+                    return
+                needs_close = True
+                self.socket = None
+                self.stream.detached = True
+                self.wrapup = None
+                await self.stream.stop_pending(detach=True)
+                # Drain the old epoch's observation queue before issuing another ticket.
+                async with asyncio.timeout(3):
+                    await self.evidence.join()
+                await asyncio.to_thread(attempts_v2.mark_detached, self.id, self.epoch)
+                if not self.closed:
+                    self.detached_until = time.monotonic() + RECONNECT_SECONDS
+                needs_close = False
+        finally:
+            if needs_close:
+                await self.close("interrupted")
 
 
 async def new_call(binding):
@@ -270,7 +298,7 @@ async def media(socket: WebSocket, attempt_id: UUID):
             try:
                 await asyncio.shield(call.detach(socket))
                 return
-            except (TimeoutError, MediaFault, OSError):
+            except (TimeoutError, MediaFault, OSError, SQLAlchemyError):
                 pass
     except (SafeError, MediaFault, TimeoutError, OSError, ValueError, RuntimeError) as error:
         if call and not call.closed:
@@ -283,7 +311,7 @@ async def media(socket: WebSocket, attempt_id: UUID):
                 _calls.pop(attempt_id, None)
                 await call.stack.aclose()
                 await asyncio.to_thread(attempts_v2.mark_lost, attempt_id, binding.epoch)
-        elif binding and not call:
+        elif binding and (not call or call.epoch != binding.epoch):
             await asyncio.to_thread(attempts_v2.mark_lost, attempt_id, binding.epoch)
         with suppress(RuntimeError, WebSocketDisconnect):
             await socket.close(code=1008)

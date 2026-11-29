@@ -15,8 +15,6 @@ def attempt(monkeypatch, request):
     monkeypatch.setenv("AVELIUS_REVIEW_MODE", "fixture")
     pin = example_v2("bundle")
     settings = getattr(request, "param", {})
-    if isinstance(settings, str):
-        settings = {"reviewer_policy_version": settings}
     pin["reviewer_policy_version"] = settings.get("reviewer_policy_version", pin["reviewer_policy_version"])
     if "objective_count" in settings:
         pin["assessment"]["objectives"] = pin["assessment"]["objectives"][:settings["objective_count"]]
@@ -290,7 +288,7 @@ def test_educator_and_owner_retry_one_failed_review_without_new_attempt(attempt)
             assert session.get(PathAttempt, attempt).transcript_revision == 1
 
 
-@pytest.mark.parametrize("attempt", ["communication-v2/test-model"], indirect=True)
+@pytest.mark.parametrize("attempt", [{"reviewer_policy_version": "communication-v2/test-model"}], indirect=True)
 def test_retry_recovers_partial_review_on_same_attempt_and_revision(attempt, monkeypatch):
     import json
 
@@ -331,7 +329,7 @@ def test_retry_recovers_partial_review_on_same_attempt_and_revision(attempt, mon
                      for obj in payload["objectives"]]
         judgments[0].update(status="demonstrated", action=cite(0))
         judgments[1].update(status="not_observed", action=cite(2), opportunity=cite(1))
-        part = {"type": "output_text", "text": json.dumps({"results": judgments, "recap": None})}
+        part = {"type": "output_text", "text": json.dumps({"results": judgments, "disclosures": []})}
         return httpx.Response(200, json={"status": "completed", "output": [{"type": "message", "content": [part]}]})
 
     route = f"/v2/attempts/{attempt}"
@@ -340,7 +338,7 @@ def test_retry_recovers_partial_review_on_same_attempt_and_revision(attempt, mon
         assert api.get(route, headers=headers).json()["attempt"]["review_reason"] == "invalid_opportunity"
         queued = api.post(route + "/review/retry", headers=headers).raise_for_status().json()
         assert queued["attempt"]["review_status"] == "preparing"
-        assert queue.run_once(reviewer=lambda sample: queue.assess(sample, provider))
+        assert queue.run_once(reviewer=lambda sample: queue.evaluate(sample, provider))
         detail = api.get(route, headers=headers).raise_for_status().json()
         assert detail["attempt"]["id"] == str(attempt)
         assert detail["attempt"]["review_status"] == "available" and detail["attempt"]["review_reason"] is None

@@ -6,7 +6,7 @@ import httpx
 import pytest
 
 from avelius_contracts.examples import example_v2
-from app.assessment import AssessmentError, Citation, Recap, Sample, assess, build_review
+from app.assessment import AssessmentError, Citation, Sample, assess, build_review
 from app.assessment_fixture import select_labels
 
 
@@ -36,23 +36,67 @@ def test_half_credit_denominator_and_opportunity():
     assert review["criteria"] == []
 
 
-def test_recap_requires_corroborated_words_from_both_speakers():
+def test_recap_quotes_the_verified_exchange_and_excludes_unplayed_words():
     data = sample(0, [("student", "What does a typical week look like for you?"),
                       ("patient", "My shifts change a lot.")])
     selection = select_labels(data.payload())
-    citations = [Citation(turn_id=t["id"], speaker=t["speaker"], quote=t["text"]) for t in data.turns]
-    selection.recap = Recap(text="You asked about a typical week. The patient described changing shifts.",
-                            evidence=citations)
     review = build_review(data, data.payload(), selection)
-    assert review["summary"] == selection.recap.text
+    assert review["summary"] == "You said “What does a typical week look like for you?” The patient said “My shifts change a lot.”"
     assert [e["turn_id"] for e in review["summary_evidence"]] == [t["id"] for t in data.turns]
-    selection.recap.evidence[1].quote = "My shifts never change."
-    fallback = build_review(data, data.payload(), selection)
-    assert fallback["summary"] != review["summary"] and "My shifts change a lot." in fallback["summary"]
-    assert "never" not in str(fallback)
     data.turns[1]["delivery"] = "partial"
     one_side = build_review(data, data.payload(), selection)
     assert "Only your side" in one_side["summary"] and not one_side["summary_evidence"]
+
+
+def test_full_review_keeps_large_rubric_and_the_last_turn(monkeypatch):
+    data = sample(0, [("patient" if i % 2 else "student", f"Fictional turn {i}.")
+                      for i in range(255)] + [("student", "Can you tell me how this affects your daily routine?")])
+    objectives = [dict(data.objectives[0], id=str(uuid4()), demonstrated="D" * 2000,
+                       partly_demonstrated="P" * 2000, opportunity="O" * 2000) for _ in range(16)]
+    data = replace(data, objectives=objectives, reviewer_policy_version="communication-v2/test-model")
+    monkeypatch.setenv("AVELIUS_REVIEW_MODE", "openai")
+    monkeypatch.setenv("AVELIUS_REVIEW_MODELS", "test-model")
+    monkeypatch.setenv("OPENAI_REVIEW_API_KEY", "fictional")
+    monkeypatch.setenv("AVELIUS_OPENAI_PROJECT_VERIFIED", "1")
+    last = data.turns[-1]
+    calls = []
+
+    def respond(request):
+        wire = json.loads(request.content)
+        payload = json.loads(wire["input"])
+        assert "recap" not in wire["text"]["format"]["schema"]["properties"]
+        assert len(wire["input"].encode()) > 96_000
+        assert len(payload["objectives"]) == 16 and len(payload["turns"]) == 256 and payload["complete"]
+        assert payload["turns"][-1]["id"] == last["id"]
+        calls.append(wire)
+        results = [{"objective_id": o["id"], "status": "cannot_assess", "action": None, "opportunity": None}
+                   for o in objectives]
+        results[-1].update(status="demonstrated", action={"turn_id": last["id"], "speaker": "student",
+                                                          "quote": last["text"]})
+        part = {"type": "output_text", "text": json.dumps({"results": results, "disclosures": []})}
+        return httpx.Response(200, json={"status": "completed", "output": [{"type": "message", "content": [part]}]})
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        review = assess(data, client)
+    assert len(calls) == 2
+    assert review["demonstrated_count"] == 1 and review["objectives"][-1]["evidence"][0]["turn_id"] == last["id"]
+
+
+def test_review_withholds_a_judgment_if_the_two_checks_find_different_opportunities(monkeypatch):
+    from app import assessment
+
+    data = sample(0, [("patient", "My shifts are changing."), ("patient", "I need to travel next week."),
+                      ("student", "Walk me through a normal working week.")])
+    first = select_labels(data.payload())
+    second = first.model_copy(deep=True)
+    for selected, index in [(first, 0), (second, 1)]:
+        turn = data.turns[index]
+        selected.results[0].opportunity = Citation(turn_id=turn["id"], speaker="patient", quote=turn["text"])
+        assert selected.results[0].status == "demonstrated"
+    choices = iter([first, second])
+    monkeypatch.setattr(assessment, "_responses", lambda *_args: next(choices))
+    selected, _ = assessment._adjudicate(data.payload(), None, "fictional")
+    assert selected.results[0].status == "cannot_assess"
 
 
 def test_exam_reveals_criteria_and_second_task():

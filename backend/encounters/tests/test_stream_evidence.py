@@ -159,15 +159,21 @@ def test_resume_only_original_peer_with_new_epoch(call, monkeypatch):
 
 
 def test_disclosures_are_distinct_from_learner_actions_and_uncertain_audio():
+    from app.assessment import assessable_turns
+    from app.assessment_fixture import fixture_disclosures
+
     pin = example_v2("bundle")
-    action = {"id": "a", "speaker": "student", "text": "Tell me everything.", "delivery": "captured"}
-    patient = {"id": "b", "speaker": "patient", "text": "I missed three doses this past week.", "delivery": "played"}
-    classify = lambda turns: stream_evidence.disclosures(pin, turns)
+    action = {"id": "a", "speaker": "student", "text": "Tell me everything.", "delivery": "captured", "start_ms": 1}
+    patient = {"id": "b", "speaker": "patient", "text": "I missed three doses this past week.", "delivery": "played",
+               "start_ms": 2}
+    def classify(turns):
+        eligible = assessable_turns([dict(turn, finality="final", verified_prefix_chars=len(turn["text"])) for turn in turns])
+        return fixture_disclosures(pin["actor"]["facts"], eligible)
     assert classify([action, patient])[0]["state"] == "early"
     assert classify([patient])[0]["trigger_turn_id"] is None
     direct = {**action, "text":"When you say usually, how many doses did you miss in the past seven days?"}
     assert classify([direct, patient])[0]["state"] == "permitted"
-    assert classify([direct, patient | {"delivery": "partial", "text": ""}])[0]["fact_id"] is None
+    assert classify([direct, patient | {"delivery": "partial", "text": ""}]) == []
 
 
 def test_upstream_loss_settles_same_active_attempt(call, monkeypatch):

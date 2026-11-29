@@ -15,7 +15,7 @@ from .attempts_v2 import assessment_detail, get_attempt, not_found, passed_steps
 from .db import transaction
 from .models_v2 import PathAttempt, TranscriptSnapshot
 from .product_access import ProductAccess, educator, learner
-from .stream_evidence import disclosures
+from .stream_evidence import review_disclosures
 
 router = APIRouter()
 STUDIO = "/v2/studio/paths/{path_id}/steps/{step_id}"
@@ -99,7 +99,7 @@ def inspect_attempt(path_id: UUID, step_id: UUID, publication_id: UUID, attempt_
             raise not_found()
         pin = v2.EducatorPin.model_validate({name: attempt.pin[name] for name in v2.EducatorPin.model_fields})
         snapshot = session.get(TranscriptSnapshot, (attempt.id, attempt.transcript_revision))
-        findings = disclosures(attempt.pin, snapshot.turns) if snapshot else []
+        findings = review_disclosures(session, attempt, snapshot.turns) if snapshot else []
         detail = assessment_detail(session, attempt)
         return v2.StudioDetail(attempt=detail.attempt, review=detail.review, passed=detail.passed,
                                pin=pin, disclosures=findings)

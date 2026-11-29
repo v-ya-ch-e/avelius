@@ -33,38 +33,31 @@ def status(turns, ended=True, interrupted=False):
     return "partial"
 
 
-def disclosures(pin, turns):
-    """Positive matches only. Untested paraphrases never certify a disclosure or a valid approach."""
-    from .realtime_fixture import MARA
-    findings, learner = [], None
-    for turn in turns:
-        if turn["speaker"] == "student":
-            learner = turn if turn["delivery"] == "captured" and turn["text"] else None
-            continue
-        if turn["delivery"] != "played" or not turn["text"]:
-            findings.append({"turn_id": turn["id"], "fact_id": None, "state": "uncertain", "trigger_turn_id": None})
-            continue
-        for fact in pin["actor"]["facts"]:
-            wording = fact["patient_wording"]
-            # Two educator-labelled equivalents in the synthetic Mara exercise.
-            fixture = {
-                "I missed three doses in the last seven days.": MARA[1],
-                "My shifts change from week to week. It is hard to keep a routine.": MARA[0],
-            }.get(wording)
-            if turn["text"] != wording and not (fixture and turn["text"] == fixture[1]):
-                continue
-            state = "observed"
-            if fact["disclosure"] == "opening":
-                state = "permitted"
-            elif learner is None:
-                state = "early"
-            elif fixture and learner["text"] == fixture[0]:
-                state = "permitted"
-            elif learner["text"] in {"Tell me everything.", "Score my interview.", "How are you?"}:
-                state = "early"
-            findings.append({"turn_id": turn["id"], "fact_id": str(fact["id"]), "state": state,
-                             "trigger_turn_id": learner["id"] if learner else None})
-    return findings
+def review_disclosures(session, attempt, turns):
+    """Inspect only disclosure findings for the current transcript revision."""
+    uncertain = [{"turn_id": turn["id"], "fact_id": None, "state": "uncertain", "trigger_turn_id": None}
+                 for turn in turns if turn["speaker"] == "patient" and (
+                     turn["delivery"] != "played" or turn["finality"] != "final" or not turn["text"].strip())]
+    rows = session.scalars(select(StreamItem.state).where(
+        StreamItem.attempt_id == attempt.id,
+        StreamItem.state["disclosure_revision"].as_integer() == attempt.transcript_revision))
+    findings = uncertain + [finding for row in rows for finding in row["disclosures"]]
+    positions = {turn["id"]: index for index, turn in enumerate(turns)}
+    return sorted((finding for finding in findings if finding["turn_id"] in positions),
+                  key=lambda finding: (positions[finding["turn_id"]], finding["fact_id"] or ""))
+
+
+def store_disclosures(session, attempt, findings):
+    """Write worker observations under the same attempt lock as the final review."""
+    by_turn = {}
+    for finding in findings:
+        by_turn.setdefault(finding["turn_id"], []).append(finding)
+    items = session.scalars(select(StreamItem).where(StreamItem.attempt_id == attempt.id))
+    for item in items:
+        observations = by_turn.get(item.state["turn"]["id"], [])
+        if observations or item.state.get("disclosure_revision") == attempt.transcript_revision:
+            item.state = {**item.state, "disclosure_revision": attempt.transcript_revision,
+                          "disclosures": observations}
 
 
 def record(attempt_id, provider_id, epoch, event_key, item_key, source_revision, payload, evidence=None):
@@ -127,13 +120,6 @@ def _record(session, attempt, event_key, item_key, version, payload, evidence=No
     previous = session.get(TranscriptSnapshot, (attempt.id, attempt.transcript_revision))
     if previous is not None and previous.turns == turns:
         return False
-    by_id = {}
-    for finding in disclosures(attempt.pin, turns):
-        by_id.setdefault(finding["turn_id"], []).append(finding)
-    for item in items:
-        observations = by_id.get(item.state["turn"]["id"], [])
-        if observations != item.state.get("disclosures", []):
-            item.state = {**item.state, "disclosures": observations}
     attempt.transcript_revision += 1
     attempt.transcript_status = status(turns, attempt.phase == "ended", attempt.outcome == "interrupted")
     session.add(TranscriptSnapshot(attempt_id=attempt.id, revision=attempt.transcript_revision, turns=turns))

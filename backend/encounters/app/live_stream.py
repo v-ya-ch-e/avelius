@@ -2,10 +2,14 @@
 import asyncio
 import base64
 import time
+from collections import deque
 from struct import iter_unpack
 
 from .media_protocol import FRAME_BYTES, SAMPLE_RATE, UPSTREAM_MESSAGE_BYTES, MediaFault, pcm_bytes
 from .media_stream import Stream, identifier
+
+LEARNER_PAUSE_MS = 750
+OUTPUT_ALIGNMENT_SECONDS = 0.6
 
 
 class LiveStream(Stream):
@@ -22,6 +26,7 @@ class LiveStream(Stream):
         self.silent_opening_end = 0
         self.student = None
         self.student_end = 0
+        self.learner_fragments = deque()
         self.spans = {}
         self.fragments = []
 
@@ -61,13 +66,10 @@ class LiveStream(Stream):
             return
         if kind == "session.input_transcript.delta":
             self.learner_started = True
-            if self.student is None or start > self.student_end + 750 or start < self.student.start_ms:
-                self.student = self.item("live-in-" + key, "student")
-                self.student.start_ms = start
-                # Text arrives asynchronously. Only a device playout receipt establishes
-                # that the learner actually cut patient audio off.
-            await self.append(self.student, words, key)
-            self.student_end = end
+            if len(self.learner_fragments) >= 128:
+                raise MediaFault("Live transcript backlog")
+            self.learner_fragments.append((start, end, key, words, time.monotonic() + OUTPUT_ALIGNMENT_SECONDS))
+            await self.flush_learner()
         else:
             if not self.learner_started or start < self.silent_opening_end:
                 return
@@ -82,6 +84,28 @@ class LiveStream(Stream):
         if type(start) is not int or type(end) is not int or not 0 <= start <= end <= 3_600_000:
             raise MediaFault("Missing Live audio range")
         return start, end
+
+    async def flush_learner(self, *, finishing=False):
+        while self.learner_fragments:
+            start, end, key, words, deadline = self.learner_fragments[0]
+            student = self.student
+            patient_between = student is not None and any(
+                student.start_ms < item.start_ms <= start for item, _ in reversed(self.spans.values()))
+            separate = (student is None or start > self.student_end + LEARNER_PAUSE_MS
+                        or start < student.start_ms or patient_between)
+            # Input captions can overtake reflected PCM. A short gap alone does not
+            # establish a continuous learner turn until the output clock reaches it.
+            awaiting_output = not separate and start >= self.output_end and start >= self.student_end
+            if awaiting_output and not finishing and time.monotonic() < deadline:
+                return
+            self.learner_fragments.popleft()
+            if separate or awaiting_output:
+                self.student = self.item("live-in-" + key, "student")
+                self.student.start_ms = start
+                self.student_end = end
+            else:
+                self.student_end = max(self.student_end, end)
+            await self.append(self.student, words, key)
 
     async def append(self, item, text, key):
         if len(item.text) + len(text) > 8000:
@@ -136,6 +160,7 @@ class LiveStream(Stream):
             part_end = part_start + len(part) // (2 * (SAMPLE_RATE // 1000))
             await self.audio_part(part_start, part_end, part)
         self.output_end = end
+        await self.flush_learner()
         await self.align()
 
     async def audio_part(self, start, end, pcm):
@@ -166,6 +191,7 @@ class LiveStream(Stream):
     async def check_cutoffs(self):
         if self.peer.failed or self.peer.reader.done():
             raise MediaFault("Live session ended")
+        await self.flush_learner()
         if self.output and time.monotonic() - self.last_audio >= 0.4:
             await self.finish_audio()
 
@@ -194,8 +220,8 @@ class LiveStream(Stream):
 
     async def settle(self):
         # The local device is silent. Collect final transcription without forwarding new audio.
-        await self.peer.request_close()
         try:
+            await self.peer.request_close()
             async with asyncio.timeout(6):
                 while True:
                     event = await self.peer.reflected.receive()
@@ -205,6 +231,8 @@ class LiveStream(Stream):
                         await self.provider(event)
         except (TimeoutError, MediaFault):
             pass
+        finally:
+            await self.flush_learner(finishing=True)
         for start, _, key, _ in self.fragments:
             missing = self.item("live-gap-" + key, "patient")
             missing.start_ms = start
