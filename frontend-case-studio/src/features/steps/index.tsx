@@ -14,7 +14,7 @@ import { asPractice, changedAssignments, conflictValue, deleteCase, discardEmpty
 export type { PendingStepEdit } from "./model"
 
 type Props = {
-  api: Pick<StudioApi, "saveDraft"|"draft"|"characters"|"assignment">
+  api: Pick<StudioApi, "saveDraft"|"draft"|"characters">
   opened: DraftView
   stepId: string | null
   lessonId?: string
@@ -84,6 +84,7 @@ export function StepEditor({api,opened,stepId,lessonId,characters,assets,initial
 
   const {pending}=edit
   const step=pending.steps.find(s=>s.id === editingId)
+  const character=latestCharacters.find(row=>row.id===step?.character_id)
   const lessonIndex=pending.lessons.findIndex(lesson=>lesson.id === step?.lesson_id)
   const lesson=pending.lessons[lessonIndex]
   const otherExam=pending.steps.find(s=>s.id!==editingId && s.mode==="exam")
@@ -197,12 +198,12 @@ export function StepEditor({api,opened,stepId,lessonId,characters,assets,initial
       {step ? <fieldset disabled={busy || Boolean(conflict)} className="grid min-w-0 gap-5">
         <StepFields key={step.id} step={step} otherExam={otherExam?.title} characters={latestCharacters} assets={assets} onChange={update} />
         <AssignmentEditor key={`assignment-${step.id}`} step={step} cases={pending.cases}
-          character={latestCharacters.find(character=>character.id===step.character_id)}
+          character={character}
+          voiceLabel={assets.voices.find(voice=>voice.key===character?.voice_key)?.label}
           sharedCount={pending.steps.filter(row=>row.case_id && row.case_id===step.case_id).length}
           section={scenarioSection} onSectionChange={changeScenario}
           onDeleteCase={id => updateDraft({...edit,pending:deleteCase(pending,id)})}
-          disabled={busy || Boolean(conflict)} onChange={update} loadSavedAssignment={edit.opened.draft.steps.some(s=>s.id===step.id) ?
-            ()=>api.assignment(edit.opened.path_id,step.id,edit.opened.draft_revision,lifetime.current?.signal) : undefined}/>
+          disabled={busy || Boolean(conflict)} onChange={update} />
       </fieldset> : <p role="alert">This step is no longer in the opened draft.</p>}
     </div>
   </EditorSheet>

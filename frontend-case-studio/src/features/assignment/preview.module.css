@@ -1,0 +1,162 @@
+.layout {
+  --phone-width: clamp(16.5rem, calc(46dvh - 10.125rem), 22.5rem);
+  display: grid;
+  grid-template-columns: minmax(0, var(--phone-width)) minmax(0, 37rem);
+  align-items: start;
+  gap: clamp(1rem, 3vw, 2.5rem);
+}
+
+.phone {
+  /* The learner palette follows design/tokens.json and the iOS brief. */
+  --screen-background: #f3f7fb;
+  --screen-card: #fff;
+  --screen-surface: #e7eff6;
+  --screen-border: #aec0d0;
+  --screen-text: #17283a;
+  --screen-secondary: #40576f;
+  --screen-muted: #4f657d;
+  --screen-primary: #c7ddea;
+  container-type: inline-size;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  inline-size: min(100%, var(--phone-width));
+  aspect-ratio: 390 / 844;
+  padding: .44rem;
+  border: 1px solid #686e75;
+  border-radius: 2.85rem;
+  background: #15181c;
+  box-shadow: inset 0 0 0 2px #2a2e33, 0 14px 32px rgb(12 24 43 / .2);
+}
+
+:global(.dark) .phone {
+  --screen-background: #111722;
+  --screen-card: #1a2331;
+  --screen-surface: #222e3e;
+  --screen-border: #334359;
+  --screen-text: #f5f8ff;
+  --screen-secondary: #b8c6dc;
+  --screen-muted: #8fa3bf;
+  --screen-primary: #415873;
+}
+
+.screen {
+  --u: calc(100cqw / 390);
+  --inset: calc(22 * var(--u));
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  min-inline-size: 0;
+  overflow: hidden;
+  border-radius: 2.4rem;
+  background: var(--screen-background);
+  color: var(--screen-text);
+  font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  font-size: clamp(.75rem, 4.2cqw, 1.0625rem);
+  line-height: 1.35;
+}
+
+.statusBar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-block-size: calc(52 * var(--u));
+  padding-inline: calc(32 * var(--u));
+  font-size: clamp(.66rem, 3.9cqw, .9rem);
+  font-weight: 650;
+}
+
+.island {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  inline-size: calc(106 * var(--u));
+  block-size: calc(31 * var(--u));
+  transform: translate(-50%, -50%);
+  border-radius: 999px;
+  background: #050608;
+}
+
+.statusIcons { display: flex; align-items: center; gap: calc(3 * var(--u)); }
+.statusIcons svg { inline-size: calc(13 * var(--u)); block-size: calc(13 * var(--u)); }
+.statusIcons svg:last-child { inline-size: calc(20 * var(--u)); }
+
+.navBar { padding: 0 var(--inset) calc(11 * var(--u)); }
+.back {
+  display: grid;
+  place-items: center;
+  inline-size: calc(40 * var(--u));
+  aspect-ratio: 1;
+  border: 1px solid color-mix(in srgb, var(--screen-border), transparent 38%);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--screen-card), transparent 68%);
+}
+.back svg { inline-size: calc(25 * var(--u)); block-size: auto; }
+
+.scroll {
+  overflow: auto;
+  scrollbar-width: thin;
+  padding: calc(5 * var(--u)) var(--inset) calc(22 * var(--u));
+  overflow-wrap: anywhere;
+}
+.scroll:focus-visible { outline: 2px solid var(--screen-muted); outline-offset: -2px; }
+
+.screenTitle {
+  margin-block-end: calc(25 * var(--u));
+  font-size: clamp(1.25rem, 8cqw, 2rem);
+  font-weight: 750;
+  line-height: 1.1;
+  letter-spacing: -.035em;
+}
+
+.briefCard {
+  display: grid;
+  gap: calc(15 * var(--u));
+  padding: calc(16 * var(--u));
+  border: 1px solid color-mix(in srgb, var(--screen-border), transparent 18%);
+  border-radius: calc(22 * var(--u));
+  background: var(--screen-card);
+  box-shadow: 0 9px 25px rgb(12 24 43 / .09);
+}
+.briefTitle { font-size: clamp(.95rem, 5.45cqw, 1.375rem); font-weight: 680; line-height: 1.18; letter-spacing: -.02em; }
+.patient { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: calc(9 * var(--u)); }
+.patientName { font-weight: 680; }
+.patientSubtitle { margin-block-start: calc(3 * var(--u)); color: var(--screen-secondary); font-size: .78em; }
+.portrait {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
+  inline-size: calc(54 * var(--u));
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: 50%;
+  background: var(--screen-surface);
+  color: var(--screen-secondary);
+}
+.portrait > img { inline-size: 100%; block-size: 100%; }
+.portrait > span { max-inline-size: 100%; max-block-size: 100%; }
+.portrait svg { inline-size: 47%; block-size: auto; }
+.briefText { white-space: pre-wrap; color: var(--screen-secondary); }
+.duration, .exam { display: flex; align-items: center; gap: calc(7 * var(--u)); font-size: .88em; color: var(--screen-muted); }
+.exam { font-weight: 650; }
+.duration svg, .exam svg, .objectives svg { inline-size: 1em; block-size: 1em; flex: none; }
+
+.objectives { display: grid; gap: calc(17 * var(--u)); margin-block-start: calc(24 * var(--u)); }
+.objectives ul { display: grid; gap: calc(14 * var(--u)); color: var(--screen-secondary); }
+.objectives li { display: flex; align-items: flex-start; gap: calc(11 * var(--u)); }
+.objectives svg { margin-block-start: .15em; color: var(--screen-muted); }
+
+.footer { padding: calc(10 * var(--u)) var(--inset) calc(29 * var(--u)); }
+.start {
+  display: block;
+  padding: calc(12 * var(--u)) calc(8 * var(--u));
+  border: 1px solid color-mix(in srgb, var(--screen-primary), var(--screen-muted) 22%);
+  border-radius: 999px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--screen-primary), white 12%), var(--screen-primary));
+  box-shadow: inset 0 1px 1px rgb(255 255 255 / .36);
+  text-align: center;
+  font-weight: 680;
+}
+
+@media (max-width: 57rem) {
+  .layout { --phone-width: 22.5rem; grid-template-columns: minmax(0, 1fr); }
+  .phone { justify-self: center; }
+}

@@ -7,12 +7,12 @@ import {
   Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger,
 } from "@/components/ui/dialog"
 import { SelectField } from "@/components/ui/select-field"
-import type { AssignmentReview, CaseSource, Character, Step } from "@/lib/contracts"
+import type { CaseSource, Character, Step } from "@/lib/contracts"
 import { AssessmentFields } from "./assessment"
 import { LearnerBriefFields, PatientRoleFields } from "./case-fields"
 import { FactsAndReactions } from "./facts"
 import { scenarioSections, type ScenarioSection } from "./model"
-import { SavedAssignmentPreview } from "./preview"
+import { AssignmentPreview } from "./preview"
 import styles from "./scenario.module.css"
 
 const sections = {
@@ -20,22 +20,22 @@ const sections = {
   patient: { label: "Patient role", icon: UserRound },
   facts: { label: "Facts & reactions", icon: ListTree },
   assessment: { label: "Assessment", icon: ClipboardCheck },
-  preview: { label: "Saved preview", icon: ScanEye },
+  preview: { label: "Preview", icon: ScanEye },
 }
 
 export function AssignmentEditor({
-  step, cases, character, sharedCount, disabled, section, onSectionChange, onChange, onDeleteCase, loadSavedAssignment,
+  step, cases, character, voiceLabel, sharedCount, disabled, section, onSectionChange, onChange, onDeleteCase,
 }: {
   step: Step
   cases: CaseSource[]
   character?: Character
+  voiceLabel?: string
   sharedCount: number
   disabled: boolean
   section: ScenarioSection | null
   onSectionChange: (section: ScenarioSection | null) => void
   onChange: (step: Step, cases: CaseSource[]) => void
   onDeleteCase: (id: string) => void
-  loadSavedAssignment?: () => Promise<AssignmentReview>
 }) {
   const heading = useRef<HTMLHeadingElement>(null)
   const scroll = useRef<HTMLDivElement>(null)
@@ -44,13 +44,12 @@ export function AssignmentEditor({
   const count = step.objectives.length
   const criteria = exam ? (count === 1 ? "criterion" : "criteria") : (count === 1 ? "objective" : "objectives")
   const active = section ?? "brief"
-  const availableSections = scenarioSections.filter(key => key !== "preview" || loadSavedAssignment)
   const description = {
     brief: exam ? "Set the case and duration. Learners start with a neutral brief." : "Set what the learner sees before the call.",
     patient: "Give the patient a situation and a point of view for the call.",
     facts: "Set what the patient knows, when they share it and how they react.",
     assessment: exam ? "Learners see these criteria in the completed exam review." : "Choose observable actions to assess from the conversation.",
-    preview: "Inspect the learner brief and private patient role assembled from the saved draft.",
+    preview: "See the current draft on an iPhone and review the patient role.",
   }
 
   function select(next: ScenarioSection) {
@@ -95,7 +94,7 @@ export function AssignmentEditor({
       </header>
       <div className={styles.layout}>
         <nav aria-label="Scenario sections" className={styles.nav}>
-          {availableSections.map(key => {
+          {scenarioSections.map(key => {
             const { label, icon: Icon } = sections[key]
             return <button key={key} type="button" aria-current={active === key ? "page" : undefined}
               aria-controls="scenario-panel" onClick={() => select(key)}>
@@ -106,7 +105,7 @@ export function AssignmentEditor({
         <div className={styles.sectionPicker}>
           <label htmlFor="scenario-section" className="sr-only">Scenario section</label>
           <SelectField id="scenario-section" value={active} onValueChange={select}
-            options={availableSections.map(value => ({ value, label: sections[value].label }))} />
+            options={scenarioSections.map(value => ({ value, label: sections[value].label }))} />
         </div>
         <div className={styles.scroll} ref={scroll}>
           <section id="scenario-panel" className={styles.panel} aria-labelledby="scenario-panel-title">
@@ -125,7 +124,7 @@ export function AssignmentEditor({
               </div>}
               {active === "assessment" && <AssessmentFields step={step} current={current}
                 onChange={objectives => onChange({ ...step, objectives }, cases)} />}
-              {active === "preview" && loadSavedAssignment && <SavedAssignmentPreview load={loadSavedAssignment} />}
+              {active === "preview" && <AssignmentPreview step={step} source={current} character={character} voiceLabel={voiceLabel} />}
             </fieldset>
           </section>
         </div>
