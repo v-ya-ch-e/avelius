@@ -11,6 +11,42 @@ from app.realtime import available, configure
 from app.realtime_fixture import FixturePeer
 
 
+def test_public_transcript_cleans_annotations_without_editing_raw_fragments():
+    async def scenario():
+        frames, observations = [], []
+
+        async def emit(frame):
+            frames.append(frame)
+
+        stream = Stream(uuid4(), None, emit, lambda *event: observations.append(event))
+        learner = stream.item("learner", "student")
+        learner.text = ". [cli"
+        await stream.caption(learner, learner.text)
+        learner.text += "ck"
+        await stream.caption(learner, learner.text)
+        learner.final = True
+        await stream.publish(learner, "noise-only")
+        assert [frame["text"] for frame in frames] == ["[cli", ""]
+        assert not observations
+
+        learner.text = " , Could you explain [background noise] what ‘tired’ means?"
+        await stream.caption(learner, learner.text)
+        await stream.publish(learner, "spoken", caption=False)
+        turn = observations[-1][3]
+        assert turn["text"] == frames[-1]["text"] == "Could you explain what ‘tired’ means?"
+        assert turn["id"] == frames[-1]["turn_id"] == str(learner.turn_id)
+        assert turn["verified_prefix_chars"] == len(turn["text"])
+        assert learner.text == " , Could you explain [background noise] what ‘tired’ means?"
+
+        patient = stream.item("patient", "patient")
+        patient.text = " .5 was the number I remembered [from the label]."
+        assert not patient.public()["text"]
+        patient.played = True
+        assert patient.public()["text"] == patient.text
+
+    asyncio.run(scenario())
+
+
 def test_fixture_stream_only_exposes_heard_words_and_has_no_grader_on_audio_path():
     async def scenario():
         identifier = uuid4()

@@ -3,6 +3,8 @@ import re
 from dataclasses import dataclass
 from uuid import UUID
 
+from .media_stream import spoken_text
+
 END_OF_FAREWELL = re.compile(r"(?:^|[.!?]\s+)good[ -]?bye[.!…]*\s*$", re.IGNORECASE)
 REPLY_TO_FAREWELL = re.compile(r"(?:(?:thank you|thanks)[.! ,]*)(?:(?:good[ -]?bye|bye)[.! ]*)?"
                               r"|(?:good[ -]?bye|bye)[.! ]*", re.IGNORECASE)
@@ -21,12 +23,13 @@ class PracticeWrapUp:
     def confirmed(self, stream, now):
         applied_at = stream.peer.farewell_applied_at
         item = stream.output
+        farewell = spoken_text(item.text) if item else ""
         if (applied_at is None or not item or now - self.offered_at > FAREWELL_SECONDS
                 or item.start_ms < max(applied_at, self.output_boundary) or not item.played
-                or item.stopped or not END_OF_FAREWELL.search(item.text.strip())):
+                or item.stopped or not END_OF_FAREWELL.search(farewell.strip())):
             self.candidate = None
             return None
-        candidate = (item.turn_id, item.text)
+        candidate = (item.turn_id, farewell)
         if candidate != self.candidate:
             self.candidate = candidate
             self.candidate_at = now
@@ -36,6 +39,6 @@ class PracticeWrapUp:
             return candidate
         reply = stream.student
         if (now - stream.last_learner_speech >= QUIET_SECONDS and reply and reply.start_ms >= item.start_ms
-                and REPLY_TO_FAREWELL.fullmatch(reply.text.strip())):
+                and REPLY_TO_FAREWELL.fullmatch(spoken_text(reply.text).strip())):
             return candidate
         return None

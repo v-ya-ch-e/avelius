@@ -51,4 +51,6 @@ Encounters fences source revisions and persists a new immutable snapshot when ev
 
 The relay omits recognized non-speech transcription markers from new captions and saved spoken turns. It preserves stable turn IDs and keeps earlier snapshots intact. The learner's full transcript can display adjacent source turns in one card while evidence still points to the source turn.
 
+The relay omits recognized non-speech transcription markers from new captions and saved spoken turns. It preserves stable turn IDs and keeps earlier snapshots intact. The learner's full transcript can display adjacent source turns in one card while evidence still points to the source turn.
+
 Local fixture mode uses a fixed scripted exchange for each microphone frame and silent PCM output. Scripted fixtures exercise the normal admission, processing and evidence paths. Replay restores earlier heard turns and waits for the learner's next input.

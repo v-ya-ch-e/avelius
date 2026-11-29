@@ -126,14 +126,14 @@ def test_practice_farewell_needs_audible_goodbye_and_time_to_respond():
     item.played = True
     item.text = "What should I do before I say goodbye?"
     assert wrapup.confirmed(stream, 5.0) is None
-    item.text = "Thank you. Goodbye."
+    item.text = ". Thank you. Goodbye. [click"
     assert wrapup.confirmed(stream, 6.0) is None
     assert wrapup.confirmed(stream, 7.0) is None
     stream.last_learner_speech = 7.0
     stream.student = SimpleNamespace(start_ms=240, text="What else should I know?")
     assert wrapup.confirmed(stream, 8.1) is None
-    stream.student.text = "Thanks, goodbye!"
-    assert wrapup.confirmed(stream, 8.1) == (item.turn_id, item.text)
+    stream.student.text = "Thanks, goodbye! [noise]"
+    assert wrapup.confirmed(stream, 8.1) == (item.turn_id, "Thank you. Goodbye.")
     item.stopped = True
     assert wrapup.confirmed(stream, 9.0) is None
 

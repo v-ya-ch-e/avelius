@@ -90,6 +90,8 @@ Use stable turn IDs and delivered speech from the evaluated transcript revision 
 
 Replay restores the selected moment’s published patient, preceding exchange and disclosure state. For example, the learner can answer Mara’s “Usually” with a different follow-up. The live replay waits for the learner to speak. Show the preceding delivered patient line when available. Keep subsequent disclosures and coaching out of patient memory. Store the retry separately with its parent attempt and turn boundary. Preserve the original score, timeline and course progress. An unavailable checkpoint still permits inspection. Every End opens the final call summary for that attempt. Practice and exam share its layout and show their respective feedback. The replay summary identifies the selected moment and offers **Retry this moment** and **Back to original summary**. The full transcript shows spoken words on compact speaker cards with timestamps and delivery status. Empty audio intervals have no transcript card. A finished call with only learner words indicates that no patient reply was transcribed. [Replay call](https://www.figma.com/design/zoIt026PZw6BPAA2iw7O7y/Avelius-Design-System?node-id=85-1009)
 
+Full transcript groups short consecutive fragments from the same speaker for readability. Each supporting quote still opens the saved source turn within its group. Keep the original words and preserve boundaries around interruptions or uncertain delivery.
+
 ## Final exam
 
 Learn highlights the exam milestone with a lavender card and a labelled exam badge. The badge distinguishes a locked, available or completed exam in both appearances. A locked exam shows the lock and neutral patient avatar.

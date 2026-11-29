@@ -162,6 +162,67 @@ struct SpokenTurn: Decodable, Identifiable {
   let startMs: Int
   let interrupted: Bool
 }
+struct TranscriptGroup: Identifiable {
+  struct Fragment {
+    let turn: SpokenTurn
+    let text: String
+
+    init(_ turn: SpokenTurn) {
+      self.turn = turn
+      text = turn.text
+        .replacingOccurrences(
+          of: #"\s*(?i:\[(?:click(?:ing)?|background noise|noise|static|silence)\s*(?:\]|$))\s*"#,
+          with: " ", options: .regularExpression)
+        .replacingOccurrences(of: #"^\s*(?:[,.;:!?…]+(?=\s|$)\s*)+"#, with: "", options: .regularExpression)
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var joinsAdjacentSpeech: Bool {
+      !text.isEmpty && !turn.interrupted && turn.finality == "final"
+        && ["played", "captured", "sample"].contains(turn.delivery)
+    }
+
+    func emphasis(for evidence: Evidence?) -> Range<String.Index>? {
+      guard let evidence, evidence.turnId == turn.id, !evidence.quote.isEmpty,
+        turn.text.range(of: evidence.quote, options: .literal) != nil
+      else { return nil }
+      return text.range(of: evidence.quote, options: .literal)
+    }
+  }
+
+  private(set) var fragments: [Fragment]
+  var first: SpokenTurn { fragments[0].turn }
+  var id: String { first.id }
+
+  private init(_ first: Fragment) { fragments = [first] }
+
+  func contains(_ turnID: String) -> Bool { fragments.contains { $0.turn.id == turnID } }
+
+  static func make(from turns: [SpokenTurn], retaining evidenceID: String? = nil) -> [Self] {
+    // Older saved turns have start times but no end offsets. Allow a short
+    // interval between fragment starts so one sentence can share a card.
+    let adjacentStartsMs = 6_000
+    var groups: [Self] = []
+    var previous: Fragment?
+    for turn in turns {
+      let fragment = Fragment(turn)
+      if fragment.text.isEmpty && turn.id != evidenceID {
+        previous = nil
+        continue
+      }
+      if let previous, previous.joinsAdjacentSpeech, fragment.joinsAdjacentSpeech,
+        previous.turn.speaker == turn.speaker, previous.turn.delivery == turn.delivery,
+        turn.startMs >= previous.turn.startMs, turn.startMs - previous.turn.startMs <= adjacentStartsMs
+      {
+        groups[groups.count - 1].fragments.append(fragment)
+      } else {
+        groups.append(Self(fragment))
+      }
+      previous = fragment
+    }
+    return groups
+  }
+}
 struct Assessment: Decodable {
   let transcriptRevision: Int
   let summary: String

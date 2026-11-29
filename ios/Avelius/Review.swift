@@ -46,7 +46,7 @@ struct ReviewView: View {
   private var review: Assessment? { current.review }
   private var transcript: Transcript? { current.transcript }
   @State private var sheet: ReviewSheet?
-  @State private var evidenceTurn: String?
+  @State private var transcriptEvidence: Evidence?
   @State private var selected: String?
   @State private var error = ""
   @State private var retrying = false
@@ -72,7 +72,7 @@ struct ReviewView: View {
     let rev = detail.attempt.transcriptRevision
     if attempt?.transcriptRevision != rev {
       selected = nil
-      evidenceTurn = nil
+      transcriptEvidence = nil
     }
     let statusChanged = attempt?.transcriptStatus != detail.attempt.transcriptStatus
     current.apply(detail)
@@ -184,37 +184,42 @@ struct ReviewView: View {
       await pollVisible({ try await refresh() }, failed: { error = $0.localizedDescription })
     }
     .sheet(item: $sheet) { item in
-      FittedSheet {
-        HStack(alignment: .center) {
-          Text(
-            item == .rating
-              ? (encounter.step.isExam ? "Exam rating" : "Overall rating")
-              : item == .actions
-                ? "Expected actions" : item == .timeline ? "Call timeline" : "Full transcript"
-          )
-          .font(Theme.sheetTitle)
-          Spacer()
-          SheetClose { sheet = nil }
-        }.padding(.horizontal, Theme.inset).padding(.top, 22).padding(.bottom, 10)
-      } content: {
-        VStack(alignment: .leading, spacing: item == .transcript ? 7 : 18) { sheetContent(item) }
-          .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Theme.inset)
-          .padding(.bottom, 16)
-      } footer: {
-        if item == .timeline, let m = focused, let review,
-          transcript?.turns.contains(where: { $0.id == m.excerpt.turnId }) == true
-        {
-          ActionButton(title: "Retry selected moment") {
-            select(m)
-            let boundary = m.turnIds.last
-            let cue = transcript?.turns.prefix { $0.id != boundary }.last {
-              $0.speaker == "patient" && $0.finality == "final" && $0.delivery == "played" && !$0.text.isEmpty
-            }?.text
-            sheet = nil
-            session.start(encounter.step, parent: encounter, moment: m,
-                          revision: review.transcriptRevision, replayCue: cue)
-          }.disabled(session.busy).padding(.horizontal, Theme.inset).padding(.bottom, 10)
-        }
+      ScrollViewReader { scroll in reviewSheet(item, scroll: scroll) }
+    }
+  }
+  private func reviewSheet(_ item: ReviewSheet, scroll: ScrollViewProxy) -> some View {
+    FittedSheet {
+      HStack(alignment: .center) {
+        Text(
+          item == .rating
+            ? (encounter.step.isExam ? "Exam rating" : "Overall rating")
+            : item == .actions
+              ? "Expected actions" : item == .timeline ? "Call timeline" : "Full transcript"
+        )
+        .font(Theme.sheetTitle)
+        Spacer()
+        SheetClose { sheet = nil }
+      }.padding(.horizontal, Theme.inset).padding(.top, 22).padding(.bottom, 10)
+    } content: {
+      VStack(alignment: .leading, spacing: item == .transcript ? 7 : 18) {
+        sheetContent(item, scroll: scroll)
+      }
+      .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Theme.inset)
+      .padding(.bottom, 16)
+    } footer: {
+      if item == .timeline, let m = focused, let review,
+        transcript?.turns.contains(where: { $0.id == m.excerpt.turnId }) == true
+      {
+        ActionButton(title: "Retry selected moment") {
+          select(m)
+          let boundary = m.turnIds.last
+          let cue = transcript?.turns.prefix { $0.id != boundary }.last {
+            $0.speaker == "patient" && $0.finality == "final" && $0.delivery == "played" && !$0.text.isEmpty
+          }?.text
+          sheet = nil
+          session.start(encounter.step, parent: encounter, moment: m,
+                        revision: review.transcriptRevision, replayCue: cue)
+        }.disabled(session.busy).padding(.horizontal, Theme.inset).padding(.bottom, 10)
       }
     }
   }
@@ -228,9 +233,10 @@ struct ReviewView: View {
     let practice = !encounter.step.isExam && !encounter.isReplay
     let hasObjectives = practice && !(review?.objectives.isEmpty ?? true)
     let hasTimeline = practice && (hasObjectives || !moments.isEmpty)
-    let count = visibleTurns.count
+    let groups = TranscriptGroup.make(from: transcript?.turns ?? visibleTurns)
+    let count = groups.count
     if !encounter.isPreview, attempt?.phase == "ended", receivedTranscript, count > 0,
-      visibleTurns.allSatisfy({ $0.speaker != "patient" }) {
+      groups.allSatisfy({ $0.first.speaker != "patient" }) {
       Text("No patient reply was transcribed for this call.")
         .font(.footnote).foregroundStyle(Theme.secondary)
     }
@@ -315,7 +321,7 @@ struct ReviewView: View {
       Text(advice).fixedSize(horizontal: false, vertical: true)
       if let source {
         Button {
-          evidenceTurn = source.turnId
+          transcriptEvidence = source
           sheet = .transcript
         } label: {
           Label("View that exchange", systemImage: "text.bubble")
@@ -437,7 +443,7 @@ struct ReviewView: View {
     divider: Bool = false
   ) -> some View {
     Button {
-      if target == .transcript { evidenceTurn = nil }
+      if target == .transcript { transcriptEvidence = nil }
       sheet = target
     } label: {
       HStack(spacing: 12) {
@@ -462,21 +468,25 @@ struct ReviewView: View {
       if divider { Divider().padding(.leading, 18 + 36 + 12).padding(.trailing, 18) }
     }
   }
-  @ViewBuilder private func sheetContent(_ item: ReviewSheet) -> some View {
+  @ViewBuilder private func sheetContent(_ item: ReviewSheet, scroll: ScrollViewProxy) -> some View {
     if item == .transcript {
-      let turns = visibleTurns
-      if let id = evidenceTurn,
-        let i = turns.firstIndex(where: { $0.id == id })
-      {
-        ForEach(Array(turns[max(0, i - 1)...min(turns.count - 1, i + 1)])) { turn in turnView(turn)
-        }
-        Button("Show full transcript") { evidenceTurn = nil }
-      } else {
-        if !encounter.isPreview && !receivedTranscript && !visibleTurns.isEmpty {
+      let groups = TranscriptGroup.make(
+        from: transcript?.turns ?? visibleTurns, retaining: transcriptEvidence?.turnId)
+      let anchor = transcriptEvidence.flatMap { evidence in
+        groups.first(where: { $0.contains(evidence.turnId) })?.id
+      }
+      VStack(alignment: .leading, spacing: 7) {
+        if !encounter.isPreview && !receivedTranscript && !groups.isEmpty {
           Text("Live captions · awaiting transcript").font(.footnote).foregroundStyle(
             Theme.muted)
         }
-        ForEach(visibleTurns) { turn in turnView(turn) }
+        ForEach(groups) { group in turnView(group).id(group.id) }
+        if groups.isEmpty {
+          Text("No spoken words are available.").foregroundStyle(Theme.secondary)
+        }
+      }
+      .onChange(of: anchor, initial: true) { _, target in
+        if let target { scroll.scrollTo(target, anchor: .center) }
       }
     } else if let review {
       switch item {
@@ -602,7 +612,7 @@ struct ReviewView: View {
                     select(moment)
                     sheet = .timeline
                   } else {
-                    evidenceTurn = evidence.turnId
+                    transcriptEvidence = evidence
                     sheet = .transcript
                   }
                 }.font(.footnote).foregroundStyle(Theme.mint).multilineTextAlignment(.leading)
@@ -613,7 +623,8 @@ struct ReviewView: View {
       }
     }.panel()
   }
-  private func turnView(_ turn: SpokenTurn) -> some View {
+  private func turnView(_ group: TranscriptGroup) -> some View {
+    let turn = group.first
     let patient = turn.speaker == "patient"
     return VStack(alignment: .leading, spacing: 5) {
       HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -623,7 +634,7 @@ struct ReviewView: View {
         Spacer()
         Text(clockText(turn.startMs)).monospacedDigit().font(.caption2).foregroundStyle(Theme.muted)
       }
-      Text(turn.text).font(.callout).fixedSize(horizontal: false, vertical: true)
+      Text(transcriptLine(group)).font(.callout).fixedSize(horizontal: false, vertical: true)
       if turn.interrupted || turn.finality != "final" {
         Text(turn.interrupted ? "Interrupted" : "Provisional").font(.caption).foregroundStyle(
           Theme.muted)
@@ -631,5 +642,23 @@ struct ReviewView: View {
     }.padding(.horizontal, 12).padding(.vertical, 9).frame(maxWidth: .infinity, alignment: .leading)
       .background(patient ? Theme.surface : Theme.bg, in: RoundedRectangle(cornerRadius: 13))
       .accessibilityElement(children: .combine)
+  }
+
+  private func transcriptLine(_ group: TranscriptGroup) -> AttributedString {
+    var line = AttributedString()
+    for fragment in group.fragments where !fragment.text.isEmpty {
+      if !line.characters.isEmpty { line += AttributedString(" ") }
+      let text = fragment.text
+      if let range = fragment.emphasis(for: transcriptEvidence) {
+        line += AttributedString(String(text[..<range.lowerBound]))
+        var highlighted = AttributedString(String(text[range]))
+        highlighted.backgroundColor = Theme.mint.opacity(0.25)
+        line += highlighted
+        line += AttributedString(String(text[range.upperBound...]))
+      } else {
+        line += AttributedString(text)
+      }
+    }
+    return line.characters.isEmpty ? AttributedString("No spoken words in this excerpt.") : line
   }
 }

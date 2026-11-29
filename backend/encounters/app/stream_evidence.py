@@ -13,7 +13,7 @@ from . import attempts_v2
 from .assessment_jobs import changed
 from .db import transaction
 from .media_protocol import MediaFault
-from .media_stream import identifier
+from .media_stream import identifier, spoken_text
 from .models_v2 import PathAttempt, StreamItem, StreamReceipt, TranscriptSnapshot
 from .product_access import ProductAccess, user_auth
 
@@ -139,6 +139,7 @@ def correct_student(attempt_id, provider_id, item_key, source_revision, event_id
             return False
         if not isinstance(text, str) or len(text) > 8000:
             raise MediaFault("Invalid correction")
+        text = spoken_text(text)
         turn = {**row.state["turn"], "text": text, "verified_prefix_chars": len(text), "finality": "final"}
         return _record(session, attempt, event_id, item_key, source_revision, turn)
 

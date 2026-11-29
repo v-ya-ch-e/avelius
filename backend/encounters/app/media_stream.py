@@ -8,6 +8,25 @@ from uuid import UUID, uuid5
 from .media_protocol import Audio, FRAME_BYTES, MediaFault, Ping, SAMPLE_RATE, UPSTREAM_MESSAGE_BYTES, pcm_bytes
 
 
+NON_SPEECH_TAG = re.compile(r"\[(?:click(?:ing)?|background noise|noise|static|silence)\s*(?:\]|\Z)", re.I)
+LEADING_DELIMITER = re.compile(r"^\s*(?:[,.;:!?…]+(?=\s|\Z)\s*)+")
+
+
+def spoken_text(text):
+    # Project assembled text without touching the raw deltas used to align audio.
+    parts = NON_SPEECH_TAG.split(text)
+    if len(parts) > 1:
+        words = []
+        for part in parts:
+            part = part.strip()
+            if part:
+                if words and part[0] not in ",.;:!?…":
+                    words.append(" ")
+                words.append(part)
+        text = "".join(words)
+    return LEADING_DELIMITER.sub("", text) if text.strip() else ""
+
+
 def identifier(value):
     if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,160}", value):
         raise MediaFault("Voice item unavailable")
@@ -36,7 +55,7 @@ class Item:
     last_caption: str = ""
 
     def public(self):
-        text = self.text if self.speaker == "student" or self.played else ""
+        text = spoken_text(self.text) if self.speaker == "student" or self.played else ""
         delivery = ("captured" if self.speaker == "student" else "played" if self.played
                     else "partial" if self.stopped else "unverified")
         return {"id": str(self.turn_id), "speaker": self.speaker, "start_ms": self.start_ms,
@@ -86,6 +105,7 @@ class Stream:
         return item
 
     async def caption(self, item, text):
+        text = spoken_text(text)
         if text == item.last_caption:
             return
         await self.emit({"type": "caption", "turn_id": str(item.turn_id), "speaker": item.speaker,
@@ -94,6 +114,10 @@ class Stream:
 
     async def publish(self, item, event_id, *, caption=True):
         turn = item.public()
+        if item.speaker == "student" and item.text and not turn["text"] and item.previous is None:
+            if caption:
+                await self.caption(item, "")
+            return
         if turn == item.previous:
             return
         item.version += 1

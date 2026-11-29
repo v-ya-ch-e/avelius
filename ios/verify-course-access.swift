@@ -227,6 +227,7 @@ private final class AccountProtocol: URLProtocol {
     try verifyPortraitAssets()
     verifyCallInterruption()
     verifyCaptionOrdering()
+    verifyTranscriptGrouping()
     try await verifyLegacyAccess()
     try await verifyReconnect()
     try await verifyAccountAccess()
@@ -239,6 +240,46 @@ private final class AccountProtocol: URLProtocol {
     Caption.receive(Caption(id: "learner", speaker: "student", text: "Would that work?", start: 8_000), in: &captions)
     precondition(captions.map(\.id) == ["learner", "patient"])
     precondition(captions.first?.text == "Would that work?" && captions.first?.start == 2_000)
+  }
+
+  private static func verifyTranscriptGrouping() {
+    func turn(_ id: String, _ text: String, _ start: Int, speaker: String = "student",
+      provisional: Bool = false, interrupted: Bool = false
+    ) -> SpokenTurn {
+      SpokenTurn(
+        id: id, speaker: speaker, text: text, finality: provisional ? "provisional" : "final",
+        delivery: speaker == "patient" ? "played" : "captured", startMs: start, interrupted: interrupted)
+    }
+
+    let turns = [
+      turn("first", "I wanted", 0),
+      turn("second", ". to ask about this [click", 5_000),
+      turn("patient", "I'm listening.", 6_000, speaker: "patient"),
+      turn("patient-more", "Go ahead.", 6_800, speaker: "patient"),
+      turn("interrupted", "I was", 7_000, interrupted: true),
+      turn("follow-up", "Can you say that again?", 8_000),
+      turn("provisional", "Thanks", 9_000, provisional: true),
+      turn("next", "Click [details] to see it.", 10_000),
+      turn("long-gap", "One more question.", 17_000),
+      turn("noise", "[click]", 18_000),
+      turn("after-noise", "I got it.", 19_000)
+    ]
+    let groups = TranscriptGroup.make(from: turns)
+    precondition(groups.map(\.id) == [
+      "first", "patient", "interrupted", "follow-up", "provisional", "next", "long-gap", "after-noise"
+    ])
+    let second = groups.first?.fragments.last
+    precondition(groups.first?.contains("second") == true && second?.text == "to ask about this")
+    precondition(groups.first { $0.id == "patient" }?.contains("patient-more") == true)
+    precondition(second?.turn.text == ". to ask about this [click")
+    precondition(groups.first { $0.id == "next" }?.fragments.first?.text == "Click [details] to see it.")
+    precondition(TranscriptGroup.Fragment(turn("number", ".5 was shown [static]", 0)).text == ".5 was shown")
+    if let second, let match = second.emphasis(for: Evidence(turnId: "second", quote: "ask about this")) {
+      precondition(second.text[match] == "ask about this")
+    } else { preconditionFailure("The exact excerpt must remain highlightable.") }
+    precondition(second?.emphasis(for: Evidence(turnId: "first", quote: "ask about this")) == nil)
+    precondition(second?.emphasis(for: Evidence(turnId: "second", quote: "this [click")) == nil)
+    precondition(TranscriptGroup.make(from: turns, retaining: "noise").contains { $0.contains("noise") })
   }
 
   private static func verifyRegistrationPasswordRequirements() {
