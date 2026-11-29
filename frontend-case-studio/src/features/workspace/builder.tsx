@@ -186,7 +186,12 @@ export function CourseBuilder({ saved, characters, selectedLessonId, selectedSte
                     </Button>}
                   <Button type="button" variant="ghost" className={styles.stepRow}
                     aria-disabled={locked || undefined} aria-pressed={step.id === selected?.id}
-                    onClick={() => { if (!locked) onSelect(step.id) }}>
+                    aria-haspopup={step.id === selected?.id ? "dialog" : undefined}
+                    onClick={() => {
+                      if (locked) return
+                      if (step.id === selected?.id) onEdit(step)
+                      else onSelect(step.id)
+                    }}>
                     <LessonStepContent step={step} order={order + 1} characters={characters} />
                     <WorkspaceIcon name="chevron-small" />
                   </Button>
