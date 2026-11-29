@@ -2,6 +2,7 @@ import { Plus } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { SelectField } from "@/components/ui/select-field"
+import { Portrait } from "@/features/characters/portraits"
 import type { CaseSource, Character, Step } from "@/lib/contracts"
 import { focusAfterEdit, ScenarioField, ScenarioItem } from "./editor-ui"
 import { defaultConversationTask } from "./model"
@@ -98,13 +99,20 @@ export function PatientRoleFields({ current, character, onChange }: {
       </ScenarioItem>
       {conflict && <p role="alert" className="text-sm text-destructive">This case requires {requiredName}. Update the required name or change the character in the step.</p>}
     </div>
-    <aside className={`${styles.card} ${styles.preview}`}>
-      <h3 className={styles.sectionTitle}>Assigned character</h3>
-      {character ? <>
-        <p className={styles.previewTitle}>{character.name}</p>
-        <p className="capitalize text-sm">{character.attitude}</p>
-        <p className="whitespace-pre-wrap wrap-anywhere text-sm">{character.delivery}</p>
-      </> : <p className={styles.muted}>Choose a character in the step to set the voice and delivery.</p>}
+    <aside className={`${styles.card} ${styles.preview}`} aria-labelledby="scenario-assigned-character">
+      <div className={styles.characterHeader}>
+        <div className={styles.characterIdentity}>
+          <h3 id="scenario-assigned-character" className={styles.sectionTitle}>Assigned character</h3>
+          {character && <>
+            <p className={styles.previewTitle}>{character.name}</p>
+            <p className={`${styles.muted} capitalize`}>{character.attitude}</p>
+          </>}
+        </div>
+        {character && <Portrait name={character.name} portraitKey={character.portrait_key} size={64} decorative />}
+      </div>
+      {character
+        ? character.delivery.trim() && <p className="whitespace-pre-wrap wrap-anywhere text-sm">{character.delivery}</p>
+        : <p className={styles.muted}>Choose a character in the step to set the voice and delivery.</p>}
     </aside>
   </div>
 }
