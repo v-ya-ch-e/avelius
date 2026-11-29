@@ -1,19 +1,16 @@
 "use client"
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react"
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { createPortal } from "react-dom"
 import { Ellipsis, GripVertical } from "lucide-react"
 import { DropdownMenu } from "radix-ui"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader } from "@/components/ui/card"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
 import { Sheet, SheetBody, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet"
-import { Textarea } from "@/components/ui/textarea"
 import { Portrait } from "@/features/characters/portraits"
-import { lessonDescriptionLimit, orderStepsByLesson, type Character, type DraftView, type Lesson, type PathDraft, type Step } from "@/lib/contracts"
+import { orderStepsByLesson, type Character, type DraftView, type Lesson, type PathDraft, type Step } from "@/lib/contracts"
 import { builderHref, Chip, WorkspaceIcon, WorkspaceLink } from "./shared"
+import { LessonEditor } from "./lesson-editor"
 import { LessonHeading, LessonStepContent, StepModeChip, stepAssignment } from "./lesson-rows"
 import { ExpandableDescription } from "./expandable-description"
 import { originalPosition, reorderDraft, samePosition, type SortItem, type SortPosition } from "./reorder"
@@ -29,7 +26,9 @@ type Props = {
   onSelect: (id: string) => void
   onAdd: (lessonId: string) => void
   onEdit: (step: Step) => void
+  onAttempts?: (step: Step) => void
   onSave: (draft: PathDraft, expectedRevision: number, notice: string) => Promise<void>
+  onRefreshDraft: () => Promise<DraftView>
   busy?: boolean
 }
 
@@ -42,14 +41,13 @@ function subscribeToWidth(onChange: () => void) {
 
 type Details = { stepId?: string; lessonId: string; opener: HTMLElement; open: boolean }
 
-export function CourseBuilder({ saved, characters, selectedLessonId, selectedStepId, onSelect, onAdd, onEdit, onSave, busy }: Props) {
+export function CourseBuilder({ saved, characters, selectedLessonId, selectedStepId, onSelect, onAdd, onEdit,
+  onAttempts, onSave, onRefreshDraft, busy }: Props) {
   const [pendingMove, setPendingMove] = useState<PathDraft | null>(null)
-  const [lessonEditor, setLessonEditor] = useState<(Omit<Lesson, "id"> & { id: string | null }) | null>(null)
-  const [lessonOpen, setLessonOpen] = useState(false)
-  const [lessonError, setLessonError] = useState("")
+  const [lessonEditor, setLessonEditor] = useState<{ opened: DraftView; lessonId?: string } | null>(null)
   const [details, setDetails] = useState<Details | null>(null)
   const compact = useSyncExternalStore(subscribeToWidth, () => window.matchMedia(compactBuilder).matches, () => false)
-  const editAfterDetails = useRef<Step | null>(null)
+  const afterDetails = useRef<(() => void) | null>(null)
   const detailsTitle = useRef<HTMLHeadingElement>(null)
   const inFlight = useRef(false)
   const listRef = useRef<HTMLDivElement>(null)
@@ -58,8 +56,6 @@ export function CourseBuilder({ saved, characters, selectedLessonId, selectedSte
   const inspectorStep = compact && details ? steps.find(step => step.id === details.stepId) : selected
   const inspectorLesson = lessons.find(lesson => lesson.id === (compact && details ? details.lessonId : inspectorStep?.lesson_id ?? selectedLessonId))
   const inspectorAssignment = inspectorStep && stepAssignment(inspectorStep, characters)
-  const descriptionLength = [...(lessonEditor?.description?.trim() ?? "")].length
-  const descriptionTooLong = descriptionLength > lessonDescriptionLimit
   const busyEditing = Boolean(busy || pendingMove || lessonEditor)
   async function move(item: SortItem, destination: SortPosition) {
     if (busyEditing || inFlight.current) return "Order unchanged."
@@ -94,34 +90,7 @@ export function CourseBuilder({ saved, characters, selectedLessonId, selectedSte
   }
 
   function openLesson(lesson?: Lesson) {
-    setLessonError("")
-    setLessonEditor(lesson ?? { id: null, title: "" })
-    setLessonOpen(true)
-  }
-
-  async function submitLesson(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (busy || !lessonEditor?.title.trim() || descriptionTooLong) return
-    const details = { title: lessonEditor.title.trim(), description: lessonEditor.description?.trim() }
-    const updated = [...lessons]
-    if (lessonEditor.id) {
-      const current = updated.findIndex(lesson => lesson.id === lessonEditor.id)
-      if (current < 0) {
-        setLessonError("This lesson was removed. Close the editor and refresh the draft.")
-        return
-      }
-      updated[current] = { id: lessonEditor.id, ...details }
-    } else {
-      const exam = steps.find(step => step.mode === "exam")
-      const examLesson = updated.findIndex(lesson => lesson.id === exam?.lesson_id)
-      updated.splice(examLesson < 0 ? updated.length : examLesson, 0, { id: crypto.randomUUID(), ...details })
-    }
-    try {
-      await saveLessons(updated, lessonEditor.id ? "Lesson saved." : "Lesson added.")
-      setLessonOpen(false)
-    } catch (error) {
-      setLessonError(error instanceof Error ? error.message : "Could not save the lesson.")
-    }
+    setLessonEditor({ opened: saved, lessonId: lesson?.id })
   }
 
   const closeDetails = useCallback(() => {
@@ -138,9 +107,16 @@ export function CourseBuilder({ saved, characters, selectedLessonId, selectedSte
     event.preventDefault()
     setDetails(null)
     details?.opener.focus({ preventScroll: true })
-    const step = editAfterDetails.current
-    editAfterDetails.current = null
-    if (step) onEdit(step)
+    const action = afterDetails.current
+    afterDetails.current = null
+    action?.()
+  }
+
+  function runStepAction(action: () => void) {
+    if (compact && details) {
+      afterDetails.current = action
+      closeDetails()
+    } else action()
   }
 
   const inspectorTitle = inspectorLesson && !inspectorStep ? "Lesson details" : "Step details"
@@ -171,12 +147,10 @@ export function CourseBuilder({ saved, characters, selectedLessonId, selectedSte
         : <p>{inspectorStep.mode === "practice" ? "No objectives assigned." : "No grading criteria assigned."}</p>}
     </div>
     <div className={styles.stepActions}>
-      <Button size="sm" onClick={() => {
-        if (compact && details) {
-          editAfterDetails.current = inspectorStep
-          closeDetails()
-        } else onEdit(inspectorStep)
-      }} disabled={locked}><WorkspaceIcon name="edit" />{inspectorStep.mode === "practice" ? "Edit step" : "Edit exam"}</Button>
+      <Button size="sm" onClick={() => runStepAction(() => onEdit(inspectorStep))}
+        disabled={locked}><WorkspaceIcon name="edit" />{inspectorStep.mode === "practice" ? "Edit step" : "Edit exam"}</Button>
+      {onAttempts && <Button size="sm" variant="outline" disabled={locked}
+        onClick={() => runStepAction(() => onAttempts(inspectorStep))}>View attempts</Button>}
     </div>
   </> : inspectorLesson ? (
     <div key={inspectorLesson.id} className={styles.stepOverview} data-studio-enter>
@@ -307,43 +281,8 @@ export function CourseBuilder({ saved, characters, selectedLessonId, selectedSte
         <SheetBody className={styles.inspector}>{inspector}</SheetBody>
       </SheetContent>
     </Sheet>}
-    {lessonEditor && <Dialog open={lessonOpen} onOpenChange={open => { if (!busy) setLessonOpen(open) }}>
-      <DialogContent showCloseButton={!busy} onCloseAutoFocus={event => {
-        event.preventDefault()
-        const triggerId = lessonEditor.id ? `manage-lesson-${lessonEditor.id}` : "add-lesson"
-        setLessonEditor(null)
-        requestAnimationFrame(() => document.getElementById(triggerId)?.focus())
-      }}>
-        <DialogHeader>
-          <DialogTitle>{lessonEditor.id ? "Edit lesson" : "Add lesson"}</DialogTitle>
-          <DialogDescription>The title and description appear in the published course.</DialogDescription>
-        </DialogHeader>
-        <form className="grid gap-4" onSubmit={event => void submitLesson(event)}>
-          <div className="grid gap-2">
-            <Label htmlFor="lesson-title">Lesson title</Label>
-            <Input id="lesson-title" required maxLength={160} disabled={busy} value={lessonEditor.title}
-              onChange={event => setLessonEditor({ ...lessonEditor, title: event.target.value })} />
-          </div>
-          <div className="grid gap-2">
-            <Label htmlFor="lesson-description">Lesson description</Label>
-            <Textarea id="lesson-description" rows={4} disabled={busy} aria-invalid={descriptionTooLong}
-              aria-describedby="lesson-description-help lesson-description-length" value={lessonEditor.description ?? ""}
-              onChange={event => setLessonEditor({ ...lessonEditor, description: event.target.value })} />
-            <p id="lesson-description-help" className="text-sm text-muted-foreground">
-              Briefly explain why the lesson matters, what students will learn, and what they should already know.
-            </p>
-            <p id="lesson-description-length" className={descriptionTooLong ? "text-sm text-destructive" : "text-sm text-muted-foreground"}>
-              {descriptionLength} / {lessonDescriptionLimit} characters
-            </p>
-          </div>
-          {lessonError && <p role="alert" className="text-sm text-destructive">{lessonError}</p>}
-          <DialogFooter>
-            <Button type="button" variant="outline" disabled={busy} onClick={() => setLessonOpen(false)}>Cancel</Button>
-            <Button type="submit" disabled={busy || !lessonEditor.title.trim() || descriptionTooLong}>{busy ? "Saving…" : "Save lesson"}</Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>}
+    {lessonEditor && <LessonEditor {...lessonEditor} characters={characters} onSave={onSave}
+      onRefreshDraft={onRefreshDraft} onClose={() => setLessonEditor(null)} />}
     {active?.point && movingTitle && createPortal(<div className={lessonStyles.dragGhost} aria-hidden="true"
       style={{ transform: `translate3d(${Math.max(12, Math.min(active.point.x + 14, window.innerWidth - 292))}px, ${Math.min(active.point.y + 14, window.innerHeight - 58)}px, 0)` }}>
       <GripVertical size={16} />{movingTitle}

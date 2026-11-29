@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { incomplete, saved } from "../../../tests/fixtures/studio"
 import { newCase } from "../assignment/model"
-import { deleteCase, discardEmptyCases, locateIssue } from "./model"
+import { deleteCase, discardEmptyCases, locateIssue, reconcileReassignedCaseLinks } from "./model"
 
 function issue(path: string) {
   return { path, code: "invalid_draft", message: "Review this field." }
@@ -17,11 +17,12 @@ describe("case changes in the step editor", () => {
       steps: [{ ...step, case_id: empty.id }, ...others],
     }
 
-    const cleaned = discardEmptyCases({ opened: saved, pending: draft, stepId: step.id })
+    const cleaned = discardEmptyCases({ opened: saved, pending: draft, stepId: step.id, reassignedStepIds: [step.id] })
 
     expect(cleaned.pending.cases).toEqual([...saved.draft.cases, partial])
     expect(cleaned.pending.steps).toEqual(saved.draft.steps)
     expect(discardEmptyCases(cleaned)).toBe(cleaned)
+    expect(reconcileReassignedCaseLinks(cleaned).steps).toEqual(saved.draft.steps)
   })
 
   it("leaves an unassigned step unassigned when its empty new case is discarded", () => {
@@ -48,6 +49,56 @@ describe("case changes in the step editor", () => {
       })
     }
     expect(deleted.steps.slice(2)).toEqual(rest)
+  })
+
+  it("preserves objective statements and valid evidence links when replacing a case", () => {
+    const [step, ...others] = saved.draft.steps
+    const [previous, replacement] = saved.draft.cases
+    const sharedFact = previous.facts[0]
+    const selectedCase = { ...replacement, facts: [sharedFact] }
+    const objective = {
+      ...step.objectives[0],
+      fact_ids: [sharedFact.id, previous.facts[1].id],
+      reaction_ids: [previous.reactions[0].id, replacement.reactions[0].id],
+    }
+    const reassigned = { ...step, case_id: selectedCase.id, objectives: [objective] }
+    const pending = { ...saved.draft, cases: [previous, selectedCase], steps: [reassigned, ...others] }
+
+    const ready = reconcileReassignedCaseLinks({ opened: saved, pending, stepId: step.id, reassignedStepIds: [step.id] })
+
+    expect(ready.steps[0]).toEqual({
+      ...reassigned, objectives: [{ ...objective, fact_ids: [sharedFact.id], reaction_ids: [replacement.reactions[0].id] }],
+    })
+    expect(ready.steps.slice(1)).toEqual(others)
+    expect(ready.cases).toBe(pending.cases)
+    expect(reassigned.objectives[0]).toEqual(objective)
+    expect(reassigned.objectives[0].fact_ids).toHaveLength(2)
+    expect(reassigned.objectives[0].reaction_ids).toHaveLength(2)
+  })
+
+  it("clears evidence links on unassignment and keeps uncommitted links available until the save succeeds", () => {
+    const [step, ...others] = saved.draft.steps
+    const pending = { ...saved.draft, steps: [{ ...step, case_id: null }, ...others] }
+
+    const ready = reconcileReassignedCaseLinks({ opened: saved, pending, stepId: step.id, reassignedStepIds: [step.id] })
+
+    expect(ready.steps[0]).toEqual({
+      ...step, case_id: null, objectives: step.objectives.map(objective => ({ ...objective, fact_ids: [], reaction_ids: [] })),
+    })
+    expect(pending.steps[0].objectives).toBe(step.objectives)
+  })
+
+  it("removes links added in a temporary case when the author returns to the original case", () => {
+    const [step, ...others] = saved.draft.steps
+    const replacementReaction = saved.draft.cases[1].reactions[0]
+    const [objective, ...criteria] = step.objectives
+    const pending = { ...saved.draft, steps: [{
+      ...step, objectives: [{ ...objective, reaction_ids: [replacementReaction.id] }, ...criteria],
+    }, ...others] }
+    const edit = { opened: saved, pending, stepId: step.id }
+
+    expect(reconcileReassignedCaseLinks({ ...edit, reassignedStepIds: [step.id] }).steps[0]).toEqual(step)
+    expect(reconcileReassignedCaseLinks(edit)).toBe(pending)
   })
 })
 

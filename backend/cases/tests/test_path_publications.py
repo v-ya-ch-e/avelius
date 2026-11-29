@@ -1,5 +1,6 @@
 import os
 from concurrent.futures import ThreadPoolExecutor
+from copy import deepcopy
 from uuid import UUID, uuid4
 
 import pytest
@@ -134,6 +135,33 @@ def test_blocked_draft_keeps_existing_publication(authored_path):
     learner = TestClient(app, headers=grants(key, role="learner"))
     assert learner.get(f"/v2/paths/{key}").json()["publication_id"] == old["publication_id"]
     assert client.get("/v2/studio/paths").json()["paths"][0]["status"] == "draft"
+
+
+def test_disclosure_readiness_only_checks_assigned_cases(authored_path):
+    client, key, url = authored_path
+    publish_url = url.replace("/draft", "/publications")
+    draft = client.get(url).raise_for_status().json()["draft"]
+    unused = deepcopy(draft["cases"][0])
+    unused["id"] = str(uuid4())
+    unused["facts"][0].update(disclosure="when_asked", approaches=[])
+    draft["cases"].append(unused)
+
+    saved = client.put(url, json={"base_revision": 1, "draft": draft}).raise_for_status().json()
+    assert saved["draft"]["cases"][-1] == unused
+    assert saved["checks"] == []
+    live = client.post(publish_url, json={"draft_revision": 2}).raise_for_status().json()["publication_id"]
+    with transaction() as session:
+        snapshot = session.get_one(PathPublication, UUID(live)).snapshot
+        assert all(bundle["case_id"] != unused["id"] for bundle in snapshot["assignments"].values())
+
+    draft["steps"][0]["case_id"] = unused["id"]
+    blocked = client.put(url, json={"base_revision": 2, "draft": draft}).raise_for_status().json()
+    assert [issue["path"] for issue in blocked["checks"]] == [
+        f"/draft/cases/{len(draft['cases']) - 1}/facts/0/approaches",
+    ]
+    assert client.post(publish_url, json={"draft_revision": 3}).status_code == 422
+    learner = TestClient(app, headers=grants(key, role="learner"))
+    assert learner.get(f"/v2/paths/{key}").raise_for_status().json()["publication_id"] == live
 
 
 def test_lesson_description_is_part_of_the_published_revision(authored_path):

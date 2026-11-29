@@ -6,8 +6,13 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
+import { changedAssignments } from "@/features/steps/model"
 import { StudioError, useStudioRead, type StudioApi } from "@/lib/api"
-import type { DraftView, PathSummary } from "@/lib/contracts"
+import type { Character, DraftView, PathDraft, PathSummary } from "@/lib/contracts"
+import { CharacterRevisionReview, characterRevisionsChanged } from "./character-revision-review"
+
+type DetailFields = Pick<PathDraft, "title" | "description">
+export type CourseDetailsEdits = { baseRevision: number; fields: Partial<DetailFields> }
 
 export function CourseDetailsFields({ title, description, disabled, titleError, descriptionError, onTitle, onDescription }: {
   title: string
@@ -38,33 +43,59 @@ export function CourseDetailsFields({ title, description, disabled, titleError, 
   </>
 }
 
-export function EditCourseDetails({ api, course, onSaved, onCancel, returnFocus }: {
+export function EditCourseDetails({ api, course, onSaved, onCancel, returnFocus, restored, onPending }: {
   api: StudioApi
   course: PathSummary
-  onSaved: (draft: DraftView) => void
+  onSaved: (draft: DraftView, characters?: Character[]) => void
   onCancel: () => void
   returnFocus: HTMLElement | null
+  restored?: CourseDetailsEdits
+  onPending?: (edits: CourseDetailsEdits | null) => void
 }) {
-  const read = useStudioRead(course.path_id, signal => api.draft(course.path_id, signal))
-  const [titleEdit, setTitleEdit] = useState<string>()
-  const [descriptionEdit, setDescriptionEdit] = useState<string>()
+  const [edits, setEdits] = useState<Partial<DetailFields>>(() => restored?.fields ?? {})
+  const [restoredRevision] = useState(restored?.baseRevision)
+  const [refresh, setRefresh] = useState({ number: 0, characters: false })
+  const read = useStudioRead(JSON.stringify([course.path_id, refresh.number]), async signal => {
+    const [head, characters] = await Promise.all([
+      api.draft(course.path_id, signal), refresh.characters ? api.characters(signal) : undefined,
+    ])
+    return { head, characters }
+  })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<StudioError>()
-  const [staleRevision, setStaleRevision] = useState<number>()
+  const [conflict, setConflict] = useState<{ readNumber: number; characters: boolean }>()
+  const [accepted, setAccepted] = useState<{ readNumber: number; draft: PathDraft }>()
   const saving = useRef<AbortController | null>(null)
-  const opened = read.data
+  const opened = read.data?.head
+  const characters = read.data?.characters
   const baseTitle = opened?.draft.title ?? course.title
   const baseDescription = opened?.draft.description ?? course.description
-  const title = titleEdit ?? baseTitle
-  const description = descriptionEdit ?? baseDescription
-  const dirty = titleEdit !== undefined || descriptionEdit !== undefined
-  const changed = title.trim() !== baseTitle || description.trim() !== baseDescription
-  const stale = staleRevision !== undefined && staleRevision === opened?.draft_revision
-  const saveDisabled = !opened || stale || !changed || !title.trim()
+  const title = edits.title ?? baseTitle
+  const description = edits.description ?? baseDescription
+  const dirty = title !== baseTitle || description !== baseDescription
+  const nextTitle = edits.title?.trim() ?? baseTitle
+  const nextDescription = edits.description?.trim() ?? baseDescription
+  const changed = nextTitle !== baseTitle || nextDescription !== baseDescription
+  const needsRefresh = conflict?.readNumber === refresh.number
+  const approvedDraft = accepted?.readNumber === refresh.number ? accepted.draft : undefined
+  const needsApproval = !needsRefresh && !approvedDraft && opened && characters && changedAssignments(opened.draft, characters).length > 0
+  const saveDisabled = !opened || needsRefresh || Boolean(needsApproval) || !changed || !nextTitle
+  const showLatest = opened && !needsRefresh && (refresh.number > 0 ||
+    (restoredRevision !== undefined && restoredRevision !== opened.draft_revision))
   const titleError = error?.fields.find(field => field.path === "/draft/title")?.message
   const descriptionError = error?.fields.find(field => field.path === "/draft/description")?.message
 
   useEffect(() => () => saving.current?.abort(), [])
+
+  function edit<K extends keyof DetailFields>(key: K, value: DetailFields[K], base: DetailFields[K]) {
+    if (!opened) return
+    const fields = { ...edits }
+    if (value === base) delete fields[key]
+    else fields[key] = value
+    setEdits(fields)
+    setError(undefined)
+    onPending?.(Object.keys(fields).length ? { baseRevision: opened.draft_revision, fields } : null)
+  }
 
   async function save() {
     if (!opened || saveDisabled || saving.current) return
@@ -74,13 +105,13 @@ export function EditCourseDetails({ api, course, onSaved, onCancel, returnFocus 
     setError(undefined)
     try {
       const saved = await api.saveDraft(opened, {
-        ...opened.draft, title: title.trim(), description: description.trim(),
+        ...(approvedDraft ?? opened.draft), title: nextTitle, description: nextDescription,
       }, request.signal)
-      if (!request.signal.aborted) onSaved(saved)
+      if (!request.signal.aborted) onSaved(saved, characters)
     } catch (failure) {
       if (request.signal.aborted) return
       const problem = failure instanceof StudioError ? failure : new StudioError(503)
-      if (problem.status === 409) setStaleRevision(opened.draft_revision)
+      if (problem.status === 409) setConflict({ readNumber: refresh.number, characters: characterRevisionsChanged(problem) })
       setError(problem)
     } finally {
       saving.current = null
@@ -96,21 +127,28 @@ export function EditCourseDetails({ api, course, onSaved, onCancel, returnFocus 
         <p role="alert" className="text-sm text-destructive">{read.error.message}</p>
         <Button type="button" variant="outline" size="sm" onClick={read.reload}>Retry</Button>
       </div>}
-      {stale && <div className="grid justify-items-start gap-2">
-        <p role="alert" className="text-sm text-destructive">The draft has changed. Review the latest details before saving.</p>
-        <Button type="button" variant="outline" size="sm" onClick={() => { setError(undefined); read.reload() }}>
-          Review latest draft
+      {needsRefresh && <div className="grid justify-items-start gap-2">
+        <p role="alert" className="text-sm text-destructive">{conflict.characters
+          ? "A referenced character has changed. Review the current assignments before saving."
+          : "The draft has changed. Review the latest details before saving."}</p>
+        <Button type="button" variant="outline" size="sm" onClick={() => {
+          setError(undefined)
+          setRefresh({ number: refresh.number + 1, characters: conflict.characters })
+        }}>
+          {conflict.characters ? "Review character updates" : "Review latest draft"}
         </Button>
       </div>}
-      {staleRevision !== undefined && opened && !stale && <div className="grid gap-1 rounded-lg bg-secondary p-3 text-sm wrap-anywhere">
+      {showLatest && <div className="grid gap-1 rounded-lg bg-secondary p-3 text-sm wrap-anywhere">
         <p role="status" className="font-medium">Latest saved details</p>
         <p>{baseTitle}</p>
         {baseDescription && <p className="whitespace-pre-wrap text-muted-foreground">{baseDescription}</p>}
       </div>}
-      <CourseDetailsFields title={title} description={description} disabled={busy || !opened}
+      {needsApproval && <CharacterRevisionReview draft={opened.draft} characters={characters}
+        onAccept={draft => setAccepted({ readNumber: refresh.number, draft })} />}
+      {opened && <CourseDetailsFields title={title} description={description} disabled={busy}
         titleError={titleError} descriptionError={descriptionError}
-        onTitle={value => { setTitleEdit(value === baseTitle ? undefined : value); setError(undefined) }}
-        onDescription={value => { setDescriptionEdit(value === baseDescription ? undefined : value); setError(undefined) }} />
+        onTitle={value => edit("title", value, baseTitle)}
+        onDescription={value => edit("description", value, baseDescription)} />}
       {error && error.status !== 409 && !titleError && !descriptionError && <p role="alert" className="text-sm text-destructive">{error.message}</p>}
       <p className="text-sm text-muted-foreground">Publish the course to share these details with learners.</p>
     </div>

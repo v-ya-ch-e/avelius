@@ -9,7 +9,7 @@ import { rebaseDraft, StudioError, type StudioApi } from "@/lib/api"
 import { orderStepsByLesson, type Assets, type Character, type DraftView, type FieldIssue, type Step } from "@/lib/contracts"
 import { StepFields } from "./fields"
 import { LessonContext } from "./lesson-context"
-import { asPractice, changedAssignments, conflictValue, deleteCase, discardEmptyCases, locateIssue, startEdit, type PendingStepEdit } from "./model"
+import { asPractice, changedAssignments, conflictValue, deleteCase, discardEmptyCases, locateIssue, reconcileReassignedCaseLinks, startEdit, type PendingStepEdit } from "./model"
 
 export type { PendingStepEdit } from "./model"
 
@@ -106,7 +106,11 @@ export function StepEditor({api,opened,stepId,lessonId,characters,assets,initial
     const edited = row.lesson_id !== step?.lesson_id
       ? [...steps.filter(s => s.id !== row.id), row]
       : steps.map(s => s.id === row.id ? row : s)
-    updateDraft({...edit,pending:orderStepsByLesson({...pending,cases,steps:edited})})
+    const next = { ...edit, pending: orderStepsByLesson({ ...pending, cases, steps: edited }) }
+    if (row.case_id !== step?.case_id && !next.reassignedStepIds?.includes(row.id)) {
+      next.reassignedStepIds = [...(next.reassignedStepIds ?? []), row.id]
+    }
+    updateDraft(next)
   }
   function abandon() {
     onPending?.(null);onCancel()
@@ -136,8 +140,9 @@ export function StepEditor({api,opened,stepId,lessonId,characters,assets,initial
       setAssignmentReview(true);setMessage("Review the new character revisions before saving.");return
     }
     inFlight.current=true;setBusy(true);setIssues([]);setMessage("")
-    const submitted = discardEmptyCases(edit)
-    remember(submitted)
+    const cleaned = discardEmptyCases(edit)
+    remember(cleaned)
+    const submitted = { ...cleaned, pending: reconcileReassignedCaseLinks(cleaned) }
     try {
       const acknowledged=await api.saveDraft(submitted.opened,submitted.pending,lifetime.current?.signal)
       if (lifetime.current?.signal.aborted) return

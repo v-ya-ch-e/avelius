@@ -56,8 +56,11 @@ export function Feedback({
   )
 }
 export function PathsRoute() {
-  const { api, workspace, recordPath, rememberCoursesLocation, readEditor, rememberEditor } = useStudio()
+  const { api, workspace, pending, remember, recordPath, rememberCoursesLocation, readEditor, rememberEditor } = useStudio()
   const [editor, setEditor] = useState<{ pathId: string; trigger: HTMLButtonElement | null } | null>(() => {
+    if (pending?.kind === "course-details" && workspace.paths.some(path => path.path_id === pending.pathId)) {
+      return { pathId: pending.pathId, trigger: null }
+    }
     const saved = readEditor()
     return saved?.kind === "course-details" && saved.source === "catalogue"
       ? { pathId: saved.pathId, trigger: null } : null
@@ -71,7 +74,13 @@ export function PathsRoute() {
   const empty = ready && paths.data.paths.length === 0
   const rows = (paths.data?.paths ?? []).map(course => updated[course.path_id] ?? course)
   const editedCourse = ready && rows.find(course => course.path_id === editor?.pathId)
+  const restored = pending?.kind === "course-details" && pending.pathId === editor?.pathId ? pending.details : undefined
+  const restoredPathId = restored && !editor?.trigger && editedCourse ? editedCourse.path_id : undefined
+  useEffect(() => {
+    if (restoredPathId) rememberEditor({ kind: "course-details", pathId: restoredPathId, source: "catalogue" })
+  }, [restoredPathId, rememberEditor])
   function closeEditor() {
+    remember(null)
     rememberEditor(null)
     setEditor(null)
   }
@@ -87,6 +96,7 @@ export function PathsRoute() {
       />}
       {saveCount > 0 && <StudioNotification key={saveCount} message="Course details saved." />}
       {editor && editedCourse && <EditCourseDetails key={editedCourse.path_id} api={api} course={editedCourse} returnFocus={editor.trigger}
+        restored={restored} onPending={details => remember(details ? { kind: "course-details", pathId: editedCourse.path_id, details } : null)}
         onCancel={closeEditor} onSaved={saved => {
           const summary = summarizeCourseDraft(saved)
           setUpdated(current => ({ ...current, [summary.path_id]: summary }))

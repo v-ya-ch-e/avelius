@@ -1,7 +1,7 @@
 import { orderStepsByLesson, type CaseSource, type Character, type DraftView, type FieldIssue, type PathDraft, type Step } from "../../lib/contracts"
 import { defaultConversationTask, isEmptyCase, type ScenarioSection } from "../assignment/model"
 
-export type PendingStepEdit = { opened: DraftView; pending: PathDraft; stepId: string }
+export type PendingStepEdit = { opened: DraftView; pending: PathDraft; stepId: string; reassignedStepIds?: string[] }
 
 export function startEdit(opened: DraftView, stepId: string | null, lessonId: string | undefined): PendingStepEdit {
   if (stepId) return { opened, pending: opened.draft, stepId }
@@ -52,6 +52,19 @@ export function discardEmptyCases(edit: PendingStepEdit): PendingStepEdit {
     return assignCase(step, cases.find(source => source.id === savedCaseId))
   })
   return { ...edit, pending: { ...edit.pending, cases, steps } }
+}
+
+export function reconcileReassignedCaseLinks({ pending, reassignedStepIds }: PendingStepEdit): PathDraft {
+  if (!reassignedStepIds?.length) return pending
+  const reassigned = new Set(reassignedStepIds)
+  const cases = new Map(pending.cases.map(source => [source.id, source]))
+  const steps = pending.steps.map(step => {
+    if (!reassigned.has(step.id)) return step
+    if (step.case_id === null) return assignCase(step)
+    const source = cases.get(step.case_id)
+    return source ? assignCase(step, source) : step
+  })
+  return { ...pending, steps }
 }
 
 export function changedAssignments(draft: PathDraft, characters: Character[]) {

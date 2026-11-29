@@ -67,6 +67,7 @@ function Cohort({api,publication,stepId,attemptId,onSelect}:{
   const stats=useStudioRead(key,signal=>api.stats(scope,signal));
   const page=useStudioRead(JSON.stringify([key,cursor]),signal=>api.attempts(scope,cursor,signal));
   const denied = [stats.error,page.error].find(e=>e && [401,403,404].includes(e.status));
+  if (denied?.status === 404) return <p role="status">This step is unavailable in the selected publication. Choose a version that includes it.</p>;
   if (denied) return <ReadFailure error={denied} retry={()=>{stats.reload();page.reload();}}/>;
   return <>
     <section aria-labelledby="activity-heading" className="mb-4 rounded-xl border bg-secondary p-3 min-[711px]:p-5">

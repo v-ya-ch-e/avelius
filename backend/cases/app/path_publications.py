@@ -54,7 +54,10 @@ def publication_checks(draft, characters):
         if case and assigned and case.required_patient_name:
             if case.required_patient_name.casefold() != assigned.name.casefold():
                 invalid(base + "/character_id", "Resolve the case's required patient identity.")
+    assigned_cases = {step.case_id for step in draft.steps}
     for idx, case in enumerate(draft.cases):
+        if case.id not in assigned_cases:
+            continue
         for j, fact in enumerate(case.facts):
             if fact.disclosure != "opening" and not fact.approaches:
                 invalid(f"/draft/cases/{idx}/facts/{j}/approaches", "Describe an appropriate approach.")

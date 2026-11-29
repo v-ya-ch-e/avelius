@@ -11,7 +11,7 @@ import type { ScenarioLocation } from "@/features/assignment/model"
 import { BuilderToolbar, CourseBuilder, builderHref } from "@/features/workspace"
 import { CourseBreadcrumb } from "@/features/workspace/course-breadcrumb"
 import { ExpandableDescription } from "@/features/workspace/expandable-description"
-import { EditCourseDetails } from "@/features/workspace/course-details"
+import { EditCourseDetails, type CourseDetailsEdits } from "@/features/workspace/course-details"
 import { InviteDialog } from "@/features/workspace/invite-dialog"
 import styles from "@/features/workspace/workspace.module.css"
 import { PublishDialog } from "@/features/publication"
@@ -88,6 +88,9 @@ function BuilderScreen({
       return { kind: "step", stepId: pending.editing, focus: null, restored: pending.draft,
         lessonId: savedStep?.lessonId, scenario: savedStep?.stepId === pending.editing ? savedStep.scenario : undefined }
     }
+    if (pending?.kind === "course-details" && pending.pathId === initial.path_id) {
+      return { kind: "details", focus: null }
+    }
     if (savedStep) return { ...savedStep, focus: null }
     if (location?.kind === "course-details" && location.source === "builder" && location.pathId === initial.path_id) {
       return { kind: "details", focus: null }
@@ -124,6 +127,11 @@ function BuilderScreen({
       remember(draft ? { kind: "step", pathId: initial.path_id, editing, draft } : null),
     [remember, initial.path_id, editing],
   )
+  const recordDetails = useCallback(
+    (details: CourseDetailsEdits | null) =>
+      remember(details ? { kind: "course-details", pathId: initial.path_id, details } : null),
+    [remember, initial.path_id],
+  )
   function select(id: string, replace = false) {
     const href = builderHref(saved.path_id, id)
     if (replace) router.replace(href, { scroll: false })
@@ -153,14 +161,15 @@ function BuilderScreen({
     rememberEditor(null)
     setOverlay(null)
   }
-  async function refresh() {
-    const [head, people] = await Promise.all([api.draft(saved.path_id), api.characters()])
+  async function refresh(signal?: AbortSignal) {
+    const [head, people] = await Promise.all([api.draft(saved.path_id, signal), api.characters(signal)])
+    signal?.throwIfAborted()
     setSaved(head)
     setRoster(people)
     return head
   }
   async function refreshFromNotification(button: HTMLButtonElement) {
-    if (refreshingDraft) return
+    if (refreshingDraft || overlay || structureWrite.current) return
     setRefreshingDraft(true)
     let nextProblem = ""
     try {
@@ -193,47 +202,49 @@ function BuilderScreen({
       setSavingStructure(false)
     }
   }
-  async function repair(issues: FieldIssue[]) {
-    try {
-      const head = await refresh()
-      const lessonIssue = issues.find(issue => /^\/draft\/lessons\/\d+$/.test(issue.path))
-      if (lessonIssue) {
-        const lesson = head.draft.lessons[Number(lessonIssue.path.split("/").at(-1))]
-        setOverlay(null)
-        setProblem(lessonIssue.message)
-        requestAnimationFrame(() => document.getElementById(`add-step-${lesson?.id}`)?.focus())
-        return
-      }
-      if (issues.some((issue) => issue.path === "/draft/steps") &&
-        !head.draft.steps.some((step) => step.mode === "practice")) {
-        if (head.draft.lessons.length) edit(null, head.draft.lessons[0].id)
-        else {
-          setOverlay(null)
-          setProblem("Add a lesson and at least one practice step.")
-          requestAnimationFrame(() => document.getElementById("add-lesson")?.focus())
-        }
-        return
-      }
-      const pointer = issues.map((i) => i.path.match(/^\/draft\/steps\/(\d+)/)).find(Boolean)
-      const item = pointer
-        ? head.draft.steps[Number(pointer[1])]
-        : head.draft.steps.find((s) => s.id === selected?.id)
-      if (item) {
-        const issue = locateIssue(issues[0], head.draft, item.id)
-        window.history.replaceState(null, "", builderHref(saved.path_id, item.id))
-        showEditor({
-          kind: "step",
-          stepId: item.id,
-          focus: document.activeElement as HTMLElement,
-          initialIssue: issues[0],
-          scenario: issue.section ? { section: issue.section, stepId: issue.stepId } : undefined,
-        })
-      } else setOverlay(null)
-    } catch (e) {
+  function repair(issue: FieldIssue, current: DraftView) {
+    const { draft } = current
+    const [, , collection, index] = issue.path.split("/")
+    const row = /^\d+$/.test(index ?? "") ? Number(index) : undefined
+    if (collection === "lessons" && row !== undefined) {
+      const lesson = draft.lessons[row]
       setOverlay(null)
-      setProblem(e instanceof Error ? e.message : "Draft unavailable.")
+      setProblem(issue.message)
+      if (lesson) requestAnimationFrame(() => document.getElementById(`add-step-${lesson.id}`)?.focus())
+      return
     }
+    if (issue.path === "/draft/steps" && !draft.steps.some(step => step.mode === "practice")) {
+      if (draft.lessons.length) edit(null, draft.lessons[0].id)
+      else {
+        setOverlay(null)
+        setProblem("Add a lesson and at least one practice step.")
+        requestAnimationFrame(() => document.getElementById("add-lesson")?.focus())
+      }
+      return
+    }
+    const caseId = collection === "cases" && row !== undefined ? draft.cases[row]?.id : undefined
+    const item = collection === "steps" && row !== undefined ? draft.steps[row]
+      : caseId ? draft.steps.find(step => step.id === selected?.id && step.case_id === caseId)
+        ?? draft.steps.find(step => step.case_id === caseId)
+      : issue.path === "/draft/steps" ? draft.steps.find(step => step.id === selected?.id) ?? draft.steps.at(-1)
+      : undefined
+    if (!item) {
+      setOverlay(null)
+      setProblem(issue.message)
+      return
+    }
+    const target = locateIssue(issue, draft, item.id)
+    window.history.replaceState(null, "", builderHref(current.path_id, item.id))
+    showEditor({
+      kind: "step",
+      stepId: item.id,
+      focus: overlay?.focus ?? null,
+      initialIssue: issue,
+      scenario: target.section ? { section: target.section, stepId: target.stepId } : undefined,
+    })
   }
+  const busy = !!overlay || savingStructure || refreshingDraft
+  const publicationId = saved.current_publication_id
   return (
     <StudioWorkspace
       location="builder"
@@ -244,9 +255,9 @@ function BuilderScreen({
         <><BuilderToolbar
           status={status}
           onPublish={confirmPublication}
-          busy={!!overlay || savingStructure}
+          busy={busy}
         />
-        {mode === "account" && <Button type="button" variant="outline" disabled={!!overlay || savingStructure}
+        {mode === "account" && <Button type="button" variant="outline" disabled={busy}
           onClick={(event) => setOverlay({ kind: "invite", focus: event.currentTarget })}>
           <UserPlus aria-hidden="true" />Invite students
         </Button>}</>
@@ -256,7 +267,7 @@ function BuilderScreen({
         <StudioNotification key={problem} kind="error" message={problem} action={
           <Button size="sm"
             variant="outline"
-            aria-disabled={refreshingDraft}
+            aria-disabled={busy}
             onClick={(event) => void refreshFromNotification(event.currentTarget)}
           >
             {refreshingDraft ? "Refreshing draft…" : "Refresh draft"}
@@ -270,7 +281,7 @@ function BuilderScreen({
           {saved.draft.description && <ExpandableDescription key={saved.draft.description}
             description={saved.draft.description} lines={3} className={styles.courseDescription} />}
         </div>
-        <Button type="button" variant="outline" disabled={!!overlay || savingStructure} onClick={event => {
+        <Button type="button" variant="outline" disabled={busy} onClick={event => {
           setNotice("")
           showEditor({ kind: "details", focus: event.currentTarget })
         }}><PencilLine aria-hidden="true" />Edit course details</Button>
@@ -281,15 +292,26 @@ function BuilderScreen({
         selectedLessonId={lessonId}
         selectedStepId={selected?.id ?? null}
         onSelect={select}
+        onAttempts={publicationId ? step => router.push(`/attempts/?${new URLSearchParams({
+          path: saved.path_id, step: step.id, publication: publicationId,
+        })}`) : undefined}
         onEdit={(s) => edit(s.id)}
         onAdd={(lessonId) => edit(null, lessonId)}
         onSave={saveStructure}
-        busy={!!overlay || savingStructure}
+        onRefreshDraft={async () => {
+          const head = await refresh()
+          setProblem("")
+          return head
+        }}
+        busy={busy}
       />
       {history.error && <Feedback message={history.error.message} retry={history.reload} />}
       {overlay?.kind === "details" && <EditCourseDetails api={api} course={summarizeCourseDraft(saved)} returnFocus={overlay.focus}
-        onCancel={cancel} onSaved={head => {
+        restored={pending?.kind === "course-details" && pending.pathId === saved.path_id ? pending.details : undefined}
+        onPending={recordDetails}
+        onCancel={cancel} onSaved={(head, reviewedCharacters) => {
           setSaved(head)
+          if (reviewedCharacters) setRoster(reviewedCharacters)
           recordPath(head)
           cancel()
           setNotice("Course details saved.")
@@ -338,7 +360,8 @@ function BuilderScreen({
           opened={saved}
           onCancel={cancel}
           returnFocus={overlay.focus}
-          onRepair={(issues) => void repair(issues)}
+          onRefresh={refresh}
+          onRepair={repair}
           onPublished={(p) => {
             setSaved((s) => ({ ...s, current_publication_id: p.publication_id }))
             cancel()

@@ -5,23 +5,26 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, us
 import { StudioNotification, StudioNotifications } from "@/components/studio-notifications"
 import { Button } from "@/components/ui/button"
 import { StudioAuthScreen } from "@/features/auth"
+import type { PendingStepEdit } from "@/features/steps/model"
+import type { CourseDetailsEdits } from "@/features/workspace/course-details"
 import { WorkspaceShell } from "@/features/workspace/shell"
 import { builderHref } from "@/features/workspace/shared"
 import {
   createStudioAuthentication, openLegacyStudio, openStudio, StudioError,
   type StudioAccount, type StudioApi,
 } from "@/lib/api"
-import { summarizeCourseDraft, type Character, type DraftView, type PathDraft, type Workspace } from "@/lib/contracts"
+import { summarizeCourseDraft, type Character, type DraftView, type Workspace } from "@/lib/contracts"
 import { StudioStartup } from "./workspace-loading"
 import { coursesLocationFor, readCoursesLocation, writeCoursesLocation, type CoursesLocation } from "./course-location"
 import { readEditorLocation, writeEditorLocation, type EditorLocation } from "./editor-location"
 import { serializeStudioAuth, synchronizeStudioSession, type SessionChange } from "./studio-session-sync"
 import { StudioLegacySignIn } from "./studio-legacy-sign-in"
 
-export type StepEdits = { opened: DraftView; pending: PathDraft; stepId: string }
+export type StepEdits = PendingStepEdit
 type Pending =
   | { kind: "step"; pathId: string; editing: string | null; draft: StepEdits }
   | { kind: "character"; initial: Character; value: Character; isNew: boolean }
+  | { kind: "course-details"; pathId: string; details: CourseDetailsEdits }
 type Identity = { api: StudioApi; workspace: Workspace; isCurrent: () => boolean } & (
   { mode: "account"; account: StudioAccount } | { mode: "legacy"; account: null }
 )
@@ -212,6 +215,8 @@ function StudioWorkspaceSession({ pathname, children }: { pathname: string | nul
     const previousOwner = owner.current
     const ownerChanged = previousOwner !== null && (previousOwner.mode !== source.mode || previousOwner.subject !== subject)
     if (!previousOwner || ownerChanged) remember(null)
+    else remember(value => value?.kind === "course-details" &&
+      !next.workspace.paths.some(path => path.path_id === value.pathId) ? null : value)
     if (ownerChanged) writeCoursesLocation(previousOwner.mode, previousOwner.subject, null)
     const freshNavigation = explicitSignIn || ownerChanged
     if (freshNavigation) {

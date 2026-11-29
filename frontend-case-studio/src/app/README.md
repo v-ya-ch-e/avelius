@@ -4,7 +4,7 @@ The root layout hosts the educator session and the shared sidebar. On reload a w
 
 During the compatibility window, an existing team credential restores only in its current tab. A new session offers team access separately, and offers it first when the account endpoint is disabled. A tab on team access keeps its bearer separate from account cookies and clears the bearer on sign-out.
 
-Sign-out replaces the current workspace URL with the course catalogue URL. Explicit sign-in and identity changes open the catalogue before rendering workspace routes. A missing course in the builder or attempts screen also returns to the catalogue.
+Sign-out replaces the current workspace URL with the course catalogue URL. Explicit sign-in and identity changes open the catalogue before rendering workspace routes. When the same educator signs in after expiry, the catalogue can reopen pending course details for an authorized course and compare the edits with its current draft. A missing course in the builder or attempts screen also returns to the catalogue.
 
 Tab storage remembers the open step, character or course details editor and the active scenario section for the current history entry. After reload Studio checks the owner and resolves the target against the authorized data before restoring the editor. Closing or saving clears its location. Pending form values remain in memory.
 

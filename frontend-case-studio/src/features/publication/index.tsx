@@ -1,6 +1,6 @@
 "use client"
 
-import { useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { useModalDismiss } from "@/components/ui/dialog"
 import {
@@ -20,43 +20,86 @@ export function PublishDialog({
   opened,
   onCancel,
   onPublished,
+  onRefresh,
   onRepair,
   returnFocus,
 }: Actions & {
   onPublished: (p: Publication) => void
-  onRepair: (issues: FieldIssue[]) => void
+  onRefresh: (signal: AbortSignal) => Promise<DraftView>
+  onRepair: (issue: FieldIssue, current: DraftView) => void
 }) {
   const modal = useModalDismiss(onCancel, returnFocus)
-  const locked = useRef(false)
+  const request = useRef<AbortController | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
-  const [issues, setIssues] = useState<FieldIssue[]>([])
+  const [issues, setIssues] = useState<FieldIssue[] | null>(null)
   const [stale, setStale] = useState(false)
+  const [reviewMessage, setReviewMessage] = useState("")
+  const heading = useRef<HTMLHeadingElement>(null)
+  useEffect(() => () => request.current?.abort(), [])
+
   async function publish() {
-    if (locked.current) return
-    locked.current = true
+    if (request.current) return
+    const controller = new AbortController()
+    request.current = controller
+    const { signal } = controller
     setBusy(true)
     setError("")
+    setReviewMessage("")
     try {
-      const head = await api.draft(opened.path_id)
+      const head = await api.draft(opened.path_id, signal)
+      signal.throwIfAborted()
       if (head.draft_revision !== opened.draft_revision) throw new StudioError(409, "stale_revision")
       if (head.checks.length) {
         setIssues(head.checks)
         return
       }
-      onPublished(await api.publish(head.path_id, head.draft_revision))
+      const published = await api.publish(head.path_id, head.draft_revision, signal)
+      if (!signal.aborted) onPublished(published)
     } catch (reason) {
+      if (signal.aborted) return
       setError(reason instanceof Error ? reason.message : "Publication unavailable. Try again.")
       if (reason instanceof StudioError) {
         setIssues(reason.fields)
         setStale(reason.status === 409)
       }
     } finally {
-      locked.current = false
-      setBusy(false)
+      request.current = null
+      if (!signal.aborted) setBusy(false)
     }
   }
-  const blockers = issues.length ? issues : opened.checks
+  const blockers = issues ?? opened.checks
+  async function review(issue?: FieldIssue) {
+    if (request.current) return
+    const controller = new AbortController()
+    request.current = controller
+    const { signal } = controller
+    setBusy(true)
+    setError("")
+    setReviewMessage("")
+    try {
+      const current = await onRefresh(signal)
+      signal.throwIfAborted()
+      setIssues(null)
+      setStale(false)
+      // Issue paths contain array indices. They refer only to the draft that produced them.
+      if (current.draft_revision !== opened.draft_revision) {
+        setReviewMessage("The draft changed. Review the current revision before continuing.")
+        heading.current?.focus()
+      } else if (issue && current.checks.some(check =>
+        check.path === issue.path && check.code === issue.code && check.message === issue.message)) {
+        onRepair(issue, current)
+      } else {
+        setReviewMessage(current.checks.length ? "Review the current publication issues." : "The current draft is ready to publish.")
+        heading.current?.focus()
+      }
+    } catch (reason) {
+      if (!signal.aborted) setError(reason instanceof Error ? reason.message : "The draft could not be refreshed. Try again.")
+    } finally {
+      request.current = null
+      if (!signal.aborted) setBusy(false)
+    }
+  }
   return (
     <AlertDialog
       open={modal.open}
@@ -69,7 +112,7 @@ export function PublishDialog({
         onCloseAutoFocus={modal.onCloseAutoFocus}
       >
         <AlertDialogHeader>
-          <AlertDialogTitle className="text-2xl">Publish this course?</AlertDialogTitle>
+          <AlertDialogTitle ref={heading} tabIndex={-1} className="text-2xl">Publish this course?</AlertDialogTitle>
           <AlertDialogDescription>
             Learners will see these lessons, their steps and the character assignments. Exam criteria are revealed
             after the call.
@@ -80,6 +123,7 @@ export function PublishDialog({
           {opened.current_publication_id ? " · A previous version is live" : ""}
         </p>
         {error && <p role="alert">{error}</p>}
+        {reviewMessage && <p role="status">{reviewMessage}</p>}
         {blockers.length > 0 && (
           <ul aria-label="Publication issues">
             {blockers.map((f, i) => (
@@ -92,7 +136,7 @@ export function PublishDialog({
             Cancel
           </Button>
           {stale || blockers.length ? (
-            <Button onClick={() => onRepair(blockers)}>
+            <Button disabled={busy} onClick={() => void review(stale ? undefined : blockers[0])}>
               {stale ? "Review current draft" : "Review issues"}
             </Button>
           ) : (

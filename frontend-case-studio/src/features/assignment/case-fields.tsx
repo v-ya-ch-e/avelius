@@ -47,6 +47,12 @@ export function LearnerBriefFields({
           <Plus aria-hidden="true" /> New case
         </Button>
       </div>
+      {step.objectives.some(objective => objective.fact_ids.length || objective.reaction_ids.length) && (
+        <p className={styles.muted}>
+          Changing the case removes links to facts and reactions outside the selected case when you save the step.
+          Review or add links in Assessment.
+        </p>
+      )}
       <AlertDialog>
         {current && <AlertDialogTrigger asChild>
           <Button id="assignment-delete-case" type="button" variant="ghost" size="sm"
