@@ -1,3 +1,4 @@
+import ImageIO
 import SwiftUI
 
 enum LearnerAppearance: String {
@@ -40,16 +41,27 @@ enum Theme {
   static let radius = tokens.radius["panel"]!, inputRadius = tokens.radius["row"]!, inset = tokens.space["large"]!
 }
 struct Artwork: View {
-  let name: String
-  var templated = false
-  private static let images = NSCache<NSString, UIImage>()
+  private let url: URL?
+  private let templated: Bool
+  private static let images = NSCache<NSURL, UIImage>()
+
+  init(name: String, templated: Bool = false) {
+    self.init(url: Bundle.main.url(forResource: name, withExtension: "png", subdirectory: "assets"),
+              templated: templated)
+  }
+
+  init(url: URL?, templated: Bool = false) {
+    self.url = url
+    self.templated = templated
+  }
+
   private var image: UIImage? {
-    if let existing = Self.images.object(forKey: name as NSString) { return existing }
-    guard
-      let url = Bundle.main.url(forResource: name, withExtension: "png", subdirectory: "assets"),
-      let image = UIImage(contentsOfFile: url.path)
-    else { return nil }
-    Self.images.setObject(image, forKey: name as NSString)
+    guard let url else { return nil }
+    if let existing = Self.images.object(forKey: url as NSURL) { return existing }
+    guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+      let pixels = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return nil }
+    let image = UIImage(cgImage: pixels)
+    Self.images.setObject(image, forKey: url as NSURL)
     return image
   }
   var body: some View {
@@ -74,10 +86,8 @@ struct Portrait: View {
         .frame(width: size, height: size).background(Theme.surface, in: Circle())
         .accessibilityHidden(true)
     } else {
-      Artwork(
-        name: ["daniel", "leyla", "mara", "jonas", "eva"].contains(step.portraitKey)
-          ? step.portraitKey : "neutral"
-      ).frame(width: size, height: size).clipShape(Circle())
+      Artwork(url: LearnerPortraitAssets.url(for: step.portraitKey))
+        .frame(width: size, height: size).clipShape(Circle())
     }
   }
 }

@@ -10,6 +10,7 @@
 		02D4CD4D1DFB42DDB7EB0011 /* LearnerAccount.swift in Sources */ = {isa = PBXBuildFile; fileRef = 02D4CD4D1DFB42DDB7EB0021 /* LearnerAccount.swift */; };
 		02D4CD4D1DFB42DDB7EB0012 /* LearnerInviteLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = 02D4CD4D1DFB42DDB7EB0022 /* LearnerInviteLink.swift */; };
 		09D337D3E06E134BF2EF5B7E /* assets in Resources */ = {isa = PBXBuildFile; fileRef = 0A7985A720AE36EA3BB19E08 /* assets */; };
+		1A419396FD584FF6B9E23B21 /* portraits in Resources */ = {isa = PBXBuildFile; fileRef = 1A419396FD584FF6B9E23B22 /* portraits */; };
 		293331DE25362A97642F8D9B /* AveliusApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAB824CBA8D92301FE73D520 /* AveliusApp.swift */; };
 		2BAEF7A7C793165902AD6821 /* Call.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9EB87320504A8EE2FB81545B /* Call.swift */; };
 		589C44671BC34CB37E2D8C34 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 3A848CA2C4C0E677A690393B /* Assets.xcassets */; };
@@ -34,6 +35,7 @@
 		02D4CD4D1DFB42DDB7EB0023 /* Avelius.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Avelius.entitlements; sourceTree = "<group>"; };
 		02D4CD4D1DFB42DDB7EB0024 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		0A7985A720AE36EA3BB19E08 /* assets */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder; name = assets; path = ../design/assets; sourceTree = "<group>"; };
+		1A419396FD584FF6B9E23B22 /* portraits */ = {isa = PBXFileReference; lastKnownFileType = folder; name = portraits; path = "../frontend-case-studio/public/design/portraits"; sourceTree = "<group>"; };
 		16ACBEB498774D799F099376 /* PatientSpeech.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PatientSpeech.swift; sourceTree = "<group>"; };
 		3A848CA2C4C0E677A690393B /* Assets.xcassets */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		4AD0FB06A77F8DFA9D6C19E1 /* Learn.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Learn.swift; sourceTree = "<group>"; };
@@ -122,6 +124,7 @@
 				E2F5B98979675311EB3BA79A /* Frameworks */,
 				8F00858B08764FE670764FF6 /* Avelius */,
 				0A7985A720AE36EA3BB19E08 /* assets */,
+				1A419396FD584FF6B9E23B22 /* portraits */,
 				FAF9F405EAC13BC7E4A095EA /* tokens.json */,
 			);
 			sourceTree = "<group>";
@@ -189,6 +192,7 @@
 			files = (
 				589C44671BC34CB37E2D8C34 /* Assets.xcassets in Resources */,
 				09D337D3E06E134BF2EF5B7E /* assets in Resources */,
+				1A419396FD584FF6B9E23B21 /* portraits in Resources */,
 				AC51C001A000000000000001 /* SampleAudio in Resources */,
 				A8E31D64B1F78D5823193B50 /* tokens.json in Resources */,
 			);

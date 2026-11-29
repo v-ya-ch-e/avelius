@@ -42,7 +42,7 @@ def scope(paths, manual=False):
     return {
         "test": release or any(p.startswith(("backend/", ".github/", "deploy/")) for p in paths),
         "studio": manual or any(p.startswith(("frontend-case-studio/", "backend/contracts/")) for p in paths),
-        "iphone": manual or any(p.startswith("ios/") for p in paths),
+        "iphone": manual or any(p.startswith(("ios/", "frontend-case-studio/public/design/portraits/")) for p in paths),
         "release": release,
     }
 

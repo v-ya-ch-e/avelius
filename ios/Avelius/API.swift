@@ -449,10 +449,9 @@ struct API {
       else { throw ClientError(message: "Course lessons could not be loaded.") }
     }
     let steps = zip(path.steps, progress.steps).map { step, activity in
-      let portrait = step.portraitKey.components(separatedBy: "-v").first ?? step.portraitKey
-      return LearningStep(
+      LearningStep(
         id: step.stepId, kind: step.mode, title: step.title,
-        patientName: step.patientName, portraitKey: portrait,
+        patientName: step.patientName, portraitKey: step.portraitKey,
         brief: [step.situation, step.task].compactMap { $0 }.joined(separator: "\n\n"),
         status: activity.completed ? "completed" : activity.canStart ? "current" : "locked", ageYears: nil,
         estimatedMinutes: step.estimatedMinutes,

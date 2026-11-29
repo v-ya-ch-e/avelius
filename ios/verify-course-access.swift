@@ -40,7 +40,7 @@ private final class CourseProtocol: URLProtocol {
         (status, body) = (200, """
           {"path_id":"\(Fixture.second)","title":"First alphabetically","publication_id":"\(Fixture.publication)",
            "steps":[{"step_id":"\(Fixture.step)","mode":"practice","title":"Greeting a patient",
-                     "topic":"Opening a call","patient_name":"Sample Patient","portrait_key":"neutral",
+                     "topic":"Opening a call","patient_name":"Sample Patient","portrait_key":"avatar-01-v1",
                      "task":"Say hello","estimated_minutes":2}]}
           """)
       case "/v2/paths/" + Fixture.second + "/progress":
@@ -186,6 +186,7 @@ private final class AccountProtocol: URLProtocol {
   static func main() async throws {
     verifyHostStorage()
     verifyRegistrationPasswordRequirements()
+    try verifyPortraitAssets()
     try await verifyLegacyAccess()
     try await verifyAccountAccess()
     print("Learner course access and session recovery checks passed.")
@@ -199,6 +200,28 @@ private final class AccountProtocol: URLProtocol {
     precondition(!RegistrationPasswordRequirements("e\u{0301}clair7").meetsMinimum)
     precondition(RegistrationPasswordRequirements("e\u{0301}clairs٧").isValid)
     precondition(RegistrationPasswordRequirements("a7" + String(repeating: "🐈", count: 257)).isValid)
+  }
+
+  private static func verifyPortraitAssets() throws {
+    let files = FileManager.default
+    let bundleURL = files.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".bundle")
+    defer { try? files.removeItem(at: bundleURL) }
+    let contents = bundleURL.appendingPathComponent("Contents")
+    let resources = contents.appendingPathComponent("Resources")
+    for path in ["portraits/avatar-01-v1.webp", "assets/mara.png", "assets/wordmark.png"] {
+      let url = resources.appendingPathComponent(path)
+      try files.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+      try Data().write(to: url)
+    }
+    let info = try PropertyListEncoder().encode(["CFBundleIdentifier": "app.avelius.test.portraits"])
+    try info.write(to: contents.appendingPathComponent("Info.plist"))
+    let bundle = Bundle(url: bundleURL)!
+    precondition(LearnerPortraitAssets.url(for: "avatar-01-v1", in: bundle)?.lastPathComponent == "avatar-01-v1.webp")
+    precondition(LearnerPortraitAssets.url(for: "mara-v1", in: bundle)?.lastPathComponent == "mara.png")
+    precondition(LearnerPortraitAssets.url(for: "mara", in: bundle)?.lastPathComponent == "mara.png")
+    for key in ["initials", "neutral", "wordmark", "avatar-01", "mara-v2", "../assets/mara"] {
+      precondition(LearnerPortraitAssets.url(for: key, in: bundle) == nil)
+    }
   }
 
   private static func verifyHostStorage() {
@@ -237,6 +260,7 @@ private final class AccountProtocol: URLProtocol {
     precondition(course?.versionId == Fixture.publication)
     precondition(course?.steps.first?.title == "Greeting a patient")
     precondition(course?.steps.first?.status == "completed")
+    precondition(course?.steps.first?.portraitKey == "avatar-01-v1")
 
     do {
       _ = try await api.withAccess(single).courseCatalogue()

@@ -88,6 +88,21 @@ struct LearningStep: Codable, Identifiable, Equatable {
   var lessonTitle: String? = nil
   var isExam: Bool { kind == "exam" }
 }
+
+enum LearnerPortraitAssets {
+  private static let classicNames: Set<String> = ["daniel", "leyla", "mara", "jonas", "eva"]
+  private static let keyCharacters = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyz0123456789-_")
+
+  static func url(for key: String, in bundle: Bundle = .main) -> URL? {
+    let classicName = key.hasSuffix("-v1") ? String(key.dropLast(3)) : key
+    if classicNames.contains(classicName) {
+      return bundle.url(forResource: classicName, withExtension: "png", subdirectory: "assets")
+    }
+    guard !key.isEmpty, key.unicodeScalars.allSatisfy(keyCharacters.contains) else { return nil }
+    return bundle.url(forResource: key, withExtension: "webp", subdirectory: "portraits")
+  }
+}
+
 struct Attempt: Decodable, Identifiable {
   let id, patientName, phase, transcriptStatus, reviewStatus: String
   let durationMs, transcriptRevision: Int

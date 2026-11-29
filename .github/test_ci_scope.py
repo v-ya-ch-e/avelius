@@ -15,6 +15,7 @@ class ComponentSelection(unittest.TestCase):
             (["frontend-case-studio/src/app/layout.tsx"], {"test", "studio", "release"}),
             (["frontend-case-studio/src/app/layout.test.tsx"], {"studio"}),
             (["ios/Avelius/Session.swift"], {"iphone"}),
+            (["frontend-case-studio/public/design/portraits/avatar-01-v1.webp"], {"test", "studio", "iphone", "release"}),
             (["deploy/activate-api.sh", ".github/workflows/ci.yml"], {"test"}),
         ):
             with self.subTest(paths=paths):
