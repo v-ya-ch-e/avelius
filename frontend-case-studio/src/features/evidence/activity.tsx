@@ -36,7 +36,7 @@ export function ActivitySummary({stats}: {stats: Stats}) {
           {backgroundImage: `conic-gradient(${segments.join(", ")})`} : undefined}/>
         <div className={styles.center}>
           <strong>{count.format(total)}</strong>
-          <span>Recorded attempts</span>
+          <span>Attempts</span>
         </div>
       </div>
       <dl aria-label="Call outcomes" className={styles.legend}>

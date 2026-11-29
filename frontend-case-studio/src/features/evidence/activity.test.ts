@@ -36,7 +36,7 @@ it("shows a neutral zero ring and keeps objective counts in a closed disclosure"
     }],
   }}));
   expect(html).not.toContain("conic-gradient");
-  expect(html).toContain("<strong>0</strong><span>Recorded attempts</span>");
+  expect(html).toContain("<strong>0</strong><span>Attempts</span>");
   expect(html).toMatch(/<details[^>]*><summary>Objective coverage/);
   expect(html).not.toMatch(/<details[^>]*\sopen/);
 });
