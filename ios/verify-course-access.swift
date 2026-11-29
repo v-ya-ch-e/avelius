@@ -60,8 +60,126 @@ private final class CourseProtocol: URLProtocol {
   }
 }
 
+private final class AccountFixture: @unchecked Sendable {
+  static let state = AccountFixture()
+  static let accountID = "00000000-0000-0000-0000-000000000042"
+  static let invitation = "fictional_invitation_code_00000000042"
+  private let lock = NSLock()
+  private var stored: LearnerRefreshCredential?
+  private var operations: [String] = []
+  private var catalogueTokens: [String] = []
+  private var enrollments = 0
+  private var ends = 0
+
+  var store: LearnerRefreshStore {
+    LearnerRefreshStore(load: { self.lock.withLock { self.stored } }, save: { value in
+      self.lock.withLock { self.stored = value }
+    })
+  }
+
+  func response(_ request: URLRequest, body: [String: String]) -> (Int, String) {
+    lock.withLock {
+      let bearer = request.value(forHTTPHeaderField: "Authorization")
+      switch request.url!.path {
+      case "/v2/auth/learner/register":
+        precondition(bearer == nil && body["display_name"] == "Sam Lane" && body["password"] == "  fictional passphrase  ")
+        return (200, session(token: "access-expired", refresh: "refresh-initial", expires: "2000-01-01T00:00:00Z"))
+      case "/v2/auth/learner/refresh":
+        precondition(bearer == nil, "Refresh must not send an access token.")
+        let operation = body["operation_id"]!
+        let token = body["refresh_token"]!
+        precondition(UUID(uuidString: operation) != nil && stored?.operationID == operation && stored?.token == token)
+        operations.append(operation)
+        if token == "refresh-revoked" { return (401, "{}") }
+        if operations.count == 1 { return (503, "{}") }
+        if token == "refresh-initial" { return (200, session(token: "access-current", refresh: "refresh-next")) }
+        if token == "refresh-next" { return (200, session(token: "access-latest", refresh: "refresh-latest")) }
+        precondition(token == "refresh-latest")
+        return (200, session(token: "access-end", refresh: "refresh-end"))
+      case "/v2/enrollment/invites/resolve":
+        precondition(bearer == nil && body["code"] == Self.invitation && request.url?.fragment == nil)
+        return (200, choice(id: Fixture.unpublished, publication: "null", enrolled: false))
+      case "/v2/learner/courses":
+        precondition(bearer == "Bearer access-current" && stored?.token == "refresh-next" && stored?.operationID == nil)
+        catalogueTokens.append(bearer!)
+        return (200, "{\"courses\":[\(choice(id: Fixture.unpublished, publication: "null", enrolled: true))]}")
+      case "/v2/enrollment/enroll":
+        precondition(body["code"] == Self.invitation)
+        enrollments += 1
+        if bearer == "Bearer access-current" { return (401, "{}") }
+        precondition(bearer == "Bearer access-latest" && enrollments == 2)
+        return (200, choice(id: Fixture.unpublished, publication: "null", enrolled: true))
+      case "/v2/attempts/fixture-attempt/end":
+        precondition(body["reason"] == "ended_by_student")
+        ends += 1
+        if bearer == "Bearer access-latest" { return (401, "{}") }
+        precondition(bearer == "Bearer access-end" && ends == 2)
+        return (200, "{}")
+      case "/v2/auth/learner/logout":
+        precondition(bearer == nil && body["refresh_token"] == "refresh-end" && stored == nil)
+        return (204, "")
+      default:
+        preconditionFailure("Unexpected account request: \(request.url!.path)")
+      }
+    }
+  }
+
+  func verifyRecoveredRotation() {
+    lock.withLock {
+      precondition(operations.count == 2 && operations[0] == operations[1])
+      precondition(catalogueTokens.count == 2)
+    }
+  }
+
+  private func session(token: String, refresh: String, expires: String = "2100-01-01T00:00:00.000Z") -> String {
+    """
+    {"account":{"id":"\(Self.accountID)","subject":"fixture-learner","role":"learner",
+     "display_name":"Sam Lane","email":"sam@example.test"},"access_token":"\(token)",
+     "access_expires_at":"\(expires)","refresh_token":"\(refresh)"}
+    """
+  }
+
+  private func choice(id: String, publication: String, enrolled: Bool) -> String {
+    """
+    {"path_id":"\(id)","title":"Future practice","publication_id":\(publication),"enrolled":\(enrolled)}
+    """
+  }
+}
+
+private final class AccountProtocol: URLProtocol {
+  override class func canInit(with request: URLRequest) -> Bool { true }
+  override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+  override func stopLoading() {}
+
+  override func startLoading() {
+    var data = request.httpBody ?? Data()
+    if let stream = request.httpBodyStream {
+      stream.open()
+      defer { stream.close() }
+      var buffer = [UInt8](repeating: 0, count: 512)
+      while stream.hasBytesAvailable {
+        let count = stream.read(&buffer, maxLength: buffer.count)
+        if count <= 0 { break }
+        data.append(contentsOf: buffer[..<count])
+      }
+    }
+    let body = (try? JSONDecoder().decode([String: String].self, from: data)) ?? [:]
+    let (status, result) = AccountFixture.state.response(request, body: body)
+    let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
+    client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+    client?.urlProtocol(self, didLoad: Data(result.utf8))
+    client?.urlProtocolDidFinishLoading(self)
+  }
+}
+
 @main private struct VerifyCourseAccess {
   static func main() async throws {
+    try await verifyLegacyAccess()
+    try await verifyAccountAccess()
+    print("Learner course access and session recovery checks passed.")
+  }
+
+  private static func verifyLegacyAccess() async throws {
     let access = try LearnerAccess(token: Fixture.token)
     precondition(access.courseIDs == [Fixture.first, Fixture.second, Fixture.unpublished])
     precondition(access.pathID == Fixture.first)
@@ -72,7 +190,7 @@ private final class CourseProtocol: URLProtocol {
     let config = URLSessionConfiguration.ephemeral
     config.protocolClasses = [CourseProtocol.self]
     let api = API(session: URLSession(configuration: config), access: access)
-    let choices = try await api.publishedCourseChoices()
+    let choices = try await api.courseCatalogue()
     precondition(choices.map(\.id) == [Fixture.second, Fixture.first])
 
     let selected = access.selectingCourse(Fixture.second)!
@@ -86,11 +204,76 @@ private final class CourseProtocol: URLProtocol {
     precondition(course?.steps.first?.status == "completed")
 
     do {
-      _ = try await api.withAccess(single).publishedCourseChoices()
+      _ = try await api.withAccess(single).courseCatalogue()
       preconditionFailure("An unauthenticated response must not be presented as an empty catalogue.")
     } catch let error as ClientError {
       precondition(error.status == 401)
     }
-    print("Learner course access checks passed.")
+  }
+
+  private static func verifyAccountAccess() async throws {
+    let config = URLSessionConfiguration.ephemeral
+    config.protocolClasses = [AccountProtocol.self]
+    let base = API(session: URLSession(configuration: config))
+    let preview = try await base.resolveInvite(code: AccountFixture.invitation)
+    precondition(!preview.enrolled && preview.publicationId == nil)
+    let initial = try await base.signInLearner(email: "sam@example.test", password: "  fictional passphrase  ", displayName: "Sam Lane")
+    precondition(initial.account.name == "Sam Lane")
+    let store = AccountFixture.state.store
+    let saved = LearnerRefreshCredential(token: initial.refreshToken)
+    try store.save(saved)
+    let credentials = LearnerCredentials(api: base, store: store, credential: saved, session: initial)
+    do {
+      _ = try await credentials.authorizedSession()
+      preconditionFailure("A lost refresh response must leave the session recoverable.")
+    } catch let error as ClientError {
+      precondition(error.status == 503)
+    }
+    let pending = try store.load()!
+    precondition(pending.token == saved.token && pending.operationID != nil)
+
+    // Recreate the credentials owner as on relaunch and share one rotation across readers.
+    let restored = LearnerCredentials(api: base, store: store, credential: pending)
+    let learner = base.withAccount(initial.account, credentials: restored)
+    async let first = learner.courseCatalogue()
+    async let second = learner.courseCatalogue()
+    let (firstResult, secondResult) = try await (first, second)
+    precondition(firstResult.map(\.id) == [Fixture.unpublished] && secondResult.first?.publicationId == nil)
+    AccountFixture.state.verifyRecoveredRotation()
+    let selected = learner.selectingCourse(Fixture.unpublished)
+    precondition(selected.storageScope != learner.storageScope && selected.accountStorageScope == learner.accountStorageScope)
+
+    do {
+      _ = try await learner.enroll(code: AccountFixture.invitation)
+      preconditionFailure("An unkeyed enrollment write must not be replayed automatically.")
+    } catch let error as ClientError {
+      precondition(error.status == 401)
+    }
+    let enrolled = try await learner.enroll(code: AccountFixture.invitation)
+    precondition(enrolled.enrolled && enrolled.id == preview.id)
+    _ = try await selected.data(
+      "attempts/fixture-attempt/end", method: "POST", body: ["reason": "ended_by_student"],
+      retryAfterRefresh: true)
+
+    let revocation = try await restored.close()
+    try await base.revokeLearner(revocation)
+    do {
+      _ = try await learner.courseCatalogue()
+      preconditionFailure("A closed session must not send protected requests.")
+    } catch let error as ClientError {
+      precondition(error.code == ClientError.expiredSession.code)
+    }
+
+    let revokedRecord = LearnerRefreshCredential(token: "refresh-revoked")
+    try store.save(revokedRecord)
+    let revoked = LearnerCredentials(api: base, store: store, credential: revokedRecord)
+    do {
+      _ = try await revoked.authorizedSession()
+      preconditionFailure("A revoked refresh must require sign-in.")
+    } catch let error as ClientError {
+      let hasExpired = await revoked.expired
+      let remaining = try store.load()
+      precondition(error.code == ClientError.expiredSession.code && hasExpired && remaining == nil)
+    }
   }
 }

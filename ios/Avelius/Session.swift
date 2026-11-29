@@ -1,11 +1,23 @@
 import AVFAudio
 import SwiftUI
 
+enum LearnerAccountState: Equatable {
+  case signedOut, restoring, restoreFailed(String), expired, legacy
+  case signedIn(LearnerAccount)
+}
+
 @MainActor final class Session: ObservableObject {
   @Published private(set) var api: API
+  @Published private(set) var accountState: LearnerAccountState
+  @Published private(set) var courseChoices: [CourseChoice] = []
+  @Published private(set) var courseCatalogLoaded = false
   @Published var destination: Destination = .learn
   @Published var course: Course?
-  var showingPreview: Bool { api.access == nil }
+  var showingPreview: Bool { accountState == .signedOut || accountState == .expired }
+  var selectedCourseID: String? { api.pathID }
+  var selectedCourseTitle: String? {
+    course?.title ?? courseChoices.first { $0.id == selectedCourseID }?.title
+  }
   @Published var courseError = ""
   @Published var loaded = false
   @Published var notice = ""
@@ -18,13 +30,41 @@ import SwiftUI
   private var dismissedStart = false
   private var closing = false
   private var sendingEnds = false
+  private var restoring = false
+  private var restoringCredentials: LearnerCredentials?
+  private var changingAccount = false
+  private var identityGeneration = UUID()
+  private var catalogueRequest = 0
+  private var appliedCatalogueRequest = 0
+  private var invitePreview: (code: String, choice: CourseChoice)?
+  private var interruptedReview: (subject: String, courseID: String, encounter: Encounter)?
+  private let refreshStore: LearnerRefreshStore
   private let defaults: UserDefaults
   private var previewCalls: [Encounter]
   private static let previewKey = "preview.calls." + OfflinePreview.versionId
+  private static let nativeAccountKey = "learner.account.used"
 
-  init(api: API = API(access: LearnerAccess.load()), defaults: UserDefaults = .standard) {
+  init(
+    api: API = API(access: LearnerAccess.load()), defaults: UserDefaults = .standard,
+    refreshStore: LearnerRefreshStore = .keychain
+  ) {
     self.api = api
     self.defaults = defaults
+    self.refreshStore = refreshStore
+    do {
+      if try refreshStore.load() != nil {
+        self.api = api.withAccess(nil)
+        accountState = .restoring
+      } else if api.access != nil && !defaults.bool(forKey: Self.nativeAccountKey) {
+        accountState = .legacy
+      } else {
+        self.api = api.withAccess(nil)
+        accountState = .signedOut
+      }
+    } catch {
+      self.api = api.withAccess(nil)
+      accountState = .restoreFailed(error.localizedDescription)
+    }
     previewCalls =
       defaults.data(forKey: Self.previewKey).flatMap {
         try? JSONDecoder().decode([Encounter].self, from: $0)
@@ -85,7 +125,8 @@ import SwiftUI
   }
 
   private func timelineKey(_ encounter: Encounter, revision: Int) -> String {
-    "timeline." + api.storageScope + "." + encounter.version + "." + encounter.id + "."
+    let scope = encounter.isPreview ? api.withAccess(nil).storageScope : api.storageScope
+    return "timeline." + scope + "." + encounter.version + "." + encounter.id + "."
       + String(revision)
   }
   func lastMoment(_ encounter: Encounter, revision: Int) -> String? {
@@ -119,7 +160,7 @@ import SwiftUI
     }
   }
   var shouldRefreshPath: Bool {
-    guard !showingPreview else { return false }
+    guard api.pathID != nil, accountState != .expired else { return false }
     switch destination {
     case .learn, .brief: return true
     case .call(let e), .review(let e): return e.isPreview
@@ -162,12 +203,16 @@ import SwiftUI
   }
   func refresh() async throws {
     let source = api
-    guard let access = source.access else { return }
+    let generation = identityGeneration
+    guard source.pathID != nil else { return }
     let next: Course?
     do { next = try await source.publishedCourse() } catch {
-      guard !Task.isCancelled, access.token == api.access?.token,
-        access.pathID == api.access?.pathID else { return }
-      if let failure = error as? ClientError, [401, 403].contains(failure.status) {
+      guard !Task.isCancelled, isCurrent(source, generation: generation) else { return }
+      if (error as? ClientError)?.code == ClientError.expiredSession.code {
+        expireAccount()
+      } else if source.access != nil, let failure = error as? ClientError,
+        [401, 403].contains(failure.status)
+      {
         course = nil
         loaded = true
         if case .brief = destination { learn() }
@@ -175,14 +220,27 @@ import SwiftUI
       }
       throw error
     }
-    guard access.token == api.access?.token, access.pathID == api.access?.pathID
-    else { return }
+    guard isCurrent(source, generation: generation) else { return }
     try Task.checkCancellation()
+    if next == nil, source.credentials != nil, course != nil {
+      try await loadCurrentAccountCourse()
+      return
+    }
     applyCourse(next)
+  }
+  private func isCurrent(_ source: API, generation: UUID, compareCourse: Bool = true) -> Bool {
+    identityGeneration == generation && source.isSameAccount(as: api)
+      && (!compareCourse || source.pathID == api.pathID)
   }
   private func applyCourse(_ next: Course?, fromPreview: Bool = false) {
     let previous = course
     if previous != next { course = next }
+    if let next, let index = courseChoices.firstIndex(where: { $0.id == selectedCourseID }),
+      courseChoices[index].publicationId != next.versionId || courseChoices[index].title != next.title
+    {
+      courseChoices[index] = CourseChoice(
+        pathId: courseChoices[index].id, title: next.title, publicationId: next.versionId, enrolled: true)
+    }
     courseError = ""
     if case .brief(let id) = destination {
       if let next, let step = next.steps.first(where: { $0.id == id }) {
@@ -203,7 +261,295 @@ import SwiftUI
     }
     loaded = true
   }
+  func restoreLearner() async {
+    guard !restoring, !changingAccount, accountState != .expired else { return }
+    restoring = true
+    defer { restoring = false }
+    do {
+      if let credentials = api.credentials {
+        let learner = try await credentials.authorizedSession()
+        if !Task.isCancelled { accountState = .signedIn(learner.account) }
+      } else {
+        guard accountState != .legacy else { return }
+        guard let stored = try refreshStore.load() else {
+          if !showingPreview { resetToPreview() }
+          return
+        }
+        accountState = .restoring
+        let credentials = restoringCredentials
+          ?? LearnerCredentials(api: api.withAccess(nil), store: refreshStore, credential: stored)
+        restoringCredentials = credentials
+        let learner = try await credentials.authorizedSession()
+        try Task.checkCancellation()
+        restoringCredentials = nil
+        activateLearner(learner.account, credentials: credentials)
+      }
+    } catch {
+      if !Task.isCancelled {
+        if (error as? ClientError)?.code == ClientError.expiredSession.code {
+          expireAccount()
+        } else if api.credentials == nil {
+          accountState = .restoreFailed(error.localizedDescription)
+        } else {
+          courseError = error.localizedDescription
+        }
+      }
+      return
+    }
+    if shouldRefreshPath || api.pathID == nil { await loadInitialAccountCourse() }
+  }
+
+  func registerLearner(name: String, email: String, password: String) async throws {
+    try await authenticateLearner(email: email, password: password, name: name)
+  }
+
+  func signInLearner(email: String, password: String) async throws {
+    try await authenticateLearner(email: email, password: password)
+  }
+
+  private func authenticateLearner(email: String, password: String, name: String? = nil) async throws {
+    guard !changingAccount, !restoring, !busy, !closing, !switchingCourse else {
+      throw ClientError(message: "Finish the current operation and try again.")
+    }
+    if case .signedIn = accountState {
+      throw ClientError(message: "Sign out before signing in to another account.")
+    }
+    if case .call = destination {
+      throw ClientError(message: "Finish the call before signing in.")
+    }
+    changingAccount = true
+    defer { changingAccount = false }
+    let transport = api.withAccess(nil)
+    let learner = try await transport.signInLearner(email: email, password: password, displayName: name)
+    try Task.checkCancellation()
+    if let old = api.credentials ?? restoringCredentials { _ = try await old.close() }
+    restoringCredentials = nil
+    let stored = LearnerRefreshCredential(token: learner.refreshToken)
+    try refreshStore.save(stored)
+    let credentials = LearnerCredentials(api: transport, store: refreshStore, credential: stored, session: learner)
+    activateLearner(learner.account, credentials: credentials)
+    await loadInitialAccountCourse()
+  }
+
+  private func activateLearner(_ account: LearnerAccount, credentials: LearnerCredentials) {
+    let previous = api
+    let next = api.withAccount(account, credentials: credentials)
+    if previous.subject == account.subject, let legacyIDs = previous.access?.courseIDs {
+      recoverLegacyEnds(from: legacyIDs, for: next)
+    }
+    if interruptedReview?.subject != account.subject { interruptedReview = nil }
+    defaults.set(true, forKey: Self.nativeAccountKey)
+    try? LearnerAccess.save(nil)
+    identityGeneration = UUID()
+    api = next
+    accountState = .signedIn(account)
+    courseChoices = []
+    courseCatalogLoaded = false
+    loaded = false
+    if case .call(let encounter) = destination, encounter.isPreview { return }
+    if case .review(let encounter) = destination, encounter.isPreview { return }
+    course = nil
+    learn()
+  }
+
+  func signOutLearner() async throws {
+    guard !changingAccount, !restoring, !busy, !closing, !switchingCourse else {
+      throw ClientError(message: "Finish the current operation before signing out.")
+    }
+    if case .call = destination {
+      throw ClientError(message: "Finish the call before signing out.")
+    }
+    if accountState == .legacy {
+      try disconnectLearner()
+      return
+    }
+    changingAccount = true
+    defer { changingAccount = false }
+    let source = api
+    let revocation: LearnerCredentials.Revocation?
+    if let credentials = source.credentials ?? restoringCredentials {
+      revocation = try await credentials.close()
+    } else if let stored = try refreshStore.load() {
+      try refreshStore.save(nil)
+      revocation = LearnerCredentials.Revocation(previous: stored, rotation: nil)
+    } else {
+      revocation = nil
+    }
+    clearPrivatePreferences(for: source)
+    resetToPreview()
+    if let revocation {
+      do { try await source.revokeLearner(revocation) }
+      catch {
+        throw ClientError(message: "Signed out on this device. The server could not confirm sign-out.")
+      }
+    }
+  }
+
+  private func resetToPreview() {
+    identityGeneration = UUID()
+    api = api.withAccess(nil)
+    accountState = .signedOut
+    courseChoices = []
+    courseCatalogLoaded = false
+    course = previewCourse()
+    courseError = ""
+    restoringCredentials = nil
+    invitePreview = nil
+    interruptedReview = nil
+    learn()
+    voice = Voice()
+  }
+
+  private func expireAccount() {
+    guard accountState != .expired else { return }
+    if case .review(let encounter) = destination { preserveReview(encounter) }
+    accountState = .expired
+    course = previewCourse()
+    courseChoices = []
+    courseCatalogLoaded = false
+    courseError = ""
+    if case .brief = destination { learn() }
+  }
+
+  private func preserveReview(_ encounter: Encounter) {
+    if !encounter.isPreview, let subject = api.subject, let courseID = api.pathID {
+      interruptedReview = (subject, courseID, encounter)
+    }
+  }
+
+  func resolveInvite(code: String) async throws -> CourseChoice {
+    let source = api
+    let generation = identityGeneration
+    let resolver = accountState == .expired ? source.withAccess(nil) : source
+    let choice = try await resolver.resolveInvite(code: code)
+    guard isCurrent(source, generation: generation, compareCourse: false) else { throw CancellationError() }
+    invitePreview = (code, choice)
+    return choice
+  }
+
+  func enroll(code: String) async throws -> CourseChoice {
+    guard case .signedIn = accountState else { throw ClientError(message: "Sign in to enroll in this course.") }
+    let source = api
+    let generation = identityGeneration
+    let expectedID: String
+    if let invitePreview, invitePreview.code == code {
+      expectedID = invitePreview.choice.id
+    } else {
+      expectedID = try await resolveInvite(code: code).id
+    }
+    let choice: CourseChoice
+    do { choice = try await source.enroll(code: code) } catch {
+      let failure = error
+      guard !Task.isCancelled, isCurrent(source, generation: generation, compareCourse: false),
+        let catalogue = try? await loadCourseChoices(),
+        let enrolled = catalogue.first(where: { $0.id == expectedID }) else { throw failure }
+      choice = enrolled
+    }
+    guard !Task.isCancelled, isCurrent(source, generation: generation, compareCourse: false) else {
+      throw CancellationError()
+    }
+    guard choice.id == expectedID else { throw ClientError(message: "The course enrollment could not be verified.") }
+    catalogueRequest += 1
+    appliedCatalogueRequest = catalogueRequest
+    courseChoices = (courseChoices.filter { $0.id != choice.id } + [choice]).sorted(by: API.courseOrder)
+    try await selectCourse(choice.id)
+    return choice
+  }
+
+  func loadCourseChoices() async throws -> [CourseChoice] {
+    catalogueRequest += 1
+    let request = catalogueRequest
+    let source = api
+    let generation = identityGeneration
+    do {
+      let choices = try await source.courseCatalogue()
+      try Task.checkCancellation()
+      guard isCurrent(source, generation: generation, compareCourse: false) else { throw CancellationError() }
+      guard request > appliedCatalogueRequest else { return courseChoices }
+      appliedCatalogueRequest = request
+      courseChoices = choices
+      courseCatalogLoaded = true
+      return choices
+    } catch {
+      if !Task.isCancelled, isCurrent(source, generation: generation, compareCourse: false),
+        (error as? ClientError)?.code == ClientError.expiredSession.code
+      { expireAccount() }
+      throw error
+    }
+  }
+
+  private func loadInitialAccountCourse() async {
+    let source = api
+    let generation = identityGeneration
+    do { try await loadCurrentAccountCourse() }
+    catch {
+      if !Task.isCancelled, isCurrent(source, generation: generation, compareCourse: false), accountState != .expired {
+        courseError = error.localizedDescription
+      }
+    }
+  }
+
+  private func loadCurrentAccountCourse() async throws {
+    let source = api
+    let generation = identityGeneration
+    let catalogue = try await loadCourseChoices()
+    guard isCurrent(source, generation: generation), !switchingCourse else { return }
+    let preferred = source.pathID ?? defaults.string(forKey: coursePreferenceKey(source))
+    let choice = catalogue.first { $0.id == preferred }
+      ?? catalogue.first { $0.publicationId != nil }
+      ?? catalogue.first
+    let candidate = source.selectingCourse(choice?.id)
+    if source.pathID == choice?.id, course != nil, let choice, choice.publicationId == course?.versionId { return }
+    let next = try await candidate.publishedCourse()
+    try Task.checkCancellation()
+    guard isCurrent(source, generation: generation), !switchingCourse else { return }
+    saveCourseSelection(candidate)
+    if source.pathID != candidate.pathID, case .brief = destination { learn() }
+    api = candidate
+    applyCourse(next)
+    if let interruptedReview, let id = candidate.pathID, interruptedReview.courseID == id,
+      interruptedReview.subject == candidate.subject
+    {
+      destination = .review(interruptedReview.encounter)
+      self.interruptedReview = nil
+    }
+  }
+
+  private func coursePreferenceKey(_ source: API) -> String { "course." + source.accountStorageScope }
+
+  private func saveCourseSelection(_ source: API) {
+    defaults.set(source.pathID, forKey: coursePreferenceKey(source))
+    guard let id = source.pathID else { return }
+    let key = "known-courses." + source.accountStorageScope
+    var known = defaults.stringArray(forKey: key) ?? []
+    if !known.contains(id) {
+      known.append(id)
+      defaults.set(known, forKey: key)
+    }
+  }
+
+  private func clearPrivatePreferences(for source: API) {
+    guard source.subject != nil else { return }
+    let knownKey = "known-courses." + source.accountStorageScope
+    var ids = Set(defaults.stringArray(forKey: knownKey) ?? [])
+    ids.formUnion(source.access?.courseIDs ?? [])
+    if let id = source.pathID { ids.insert(id) }
+    let scopes = ids.map { source.storageScope(for: $0) }
+    for key in defaults.dictionaryRepresentation().keys where scopes.contains(where: {
+      key.hasPrefix("timeline." + $0 + ".") || key.hasPrefix("start." + $0 + ".")
+    }) {
+      defaults.removeObject(forKey: key)
+    }
+    defaults.removeObject(forKey: knownKey)
+    defaults.removeObject(forKey: coursePreferenceKey(source))
+  }
+
   func connectLearner(token: String) async throws {
+    guard accountState == .signedOut || accountState == .legacy, !changingAccount, !restoring else {
+      throw ClientError(message: "Sign out before using a team-issued credential.")
+    }
+    changingAccount = true
+    defer { changingAccount = false }
     var access = try LearnerAccess(token: token)
     if let current = api.access, current.subject == access.subject,
       let retained = access.selectingCourse(current.pathID)
@@ -213,7 +559,7 @@ import SwiftUI
     var candidate = api.withAccess(access)
     var next = try await candidate.publishedCourse()
     if next == nil, access.courseIDs.count > 1,
-      let firstPublished = try await candidate.publishedCourseChoices().first,
+      let firstPublished = try await candidate.courseCatalogue().first,
       let available = access.selectingCourse(firstPublished.id)
     {
       access = available
@@ -223,38 +569,73 @@ import SwiftUI
     try Task.checkCancellation()
     try LearnerAccess.save(access)
     let fromPreview = showingPreview
+    let changedOwner = api.subject != candidate.subject && !fromPreview
+    if changedOwner { learn() }
+    defaults.removeObject(forKey: Self.nativeAccountKey)
+    identityGeneration = UUID()
     api = candidate
+    accountState = .legacy
+    courseChoices = []
+    courseCatalogLoaded = false
     applyCourse(next, fromPreview: fromPreview)
     notice = ""
   }
-  func selectCourse(_ id: String) async throws {
-    guard case .learn = destination, !busy, !closing, !switchingCourse,
-      let current = api.access, id != current.pathID,
-      let access = current.selectingCourse(id)
-    else { throw ClientError(message: "The course is unavailable. Try again from Learn.") }
 
+  func selectCourse(_ id: String) async throws {
+    guard !busy, !closing, !switchingCourse, !changingAccount, accountState != .expired else {
+      throw ClientError(message: "The course is unavailable. Try again from Learn.")
+    }
+    if case .call = destination { throw ClientError(message: "Finish the call before opening another course.") }
+    let source = api
+    let generation = identityGeneration
+    let openingPages = pages
+    if id == source.pathID {
+      learn()
+      return
+    }
     switchingCourse = true
     defer { switchingCourse = false }
-    let candidate = api.withAccess(access)
-    guard let next = try await candidate.publishedCourse() else {
-      throw ClientError(message: "This course is waiting for publication.")
+    let candidate: API
+    if source.credentials != nil {
+      let choices = courseChoices.contains(where: { $0.id == id }) ? courseChoices : try await loadCourseChoices()
+      guard choices.contains(where: { $0.id == id && $0.enrolled }), isCurrent(source, generation: generation) else {
+        throw ClientError(message: "This course is unavailable.")
+      }
+      candidate = source.selectingCourse(id)
+    } else if let access = source.access?.selectingCourse(id) {
+      candidate = source.withAccess(access)
+    } else {
+      throw ClientError(message: "This course is unavailable.")
+    }
+    let next = try await candidate.publishedCourse()
+    if next == nil && candidate.credentials != nil {
+      let choices = try await loadCourseChoices()
+      guard choices.contains(where: { $0.id == id }) else {
+        throw ClientError(message: "This course is unavailable.")
+      }
     }
     try Task.checkCancellation()
-    guard case .learn = destination, !busy, !closing,
-      current.token == api.access?.token, current.pathID == api.access?.pathID else {
+    guard pages == openingPages, !busy, !closing, isCurrent(source, generation: generation) else {
       throw ClientError(message: "The course could not be changed. Try again from Learn.")
     }
-    try LearnerAccess.save(access)
+    if let access = candidate.access {
+      guard next != nil else { throw ClientError(message: "This course is waiting for publication.") }
+      try LearnerAccess.save(access)
+    } else {
+      saveCourseSelection(candidate)
+    }
     api = candidate
     learn()
     applyCourse(next)
   }
+
   func disconnectLearner() throws {
+    guard accountState == .legacy else { return }
+    let source = api
     try LearnerAccess.save(nil)
-    api = api.withAccess(nil)
-    course = previewCourse()
-    courseError = ""
-    learn()
+    recoverLegacyEnds(from: source.access?.courseIDs ?? [], for: source)
+    clearPrivatePreferences(for: source)
+    resetToPreview()
   }
   func publishedMatch(for preview: LearningStep) -> LearningStep? {
     let matches = course?.steps.filter {
@@ -271,7 +652,8 @@ import SwiftUI
     _ step: LearningStep, parent: Encounter? = nil, moment: Moment? = nil, revision: Int? = nil,
     replayCue: String? = nil, expectedVersion: String? = nil
   ) {
-    guard !busy, !closing else { return }
+    guard !busy, !closing, !switchingCourse, !changingAccount,
+      accountState != .expired || parent?.isPreview != false else { return }
     let version =
       parent?.version ?? expectedVersion
       ?? (briefVersion.isEmpty ? course?.versionId ?? "" : briefVersion)
@@ -303,7 +685,8 @@ import SwiftUI
       return
     }
     let source = api
-    guard let access = source.access else { return }
+    let generation = identityGeneration
+    guard let pathID = source.pathID else { return }
     busy = true
     dismissedStart = false
     notice = ""
@@ -316,8 +699,7 @@ import SwiftUI
         if !dismissedStart { notice = "Microphone access is off. Enable it in Settings to start." }
         return
       }
-      guard !Task.isCancelled, !dismissedStart, access.token == api.access?.token,
-        source.storageScope == api.storageScope else { return }
+      guard !Task.isCancelled, !dismissedStart, isCurrent(source, generation: generation) else { return }
       let route: String
       let body: [String: Any]
       if let parent, let moment, let revision {
@@ -325,7 +707,7 @@ import SwiftUI
         body = ["moment_id": moment.id, "expected_revision": revision]
       } else {
         route = "attempts"
-        body = ["path_id": access.pathID, "step_id": step.id, "expected_publication_id": version]
+        body = ["path_id": pathID, "step_id": step.id, "expected_publication_id": version]
       }
       let operation =
         "start." + source.storageScope + "." + route + "." + step.id + "." + version + "."
@@ -336,9 +718,9 @@ import SwiftUI
       do {
         let record = try await source.fetch(route, Attempt.self, method: "POST", body: body, key: key)
         defaults.removeObject(forKey: operation)
-        if dismissedStart || access.token != api.access?.token || source.storageScope != api.storageScope {
+        if dismissedStart || !isCurrent(source, generation: generation) {
           if record.phase != "ended" {
-            rememberEnd(record.id, reason: "interrupted", scope: source.storageScope)
+            rememberEnd(record.id, reason: "interrupted", source: source)
             await flushEnds()
           }
           return
@@ -355,9 +737,11 @@ import SwiftUI
         destination = .call(encounter)
         await voice.connect(api: source, encounter: encounter)
       } catch {
+        guard isCurrent(source, generation: generation) else { return }
+        if (error as? ClientError)?.code == ClientError.expiredSession.code { expireAccount() }
         if !dismissedStart { notice = error.localizedDescription }
         if let issue = error as? ClientError, (400..<500).contains(issue.status),
-          issue.status != 429
+          issue.status != 401, issue.status != 429
         {
           defaults.removeObject(forKey: operation)
         }
@@ -369,7 +753,7 @@ import SwiftUI
     }
   }
   func retryConnection(_ encounter: Encounter) {
-    guard !encounter.isPreview, !busy, !closing else { return }
+    guard !encounter.isPreview, !busy, !closing, accountState != .expired else { return }
     busy = true
     startJob = Task {
       defer {
@@ -404,6 +788,7 @@ import SwiftUI
     let active = voice
     active.silence()
     rememberEnd(encounter.id, reason: interrupted ? "interrupted" : "ended_by_student")
+    if accountState == .expired { preserveReview(encounter) }
     destination = .review(encounter)
     Task {
       async let shutdown: Void = active.stop()
@@ -414,29 +799,58 @@ import SwiftUI
       closing = false
     }
   }
-  private func rememberEnd(_ id: String, reason: String, scope: String? = nil) {
-    let key = "end." + (scope ?? api.storageScope)
+  private func rememberEnd(_ id: String, reason: String, source: API? = nil) {
+    let owner = source ?? api
+    guard owner.subject != nil else { return }
+    let key = "end." + owner.accountStorageScope
     var commands = defaults.dictionary(forKey: key) as? [String: String] ?? [:]
     commands[id] = reason
     defaults.set(commands, forKey: key)
   }
   func flushEnds() async {
-    guard let access = api.access, !sendingEnds else { return }
+    guard api.subject != nil, !sendingEnds else { return }
     sendingEnds = true
     defer { sendingEnds = false }
     let client = api
-    for id in access.courseIDs {
-      await flushEnds(using: client, key: "end." + client.storageScope(for: id))
+    let generation = identityGeneration
+    if await client.credentials?.expired == true {
+      if isCurrent(client, generation: generation, compareCourse: false) { expireAccount() }
+      return
+    }
+    guard isCurrent(client, generation: generation, compareCourse: false) else { return }
+    let previousIDs = client.access?.courseIDs ?? courseChoices.map(\.id)
+    recoverLegacyEnds(from: previousIDs, for: client)
+    await flushEnds(using: client, generation: generation, key: "end." + client.accountStorageScope)
+  }
+
+  private func recoverLegacyEnds(from ids: [String], for client: API) {
+    let key = "end." + client.accountStorageScope
+    var commands = defaults.dictionary(forKey: key) as? [String: String] ?? [:]
+    for id in ids {
+      let oldKey = "end." + client.storageScope(for: id)
+      guard let old = defaults.dictionary(forKey: oldKey) as? [String: String] else { continue }
+      commands.merge(old) { current, _ in current }
+      defaults.set(commands, forKey: key)
+      defaults.removeObject(forKey: oldKey)
     }
   }
-  private func flushEnds(using client: API, key: String) async {
+  private func flushEnds(using client: API, generation: UUID, key: String) async {
     let commands = defaults.dictionary(forKey: key) as? [String: String] ?? [:]
-    for (id, reason) in commands {
+    for id in commands.keys {
+      guard isCurrent(client, generation: generation, compareCourse: false) else { return }
       if case .call(let active) = destination, active.id == id { continue }
+      guard let reason = (defaults.dictionary(forKey: key) as? [String: String])?[id] else { continue }
       do {
-        try await client.data("attempts/" + id + "/end", method: "POST", body: ["reason": reason])
-      } catch { if (error as? ClientError)?.status != 404 { continue } }
+        try await client.data("attempts/" + id + "/end", method: "POST", body: ["reason": reason], retryAfterRefresh: true)
+      } catch {
+        if (error as? ClientError)?.code == ClientError.expiredSession.code {
+          if isCurrent(client, generation: generation, compareCourse: false) { expireAccount() }
+          return
+        }
+        if (error as? ClientError)?.status != 404 { continue }
+      }
       var current = defaults.dictionary(forKey: key) as? [String: String] ?? [:]
+      guard current[id] == reason else { continue }
       current.removeValue(forKey: id)
       defaults.set(current, forKey: key)
     }
