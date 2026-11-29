@@ -14,6 +14,12 @@ it("stores the editor and section for one educator and history entry", () => {
   const routingState = { router: { route: "/builder/" } }
   const history = { state: routingState, replaceState(state: typeof routingState) { this.state = state } }
   vi.stubGlobal("window", { history })
+  const storage = new Map<string, string>()
+  vi.stubGlobal("sessionStorage", {
+    getItem: (key: string) => storage.get(key) ?? null,
+    setItem: (key: string, value: string) => storage.set(key, value),
+    removeItem: (key: string) => storage.delete(key),
+  })
   writeEditorLocation(educator, editor)
   const restoredState = history.state
   expect(history.state.router).toEqual(routingState.router)
@@ -28,7 +34,8 @@ it("stores the editor and section for one educator and history entry", () => {
   expect(readEditorLocation(educator)).toEqual({ ...editor, scenario: undefined })
   writeEditorLocation(educator, null)
   expect(readEditorLocation(educator)).toBeNull()
-  expect(history.state).toEqual(routingState)
+  expect(history.state).toBe(restoredState)
+  expect(storage.size).toBe(0)
 })
 
 it("restores a step or its add form only if the course and target still exist", () => {

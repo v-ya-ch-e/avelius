@@ -59,20 +59,21 @@ export function EditorSheet({
     window.addEventListener("beforeunload", guard)
     const navigation = (window as Window & { navigation?: EventTarget }).navigation
     function navigate(event: Event) {
-      const { navigationType, destination } = event as Event & {
-        navigationType?: string; destination?: { sameDocument: boolean; url: string }
+      // Let beforeunload handle reload so the editor location can be restored.
+      if (!event.cancelable || ("navigationType" in event && event.navigationType === "reload")) return
+      if (!window.confirm("Discard your unsaved changes and leave this editor?")) {
+        event.preventDefault()
+        return
       }
-      // Reload uses beforeunload. Replacing editor metadata leaves the document in place.
-      if (!event.cancelable || navigationType === "reload" ||
-        (navigationType === "replace" && destination?.sameDocument && destination.url === window.location.href)) return
-      if (!window.confirm("Discard your unsaved changes and leave this editor?")) event.preventDefault()
-      else onCancel()
+      stopGuarding()
+      onCancel()
     }
-    navigation?.addEventListener("navigate", navigate)
-    return () => {
+    function stopGuarding() {
       window.removeEventListener("beforeunload", guard)
       navigation?.removeEventListener("navigate", navigate)
     }
+    navigation?.addEventListener("navigate", navigate)
+    return stopGuarding
   }, [dirty, onCancel])
   function close() {
     if (busy) return
