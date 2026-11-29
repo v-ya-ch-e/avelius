@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react"
 import { EditorSheet } from "@/components/editor-sheet"
 import { Button } from "@/components/ui/button"
 import { AssignmentEditor } from "@/features/assignment"
+import type { ScenarioSection } from "@/features/assignment/model"
 import { rebaseDraft, StudioError, type StudioApi } from "@/lib/api"
 import { orderStepsByLesson, type Assets, type Character, type DraftView, type FieldIssue, type Step } from "@/lib/contracts"
 import { StepFields } from "./fields"
@@ -32,11 +33,9 @@ const same = (a:unknown,b:unknown) => JSON.stringify(a)===JSON.stringify(b)
 function focusIssue(target: ReturnType<typeof locateIssue>) {
   const container=document.getElementById(target.focusId)
   if (!container) return
-  const group = target.group ? Array.from(container.querySelectorAll("fieldset")).find(f=>f.querySelector("legend")?.textContent===target.group) : null
-  const root=group??container
-  const labelled=target.nestedLabel ? Array.from(root.querySelectorAll("label")).find(l=>l.textContent?.startsWith(target.nestedLabel!))?.control : null
-  const control = labelled ?? (root.matches("input,textarea,button,[role=combobox],[tabindex='-1']") ? root :
-    root.querySelector<HTMLElement>("input[type=radio]:checked,[role=alert] button") ?? root.querySelector<HTMLElement>("input,textarea,button,summary"))
+  const labelled=target.nestedLabel ? Array.from(container.querySelectorAll("label")).find(l=>l.textContent===target.nestedLabel)?.control : null
+  const control = labelled ?? (container.matches("input,textarea,button,[role=combobox],[tabindex='-1']") ? container :
+    container.querySelector<HTMLElement>("input[type=radio]:checked,[role=alert] button") ?? container.querySelector<HTMLElement>("input,textarea,button,summary"))
   for (let parent = control?.parentElement; parent; parent = parent.parentElement) {
     if (parent instanceof HTMLDetailsElement) parent.open = true
   }
@@ -47,13 +46,14 @@ export function StepEditor({api,opened,stepId,lessonId,characters,assets,initial
   const matchingRestore = restored?.opened.path_id === opened.path_id && (!stepId || restored.stepId === stepId) ? restored : undefined
   const [initial] = useState(()=>matchingRestore ?? startEdit(opened,stepId,lessonId))
   const [edit,setEdit] = useState(initial)
-  const [initialTarget] = useState(()=>initialIssue ? locateIssue(initialIssue,initial.pending,initial.stepId) : null)
-  const [editingId,setEditingId] = useState(initialTarget?.stepId ?? initial.stepId)
+  const [focusTarget,setFocusTarget] = useState(()=>initialIssue ? locateIssue(initialIssue,initial.pending,initial.stepId) : null)
+  const [editingId,setEditingId] = useState(focusTarget?.stepId ?? initial.stepId)
+  const [scenarioSection,setScenarioSection] = useState<ScenarioSection | null>(focusTarget?.section ?? null)
   useEffect(()=>{
-    if (!initialTarget) return
-    const frame = requestAnimationFrame(()=>focusIssue(initialTarget))
+    if (!focusTarget) return
+    const frame = requestAnimationFrame(()=>focusIssue(focusTarget))
     return ()=>cancelAnimationFrame(frame)
-  },[initialTarget])
+  },[focusTarget])
   const [latestCharacters,setLatestCharacters] = useState(characters)
   const [busy,setBusy] = useState(false)
   const [message,setMessage] = useState("")
@@ -150,7 +150,8 @@ export function StepEditor({api,opened,stepId,lessonId,characters,assets,initial
   function navigateIssue(issue:FieldIssue) {
     const target=locateIssue(issue,pending,editingId)
     setEditingId(target.stepId)
-    requestAnimationFrame(()=>focusIssue(target))
+    setScenarioSection(target.section)
+    setFocusTarget(target)
   }
   const saveLabel=step?.mode==="exam"?"Save exam":"Save step"
   return <EditorSheet title={step?.mode==="exam"?"Edit exam":persisted?"Edit practice step":"Add practice step"}
@@ -177,7 +178,10 @@ export function StepEditor({api,opened,stepId,lessonId,characters,assets,initial
       </div>}
       {step ? <fieldset disabled={busy || Boolean(conflict)} className="grid min-w-0 gap-5">
         <StepFields key={step.id} step={step} otherExam={otherExam?.title} characters={latestCharacters} assets={assets} onChange={update} />
-        <AssignmentEditor key={`assignment-${step.id}`} step={step} cases={pending.cases} characters={latestCharacters}
+        <AssignmentEditor key={`assignment-${step.id}`} step={step} cases={pending.cases}
+          character={latestCharacters.find(character=>character.id===step.character_id)}
+          sharedCount={pending.steps.filter(row=>row.case_id && row.case_id===step.case_id).length}
+          section={scenarioSection} onSectionChange={setScenarioSection}
           disabled={busy || Boolean(conflict)} onChange={update} loadSavedAssignment={edit.opened.draft.steps.some(s=>s.id===step.id) ?
             ()=>api.assignment(edit.opened.path_id,step.id,edit.opened.draft_revision,lifetime.current?.signal) : undefined}/>
       </fieldset> : <p role="alert">This step is no longer in the opened draft.</p>}

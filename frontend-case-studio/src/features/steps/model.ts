@@ -1,4 +1,5 @@
 import { orderStepsByLesson, type Character, type DraftView, type FieldIssue, type PathDraft, type Step } from "../../lib/contracts"
+import { defaultConversationTask, type ScenarioSection } from "../assignment/model"
 
 export type PendingStepEdit = { opened: DraftView; pending: PathDraft; stepId: string }
 
@@ -8,14 +9,14 @@ export function startEdit(opened: DraftView, stepId: string | null, lessonId: st
   if (!lesson) throw new Error("Add a lesson before creating a step.")
   const step: Step = {
     id: crypto.randomUUID(), lesson_id: lesson.id, title: "", mode: "practice", topic: "Practice",
-    task: "Begin a conversation with the assigned patient.", estimated_minutes: 5,
+    task: defaultConversationTask, estimated_minutes: 5,
     case_id: null, character_id: null, character_revision: null, difficulty_override: null, objectives: [],
   }
   return { opened, pending: orderStepsByLesson({ ...opened.draft, steps: [...opened.draft.steps, step] }), stepId: step.id }
 }
 
 export function asPractice(step: Step): Step {
-  return { ...step, mode: "practice", task: "Begin a conversation with the assigned patient.", objectives: [] }
+  return { ...step, mode: "practice", task: defaultConversationTask, objectives: [] }
 }
 
 export function changedAssignments(draft: PathDraft, characters: Character[]) {
@@ -28,28 +29,38 @@ export function changedAssignments(draft: PathDraft, characters: Character[]) {
 export function locateIssue(issue: FieldIssue, draft: PathDraft, fallbackId: string) {
   const [, , collection, index, field, nestedIndex, nestedKey] = issue.path.split("/")
   const rowIndex = Number(index)
-  const step = collection === "steps" ? draft.steps[rowIndex] :
-    collection === "cases" ? draft.steps.find(s => s.case_id === draft.cases[rowIndex]?.id) : null
+  const source = collection === "cases" ? draft.cases[rowIndex] : undefined
+  const caseSteps = source ? draft.steps.filter(step => step.case_id === source.id) : []
+  const step = collection === "steps" ? draft.steps[rowIndex] : caseSteps.find(step => step.id === fallbackId) ?? caseSteps[0]
+  if (source && !step) return {
+    stepId: fallbackId, focusId: "assignment-case_id", section: "brief" as const, nestedLabel: undefined,
+    label: source.public_situation.trim() || `Untitled case ${rowIndex + 1}`,
+  }
   const ordinal = Number(nestedIndex)
   const objective = field === "objectives" && step ? step.objectives[ordinal] : null
-  const mainFields: Record<string,string> = {
-    title:"step-title", lesson_id:"step-lesson-context", character_id:"step-character", character_revision:"step-character",
-    difficulty_override:"step-difficulty",
+  const sectionByField: Partial<Record<string, ScenarioSection>> = {
+    public_situation: "brief", case_id: "brief", estimated_minutes: "brief", task: "brief",
+    opening: "patient", situation: "patient", missing_detail_reply: "patient", required_patient_name: "patient",
+    facts: "facts", reactions: "facts", objectives: "assessment",
   }
-  const assignmentFields = new Set(["public_situation","opening","situation","missing_detail_reply","required_patient_name","case_id","estimated_minutes","task"])
+  const section = sectionByField[field] ?? null
   const references = !nestedKey || nestedKey === "fact_ids" || nestedKey === "reaction_ids"
-  const assessmentId = objective ? `objective-${objective.id}${references ? "-references" : ""}` : "step-objectives"
-  const focusId = mainFields[field] || (assignmentFields.has(field) ? "assignment-"+field :
-    field === "objectives" ? assessmentId : "step-assignment")
+  const focusByField: Partial<Record<string, string>> = {
+    title:"step-title", lesson_id:"step-lesson-context", character_id:"step-character", character_revision:"step-character",
+    difficulty_override:"step-difficulty", mode:"step-mode",
+    objectives: objective ? `objective-${objective.id}${references ? "-references" : ""}` : "step-objectives",
+    facts: source?.facts[ordinal] && `assignment-fact-${source.facts[ordinal].id}`,
+    reactions: source?.reactions[ordinal] && `assignment-reaction-${source.reactions[ordinal].id}`,
+  }
+  const focusId = focusByField[field] ?? (section ? `assignment-${field}` : "step-assignment")
   const fieldLabels: Record<string,string> = {
     public_focus: step?.mode === "exam" ? "Private criterion" : "Public practice focus",
-    demonstrated:"Observable action for full evidence", partly_demonstrated:"Partial evidence",
-    opportunity:"Opportunity to demonstrate", clinician_truth:"Clinician-only truth", patient_wording:"Patient’s own words",
-    approaches:"Allowed approaches (one per line)", boundaries:"Disclosure boundaries (one per line)",
+    demonstrated:"Full credit", partly_demonstrated:"Partial credit",
+    opportunity:"When this can be assessed", clinician_truth:"Clinician-only truth", patient_wording:"Patient’s own words",
+    approaches:"Questions that allow disclosure", boundaries:"Disclosure boundaries",
     trigger:"When this happens", response:"Patient response", knowledge:"Patient knowledge", disclosure:"Disclosure",
   }
-  return { stepId: step?.id ?? fallbackId, focusId,
-    group: field === "facts" ? `Fact ${ordinal+1}` : field === "reactions" ? `Reaction ${ordinal+1}` : undefined,
+  return { stepId: step?.id ?? fallbackId, focusId, section,
     nestedLabel:fieldLabels[nestedKey], label:[step?.title || "Draft",field === "lesson_id" ? "Lesson" : field?.replaceAll("_"," "),nestedKey?.replaceAll("_"," ")].filter(Boolean).join(" · ") }
 }
 
